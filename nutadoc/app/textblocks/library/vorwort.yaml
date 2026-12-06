@@ -1,0 +1,16 @@
+# Standard-Textbaustein "Vorwort" -- siehe docs/phasenplan.md Phase 5
+# (Bausteinbibliothek). Placeholders in {{doppelten geschweiften Klammern}}
+# werden erst beim Rendern aus dem Snapshot aufgeloest, siehe
+# app/textblocks/placeholders.py -- nicht schon beim Laden dieser Datei.
+id: vorwort
+chapter: Einleitung
+title: Vorwort
+order: 0
+content_markdown: |
+  Diese Dokumentation beschreibt die Nutanix-Umgebung von {{customer_name}}.
+
+  Sie wurde am {{created_at}} auf Basis der Prism-Central-Version {{pc_version}}
+  erstellt und umfasst {{cluster_count}} Cluster mit insgesamt {{node_count}} Nodes.
+
+  Diese Dokumentation dient als Referenz für den laufenden Betrieb sowie als
+  Nachweis des zum Erstellungszeitpunkt dokumentierten Ist-Zustands.

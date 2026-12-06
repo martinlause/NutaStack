@@ -1,0 +1,9 @@
+id: ansprechpartner
+chapter: Betrieb
+title: Ansprechpartner
+order: 20
+content_markdown: |
+  Diese Dokumentation wurde erstellt von {{created_by}}.
+
+  <!-- Hier die tatsächlichen Ansprechpartner ergänzen (Kunde und Betreiber),
+  z.B. als Tabelle mit Name, Rolle, Kontaktweg. -->

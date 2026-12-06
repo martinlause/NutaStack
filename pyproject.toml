@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "nutastack-desktop"
+version = "0.2.1"
+license = "MIT"
+description = "NutaStack desktop application with NutaFlow, NutaDoc and NutAPI"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.121,<1",
+  "httpx>=0.28,<1",
+  "pydantic>=2.11,<3",
+  "uvicorn>=0.38,<1",
+]
+
+[project.optional-dependencies]
+desktop = [
+  "keyring>=25.6,<26",
+  "pyinstaller>=6.16,<7",
+  "pywebview>=6.1,<7",
+  "pydantic-settings>=2.3",
+  "structlog>=24.1",
+  "itsdangerous>=2.1",
+  "jinja2>=3.1",
+  "pyyaml>=6.0",
+  "python-docx>=1.1",
+  "psycopg[binary,pool]>=3.2",
+  "pillow>=12.3.0",
+  "resvg-py>=0.3.2",
+  "pyvmomi>=8.0",
+  "asyncssh>=2.20",
+  "reportlab>=4.2",
+]
+dev = [
+  "pytest>=8.4,<9",
+  "pytest-asyncio>=1.2,<2",
+  "respx>=0.22,<1",
+  "ruff>=0.14,<1",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["desktop/src/nutaflow_desktop"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["desktop/src", "live-source"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]

@@ -1,0 +1,46 @@
+"""Exercise the desktop routes using local synthetic data."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from fastapi.testclient import TestClient
+from nutaflow_desktop.app import create_app
+from nutaflow_desktop.config_store import ConfigStore
+from nutaflow_desktop.launcher import load_nutadoc
+from nutaflow_desktop.projects import ProjectStore
+
+root = Path(__file__).resolve().parents[1]
+with TemporaryDirectory() as state:
+    path = Path(state)
+    app = create_app(
+        config_store=ConfigStore(data_dir=path),
+        project_store=ProjectStore(path / "projects.sqlite3"),
+        frontend_path=root / "live-source/static-index.html",
+        nutapi_path=root / "nutapi-web",
+        nutapi_live_path=root / "nutapi-live/static",
+        nutadoc_app=load_nutadoc(),
+        session_token="smoke",
+    )
+    with TestClient(app) as client:
+        for route, expected in {
+            "/": "MIT-Lizenz",
+            "/license": "MIT License",
+            "/nutaflow/": "const RELEASE_NOTES = [];",
+            "/nutaflow/nutaflow-logo-full.webp": "",
+            "/nutadoc/": "NutaDoc",
+            "/nutapi/": "Prism live abfragen",
+            "/nutapi/live/": "Gemeinsames Prism-Profil",
+            "/desktop.js": "Aktuelles Projekt als JSON exportieren",
+        }.items():
+            response = client.get(route)
+            assert response.status_code == 200 and expected in response.text, route
+        assert client.post("/nutapi/api/query", json={}).status_code == 403
+        client.get("/desktop/session?token=smoke", follow_redirects=False)
+        fixture = {"app": "NutaFlow", "customerName": "Test", "environments": [],
+                   "foundationExport": {"ipmiPassword": "fixture"}}
+        result = client.post("/api/desktop/projects", json={"name": "Test", "data": fixture})
+        assert result.status_code == 201
+        exported = client.get(f"/api/desktop/projects/{result.json()['id']}/export")
+        assert exported.json() == {**fixture, "foundationExport": {}}
+        assert client.post("/nutapi/api/query", json={}).status_code == 400
+        assert client.get("/api/desktop/ai").status_code == 200
+print("Desktop routes, MIT notice, project export and authentication passed.")

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>NutaStack</title>
+  <link rel="stylesheet" href="/stack.css">
+</head>
+<body>
+  <div class="grid-bg" aria-hidden="true"></div>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="mark">N</span><span>NUTASTACK</span></a>
+    <span class="preview">macOS Preview</span>
+  </header>
+  <main>
+    <section class="hero">
+      <p class="eyebrow">DEIN LOKALER NUTANIX-WERKZEUGKASTEN</p>
+      <h1>Ein Einstieg.<br><span>Drei Werkzeuge.</span></h1>
+      <p class="lead">NutaFlow und NutaDoc arbeiten mit denselben lokalen Projekten. NutAPI bietet eine Simulation und lesende Live-Abfragen an Prism Central.</p>
+    </section>
+    <section aria-labelledby="prism-title">
+      <h2 id="prism-title">Prism Central</h2>
+      <form id="shared-prism">
+        <label>Profil <select name="profile"><option value="">Einmalige Verbindung</option></select></label>
+        <label>Host / IP <input name="host" placeholder="pc.kunde.local"></label>
+        <label>Benutzername <input name="username" autocomplete="username"></label>
+        <label>Passwort <input name="password" type="password" autocomplete="current-password"></label>
+        <label><input name="tls" type="checkbox" checked> TLS prüfen</label>
+        <button>Verbinden und Daten einlesen</button>
+        <button type="button" id="prism-disconnect">Trennen</button>
+      </form>
+      <p id="prism-status" role="status"></p>
+    </section>
+    <section class="cards" aria-label="Werkzeuge">
+      <a class="tool primary" href="/nutaflow/">
+        <span class="number">01</span><span class="status live">BEREIT</span>
+        <h2>NutaFlow</h2><p>Firewall-Regeln, Projektbibliothek, Rack-Plan und KI-gestützte Datenübernahme.</p>
+        <span class="open">NutaFlow öffnen <b>→</b></span>
+      </a>
+      <a class="tool" href="/nutadoc/">
+        <span class="number">02</span><span class="status live">BEREIT</span>
+        <h2>NutaDoc</h2><p>As-Built-Dokumentation aus Prism Central, vCenter, Dateiimport oder einem lokalen NutaFlow-Projekt.</p>
+        <span class="open">NutaDoc öffnen <b>→</b></span>
+      </a>
+      <a class="tool addon" href="/nutapi/">
+        <span class="number">ADD-ON</span><span class="status demo">SIMULATION</span>
+        <h2>NutAPI</h2><p>API-Aufrufe simulieren oder Prism Central live abfragen.</p>
+        <span class="open">NutAPI öffnen <b>→</b></span>
+      </a>
+    </section>
+    <footer><span>Alle Projektdaten bleiben lokal.</span><span id="build">NutaStack 0.1.0-preview.1</span></footer>
+  <p><a href="/nutaflow/?settings=ai">Einstellungen · Externe KI</a></p><footer><a href="/license">MIT-Lizenz</a></footer></main>
+  <script defer src="/stack-prism.js"></script>
+</body>
+</html>

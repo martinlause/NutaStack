@@ -1,0 +1,733 @@
+from __future__ import annotations
+
+import json
+from urllib.error import HTTPError, URLError
+
+import asyncio
+import hmac
+import re
+from pathlib import Path
+from typing import Any
+
+import ai_extract
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
+
+from nutaflow_desktop.ai_providers import ProviderConnection, ProviderError, call_provider, test_provider
+from nutaflow_desktop.config_store import AIConnection, ConfigStore, PrismProfile
+from nutaflow_desktop.prism import PrismError, import_prism_central
+from nutaflow_desktop.projects import ProjectStore, sanitize_project
+
+
+class ProjectInput(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    data: dict[str, Any]
+
+
+class ProjectUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    data: dict[str, Any] | None = None
+
+
+class ProfileInput(BaseModel):
+    id: str | None = None
+    name: str = Field(min_length=1, max_length=120)
+    hosts: list[str]
+    username: str = Field(min_length=1, max_length=200)
+    password: str = ""
+    verify_tls: bool = True
+    save_password: bool = True
+
+
+class PrismConnectInput(BaseModel):
+    profile_id: str | None = None
+    hosts: list[str] = []
+    username: str = ""
+    password: str = ""
+    verify_tls: bool = True
+
+
+class AIInput(BaseModel):
+    provider: str
+    name: str = ""
+    base_url: str
+    model: str
+    verify_tls: bool = True
+    api_key: str = ""
+    save_secret: bool = True
+
+
+class AIRole(BaseModel):
+    key: str
+    label: str
+    kind: str
+    vlan: bool = False
+
+
+class AIProduct(BaseModel):
+    id: str
+    name: str
+
+
+class AIExtractInput(BaseModel):
+    text: str
+    roles: list[AIRole]
+    products: list[AIProduct] = []
+    transient: AIInput | None = None
+
+
+class NutaDocPrismConnectInput(BaseModel):
+    host: str
+    username: str
+    password: str = ""
+    verify_ssl: bool = False
+    cvm_cli_username: str | None = None
+    cvm_cli_password: str | None = None
+
+
+def _profile_payload(store: ConfigStore, profile: PrismProfile) -> dict[str, Any]:
+    payload = profile.__dict__.copy()
+    try:
+        payload["has_password"] = bool(store.prism_password(profile.id))
+    except Exception:
+        payload["has_password"] = False
+    return payload
+
+
+def _provider_connection(data: AIInput | None, store: ConfigStore) -> ProviderConnection:
+    if data is not None:
+        api_key = data.api_key
+        return ProviderConnection(data.provider, data.base_url, data.model, data.verify_tls, api_key)
+    saved = store.load().ai
+    try:
+        api_key = store.ai_secret() or ""
+    except Exception:
+        api_key = ""
+    return ProviderConnection(saved.provider, saved.base_url, saved.model, saved.verify_tls, api_key)
+
+
+def create_app(
+    *,
+    config_store: ConfigStore | None = None,
+    project_store: ProjectStore | None = None,
+    frontend_path: Path | None = None,
+    assets_path: Path | None = None,
+    vendor_path: Path | None = None,
+    nutapi_path: Path | None = None,
+    nutapi_design_css: Path | None = None,
+    nutapi_live_path: Path | None = None,
+    nutadoc_app: Any | None = None,
+    session_token: str = "development",
+    allowed_hosts: set[str] | None = None,
+) -> FastAPI:
+    app = FastAPI(title="NutaStack Desktop", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.config_store = config_store or ConfigStore()
+    app.state.project_store = project_store or ProjectStore()
+    app.state.frontend_path = frontend_path
+    app.state.assets_path = assets_path or Path(__file__).with_name("static")
+    app.state.vendor_path = vendor_path
+    app.state.nutapi_path = nutapi_path
+    app.state.nutapi_design_css = nutapi_design_css
+    app.state.session_token = session_token
+    app.state.allowed_hosts = allowed_hosts or {"testserver"}
+    shared_lock = asyncio.Lock()
+    shared: dict[str, Any] = {}
+
+    @app.middleware("http")
+    async def desktop_guard(request: Request, call_next):  # type: ignore[no-untyped-def]
+        host = request.headers.get("host", "")
+        if host not in request.app.state.allowed_hosts:
+            return Response("Forbidden host", status_code=403)
+        origin = request.headers.get("origin")
+        if origin and origin not in {f"http://{host}", f"https://{host}"}:
+            return Response("Forbidden origin", status_code=403)
+        public = request.url.path in {"/healthz", "/desktop/session", "/", "/desktop.js", "/desktop.css", "/stack.css"}
+        protected_api = request.url.path.startswith(("/api/", "/nutaflow/api/", "/nutadoc/api/", "/nutapi/api/"))
+        if protected_api and not public:
+            cookie = request.cookies.get("nutaflow_desktop")
+            if not cookie or not hmac.compare_digest(cookie, request.app.state.session_token):
+                return Response("Forbidden", status_code=403)
+        response = await call_next(request)
+        if request.url.path.rstrip("/") == "/nutadoc" and "text/html" in response.headers.get("content-type", ""):
+            chunks = [chunk async for chunk in response.body_iterator]
+            body = b"".join(chunks).decode("utf-8")
+            body = body.replace(
+                '<h2>Dokumentvorschau</h2>',
+                '<button type="button" class="btn secondary" '
+                '@click="reportPreview = \'\'; $nextTick(() => document.getElementById(\'reportProfile\')?.focus())">'
+                '← Zurück zu den Reportoptionen</button><h2>Dokumentvorschau</h2>',
+                1,
+            )
+            body = body.replace("</body>", '<script defer src="/nutadoc-desktop.js"></script></body>', 1)
+            headers = dict(response.headers)
+            headers.pop("content-length", None)
+            return HTMLResponse(add_navigation(body, "nutadoc"), status_code=response.status_code, headers=headers)
+        return response
+
+    def add_navigation(html: str, current: str) -> str:
+        links = "".join(
+            f'<a href="{url}">{label}</a> '
+            for key, url, label in (
+                ("home", "/", "← NutaStack"), ("nutaflow", "/nutaflow/", "NutaFlow"),
+                ("nutadoc", "/nutadoc/", "NutaDoc"), ("nutapi", "/nutapi/", "NutAPI"),
+            )
+            if key != current
+        )
+        nav = f'<nav class="stack-navigation" aria-label="NutaStack">{links}</nav>'
+        style = """<style>.stack-navigation{position:fixed;bottom:12px;right:16px;z-index:900;
+        padding:8px 12px;background:#101d2c;border:1px solid #587186;border-radius:8px}
+        .stack-navigation a{color:#baf1ff;margin:0 6px;font:600 13px system-ui}</style>"""
+        return html.replace("</head>", style + "</head>", 1).replace("</body>", nav + "</body>", 1)
+
+    @app.get("/healthz")
+    async def healthz() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/desktop/session", include_in_schema=False)
+    async def desktop_session(token: str, request: Request) -> Response:
+        if not hmac.compare_digest(token, request.app.state.session_token):
+            raise HTTPException(403, "Ungültige Desktop-Sitzung")
+        response = RedirectResponse("/", status_code=302)
+        response.set_cookie(
+            "nutaflow_desktop", token, httponly=True, samesite="strict", secure=False, path="/", max_age=12 * 60 * 60
+        )
+        return response
+
+    @app.get("/", response_class=HTMLResponse)
+    async def index(request: Request) -> HTMLResponse:
+        path = request.app.state.assets_path / "portal.html"
+        return HTMLResponse(path.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
+
+    @app.get("/nutaflow/", response_class=HTMLResponse)
+    async def nutaflow_index(request: Request) -> HTMLResponse:
+        path = request.app.state.frontend_path
+        if path is None or not path.is_file():
+            raise HTTPException(500, "NutaFlow-Oberfläche fehlt")
+        html = path.read_text(encoding="utf-8").replace('<body class="nf-nkp">', '<body>', 1)
+        html = html.replace(
+            "https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js", "/vendor/exceljs.min.js"
+        ).replace("https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.iife.js", "/vendor/docx.iife.js")
+        additions = '<link rel="stylesheet" href="/desktop.css"><script defer src="/desktop.js"></script>'
+        html = html.replace("</head>", additions + "</head>", 1)
+        return HTMLResponse(add_navigation(html, "nutaflow"), headers={"Cache-Control": "no-store"})
+
+    @app.get("/nutaflow/nutaflow-logo-full.webp")
+    async def nutaflow_logo(request: Request) -> Response:
+        logo = request.app.state.frontend_path.with_name("nutaflow-logo-full.webp")
+        return Response(logo.read_bytes(), media_type="image/webp")
+
+    @app.get("/license", response_class=HTMLResponse)
+    async def license_page() -> HTMLResponse:
+        from html import escape
+        from nutaflow_desktop.launcher import resource_path
+
+        folder = resource_path("licenses")
+        project = folder / "LICENSE"
+        if not project.is_file():
+            project = resource_path("LICENSE")
+        license_text = escape(project.read_text(encoding="utf-8"))
+        return HTMLResponse(
+            '<!doctype html><html lang="de"><head><meta charset="utf-8"><title>MIT-Lizenz · NutaStack</title>'
+            '<link rel="stylesheet" href="/stack.css"></head><body><main>'
+            '<p><a href="/">← NutaStack</a></p><h1>MIT-Lizenz</h1>'
+            f'<pre style="white-space:pre-wrap">{license_text}</pre></main></body></html>'
+        )
+
+    @app.get("/stack.css")
+    async def stack_css(request: Request) -> Response:
+        return Response(
+            (request.app.state.assets_path / "stack.css").read_text(encoding="utf-8"),
+            media_type="text/css",
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/stack-prism.js")
+    async def stack_prism_js(request: Request) -> Response:
+        source = request.app.state.assets_path / "stack-prism.js"
+        return Response(source.read_text(encoding="utf-8"), media_type="application/javascript")
+
+    @app.get("/desktop.js")
+    async def desktop_js(request: Request) -> Response:
+        return Response(
+            (request.app.state.assets_path / "desktop.js").read_text(encoding="utf-8"),
+            media_type="application/javascript",
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/desktop.css")
+    async def desktop_css(request: Request) -> Response:
+        return Response(
+            (request.app.state.assets_path / "desktop.css").read_text(encoding="utf-8"),
+            media_type="text/css",
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/nutadoc-desktop.js")
+    async def nutadoc_desktop_js(request: Request) -> Response:
+        script = (request.app.state.assets_path / "nutadoc-desktop.js").read_text(encoding="utf-8")
+        return Response(script, media_type="application/javascript", headers={"Cache-Control": "no-store"})
+
+    @app.get("/vendor/{filename}")
+    async def frontend_vendor(filename: str, request: Request) -> Response:
+        if filename not in {"exceljs.min.js", "docx.iife.js"} or request.app.state.vendor_path is None:
+            raise HTTPException(404)
+        return Response(
+            (request.app.state.vendor_path / filename).read_bytes(),
+            media_type="application/javascript",
+            headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        )
+
+    @app.get("/nutapi/", response_class=HTMLResponse)
+    async def nutapi_index(request: Request) -> HTMLResponse:
+        root = request.app.state.nutapi_path
+        if root is None or not (root / "index.html").is_file():
+            raise HTTPException(500, "NutAPI-Oberfläche fehlt")
+        html = (root / "index.html").read_text(encoding="utf-8")
+        # The vendored website nav also links to its public-site-only sibling sections
+        # (API Bible, NKP & NAI, About) that this desktop build doesn't bundle. Replace the
+        # whole nav with a single way back to the NutaStack portal instead of leaving dead links.
+        html = re.sub(
+            r'<nav class="navlinks"[^>]*>.*?</nav>',
+            '<nav class="navlinks" aria-label="Navigation"><a href="/">← Zurück zu NutaStack</a></nav>',
+            html,
+            count=1,
+            flags=re.DOTALL,
+        )
+        html = html.replace('href="../"', 'href="/"').replace('href="../#projects"', 'href="/"')
+        html = html.replace('href="../#project-nutapi"', 'href="/"')
+        html = html.replace(
+            '<a href="../api-bible/" data-i18n="docs">Mehr in der API Bible →</a>',
+            '<a href="/">← Zurück zu NutaStack</a>',
+        )
+        html = html.replace("</main>", '<p><a href="/nutapi/live/">Prism live abfragen</a></p></main>', 1)
+        return HTMLResponse(add_navigation(html, "nutapi"), headers={"Cache-Control": "no-store"})
+
+    @app.get("/nutapi/style.css")
+    async def nutapi_css(request: Request) -> Response:
+        css = (request.app.state.nutapi_path / "style.css").read_text(encoding="utf-8")
+        return Response(css, media_type="text/css")
+
+    @app.get("/nutapi/app.js")
+    async def nutapi_js(request: Request) -> Response:
+        script = (request.app.state.nutapi_path / "app.js").read_text(encoding="utf-8")
+        return Response(script, media_type="application/javascript")
+
+    @app.get("/nutapi/live/", response_class=HTMLResponse)
+    async def nutapi_live() -> HTMLResponse:
+        if nutapi_live_path is None:
+            raise HTTPException(404)
+        html = (nutapi_live_path / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(add_navigation(html, "nutapi"), headers={"Cache-Control": "no-store"})
+
+    @app.get("/nutapi/live/{filename}")
+    async def nutapi_live_asset(filename: str) -> Response:
+        types = {"app.js": "application/javascript", "extras.js": "application/javascript",
+                 "profiles.js": "application/javascript", "style.css": "text/css"}
+        if nutapi_live_path is None or filename not in types:
+            raise HTTPException(404)
+        return Response((nutapi_live_path / filename).read_bytes(), media_type=types[filename])
+
+    @app.post("/nutapi/api/query")
+    async def nutapi_query(request: Request) -> Response:
+        from starlette.concurrency import run_in_threadpool
+        from nutaflow_desktop.nutapi import run_query
+        from nutaflow_desktop.prism import normalize_host
+
+        try:
+            raw = await request.body()
+            if len(raw) > 16384:
+                raise ValueError("Anfrage zu groß.")
+            body = json.loads(raw)
+            if not isinstance(body, dict):
+                raise ValueError("Ungültige Anfrage.")
+            if body.get("profile_id"):
+                credentials = PrismConnectInput(profile_id=body["profile_id"], password=body.get("password", ""))
+                hosts, username, password, verify = prism_credentials(credentials, request)
+                host = body.get("profile_host")
+                if body.get("target") != "Prism Central" or host not in hosts:
+                    raise ValueError("Bitte einen Prism-Central-Host aus dem Profil wählen.")
+                body.update(url=f"https://{normalize_host(host)}", username=username,
+                            password=password, verify=verify)
+            if not body.get("username") or not body.get("password"):
+                raise ValueError("Prism-Benutzer und Kennwort erforderlich.")
+            return JSONResponse(await run_in_threadpool(run_query, body))
+        except HTTPException as error:
+            return JSONResponse({"error": error.detail}, status_code=error.status_code)
+        except HTTPError as error:
+            return JSONResponse({"error": f"Prism antwortet mit HTTP {error.code}."}, status_code=502)
+        except (URLError, OSError):
+            return JSONResponse({"error": "Prism nicht erreichbar. Adresse, Netzwerk und Zertifikat prüfen."}, status_code=502)
+        except (ValueError, KeyError, TypeError) as error:
+            return JSONResponse({"error": str(error)}, status_code=400)
+
+    @app.post("/nutapi/api/xlsx")
+    async def nutapi_xlsx(request: Request) -> Response:
+        from starlette.concurrency import run_in_threadpool
+        from nutaflow_desktop.nutapi import make_xlsx
+
+        try:
+            raw = await request.body()
+            if len(raw) > 8 * 1024 * 1024:
+                raise ValueError("Export zu groß.")
+            payload = json.loads(raw)
+            return Response(await run_in_threadpool(make_xlsx, payload["items"]),
+                            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        except (ValueError, KeyError, TypeError) as error:
+            return JSONResponse({"error": str(error)}, status_code=400)
+
+    @app.get("/assets/nutastack-design.css")
+    async def nutapi_design(request: Request) -> Response:
+        path = request.app.state.nutapi_design_css
+        if path is None or not path.is_file():
+            raise HTTPException(404)
+        return Response(path.read_text(encoding="utf-8"), media_type="text/css")
+
+    @app.get("/api/desktop/projects")
+    async def list_projects(request: Request) -> list[dict[str, Any]]:
+        return request.app.state.project_store.list()
+
+    @app.get("/nutaflow/api/whoami")
+    async def nutaflow_whoami() -> dict[str, str]:
+        return {"user": "Lokal"}
+
+    def native_project_summary(item: dict[str, Any]) -> dict[str, Any]:
+        data = item.get("data") or {}
+        return {
+            "id": item["id"], "name": item["name"], "username": "Lokal",
+            "created_at": item["created_at"], "updated_at": item["updated_at"],
+            "version": data.get("version"), "productsOn": data.get("productsOn", {}),
+        }
+
+    @app.get("/nutaflow/api/projects")
+    async def native_list_projects(request: Request) -> list[dict[str, Any]]:
+        store: ProjectStore = request.app.state.project_store
+        return [native_project_summary(store.get(item["id"])) for item in store.list()]
+
+    @app.post("/api/desktop/projects", status_code=201)
+    async def create_project(data: ProjectInput, request: Request) -> dict[str, Any]:
+        return request.app.state.project_store.create(data.name, data.data)
+
+    @app.post("/nutaflow/api/projects", status_code=201)
+    async def native_create_project(data: ProjectInput, request: Request) -> dict[str, Any]:
+        return {**request.app.state.project_store.create(data.name, data.data), "username": "Lokal"}
+
+    @app.get("/api/desktop/projects/{project_id}")
+    async def get_project(project_id: str, request: Request) -> dict[str, Any]:
+        try:
+            return request.app.state.project_store.get(project_id, touch=True)
+        except KeyError as exc:
+            raise HTTPException(404, "Projekt nicht gefunden") from exc
+
+    @app.get("/api/desktop/projects/{project_id}/export")
+    async def export_project(project_id: str, request: Request) -> dict[str, Any]:
+        try:
+            project = request.app.state.project_store.get(project_id)
+        except KeyError as exc:
+            raise HTTPException(404, "Projekt nicht gefunden") from exc
+        return sanitize_project(project["data"])
+
+    @app.get("/nutaflow/api/projects/{project_id}")
+    async def native_get_project(project_id: str, request: Request) -> dict[str, Any]:
+        project = await get_project(project_id, request)
+        return {**project, "username": "Lokal"}
+
+    @app.put("/api/desktop/projects/{project_id}")
+    async def update_project(project_id: str, data: ProjectUpdate, request: Request) -> dict[str, Any]:
+        try:
+            return request.app.state.project_store.update(project_id, name=data.name, data=data.data)
+        except KeyError as exc:
+            raise HTTPException(404, "Projekt nicht gefunden") from exc
+
+    @app.put("/nutaflow/api/projects/{project_id}")
+    async def native_update_project(project_id: str, data: ProjectUpdate, request: Request) -> dict[str, Any]:
+        project = await update_project(project_id, data, request)
+        return {**project, "username": "Lokal"}
+
+    @app.post("/api/desktop/projects/{project_id}/duplicate", status_code=201)
+    async def duplicate_project(project_id: str, request: Request) -> dict[str, Any]:
+        try:
+            return request.app.state.project_store.duplicate(project_id)
+        except KeyError as exc:
+            raise HTTPException(404, "Projekt nicht gefunden") from exc
+
+    @app.delete("/api/desktop/projects/{project_id}", status_code=204)
+    async def delete_project(project_id: str, request: Request) -> Response:
+        if not request.app.state.project_store.delete(project_id):
+            raise HTTPException(404, "Projekt nicht gefunden")
+        return Response(status_code=204)
+
+    @app.delete("/nutaflow/api/projects/{project_id}", status_code=204)
+    async def native_delete_project(project_id: str, request: Request) -> Response:
+        return await delete_project(project_id, request)
+
+    @app.post("/api/desktop/projects/sanitize")
+    async def sanitize(data: dict[str, Any]) -> dict[str, Any]:
+        clean = sanitize_project(data)
+        return {"data": clean, "secrets_removed": clean != data}
+
+    @app.get("/api/desktop/prism/profiles")
+    async def list_profiles(request: Request) -> list[dict[str, Any]]:
+        store: ConfigStore = request.app.state.config_store
+        return [_profile_payload(store, profile) for profile in store.load().prism_profiles]
+
+    @app.put("/api/desktop/prism/profiles/{profile_id}")
+    async def put_profile(profile_id: str, data: ProfileInput, request: Request) -> dict[str, Any]:
+        store: ConfigStore = request.app.state.config_store
+        profile = PrismProfile(profile_id, data.name, data.hosts, data.username, data.verify_tls)
+        try:
+            saved = store.save_prism_profile(profile, data.password if data.save_password else None)
+        except Exception as exc:
+            raise HTTPException(503, "Der Betriebssystem-Schlüsselbund ist nicht verfügbar.") from exc
+        return _profile_payload(store, saved)
+
+    @app.post("/api/desktop/prism/profiles", status_code=201)
+    async def post_profile(data: ProfileInput, request: Request) -> dict[str, Any]:
+        profile = PrismProfile.create(
+            name=data.name, hosts=data.hosts, username=data.username, verify_tls=data.verify_tls
+        )
+        return await put_profile(profile.id, data, request)
+
+    @app.delete("/api/desktop/prism/profiles/{profile_id}", status_code=204)
+    async def remove_profile(profile_id: str, request: Request) -> Response:
+        if not request.app.state.config_store.delete_prism_profile(profile_id):
+            raise HTTPException(404, "Profil nicht gefunden")
+        return Response(status_code=204)
+
+    @app.post("/api/desktop/prism/connect")
+    async def connect_prism(data: PrismConnectInput, request: Request) -> dict[str, Any]:
+        hosts, username, password, verify_tls = prism_credentials(data, request)
+        try:
+            return await import_prism_central(hosts, username, password, verify_tls=verify_tls)
+        except PrismError as exc:
+            raise HTTPException(exc.status, exc.message) from exc
+
+    def prism_credentials(data: PrismConnectInput, request: Request) -> tuple[list[str], str, str, bool]:
+        store: ConfigStore = request.app.state.config_store
+        hosts, username, password, verify_tls = data.hosts, data.username, data.password, data.verify_tls
+        profile: PrismProfile | None = None
+        if data.profile_id:
+            profile = next((item for item in store.load().prism_profiles if item.id == data.profile_id), None)
+            if profile is None:
+                raise HTTPException(404, "Prism-Profil nicht gefunden")
+            hosts, username, verify_tls = profile.hosts, profile.username, profile.verify_tls
+            if not password:
+                try:
+                    password = store.prism_password(profile.id) or ""
+                except Exception as exc:
+                    raise HTTPException(503, "Der Betriebssystem-Schlüsselbund ist nicht verfügbar.") from exc
+        return hosts, username, password, verify_tls
+
+    @app.get("/api/desktop/prism/shared")
+    async def shared_prism() -> dict[str, Any]:
+        return shared.copy()
+
+    @app.delete("/api/desktop/prism/shared", status_code=204)
+    async def disconnect_shared_prism() -> Response:
+        async with shared_lock:
+            session_id = shared.pop("doc_session", None)
+            shared.clear()
+            if session_id and nutadoc_app is not None:
+                await nutadoc_app.state.prism_sessions.remove(session_id)
+        return Response(status_code=204)
+
+    @app.post("/api/desktop/prism/shared")
+    async def connect_shared_prism(data: PrismConnectInput, request: Request) -> dict[str, Any]:
+        async with shared_lock:
+            hosts, username, password, verify_tls = prism_credentials(data, request)
+            old_session = shared.pop("doc_session", None)
+            shared.clear()
+            if old_session and nutadoc_app is not None:
+                await nutadoc_app.state.prism_sessions.remove(old_session)
+            shared["status"] = "loading"
+            calls = [import_prism_central(hosts, username, password, verify_tls=verify_tls)]
+            if nutadoc_app is not None:
+                calls.append(nutadoc_prism_connect(NutaDocPrismConnectInput(
+                    host=", ".join(hosts), username=username, password=password, verify_ssl=verify_tls,
+                ), request))
+            results = await asyncio.gather(*calls, return_exceptions=True)
+            flow = results[0]
+            if isinstance(flow, dict):
+                shared["flow"] = flow
+            if len(results) == 2 and isinstance(results[1], Response):
+                from app.api.collection import StartCollectionRequest, start_collection
+
+                session_id = results[1].headers["X-NutaDoc-Session"]
+                shared["doc_session"] = session_id
+                scope = dict(request.scope, app=nutadoc_app)
+                scope["headers"] = [(b"x-nutadoc-session", session_id.encode("ascii"))]
+                job = await start_collection(
+                    StartCollectionRequest(customer_name=hosts[0], created_by=username, collect_vms=True),
+                    Request(scope),
+                )
+                shared["doc_job"] = job.model_dump()
+            shared["status"] = "ready" if "flow" in shared or "doc_job" in shared else "failed"
+            shared["errors"] = [
+                name for name, result in zip(("NutaFlow", "NutaDoc"), results, strict=False)
+                if isinstance(result, BaseException)
+            ]
+            return shared.copy()
+
+    @app.get("/api/desktop/ai")
+    async def get_ai(request: Request) -> dict[str, Any]:
+        store: ConfigStore = request.app.state.config_store
+        ai = store.load().ai
+        payload = ai.__dict__.copy()
+        try:
+            payload["has_secret"] = bool(store.ai_secret())
+        except Exception:
+            payload["has_secret"] = False
+        payload["configured"] = bool(ai.base_url and ai.model)
+        return payload
+
+    @app.put("/api/desktop/ai")
+    async def put_ai(data: AIInput, request: Request) -> dict[str, Any]:
+        store: ConfigStore = request.app.state.config_store
+        existing = store.load().ai
+        connection = AIConnection(
+            data.provider, data.name, data.base_url, data.model, data.verify_tls, existing.has_secret
+        )
+        try:
+            store.save_ai(connection, data.api_key if data.save_secret else None)
+        except Exception as exc:
+            raise HTTPException(503, "Der Betriebssystem-Schlüsselbund ist nicht verfügbar.") from exc
+        return await get_ai(request)
+
+    @app.delete("/api/desktop/ai", status_code=204)
+    async def delete_ai(request: Request) -> Response:
+        request.app.state.config_store.clear_ai()
+        return Response(status_code=204)
+
+    @app.post("/api/desktop/ai/test")
+    async def test_ai(data: AIInput, request: Request) -> dict[str, str]:
+        connection = _provider_connection(data, request.app.state.config_store)
+        if not connection.api_key and data.save_secret:
+            connection = ProviderConnection(
+                connection.provider,
+                connection.base_url,
+                connection.model,
+                connection.verify_tls,
+                request.app.state.config_store.ai_secret() or "",
+            )
+        try:
+            await test_provider(connection)
+        except ProviderError as exc:
+            raise HTTPException(exc.status, exc.message) from exc
+        return {"status": "ok"}
+
+    @app.post("/api/desktop/ai/extract")
+    @app.post("/nutaflow/api/ai/extract")
+    async def extract_ai(data: AIExtractInput, request: Request) -> dict[str, Any]:
+        roles = [role.model_dump() for role in data.roles]
+        products = [product.model_dump() for product in data.products]
+        try:
+            ai_extract.check_request(data.text, roles, products)
+            messages = ai_extract.build_messages(data.text, roles, products)
+            raw = await call_provider(_provider_connection(data.transient, request.app.state.config_store), messages)
+            return ai_extract.validate(ai_extract.parse_model_json(raw), data.text, roles, products)
+        except ai_extract.AIError as exc:
+            raise HTTPException(exc.status, exc.message) from exc
+        except ProviderError as exc:
+            raise HTTPException(exc.status, exc.message) from exc
+
+    @app.get("/nutaflow/api/ai/status")
+    async def ai_status(request: Request) -> dict[str, bool]:
+        ai = request.app.state.config_store.load().ai
+        return {"enabled": bool(ai.base_url and ai.model)}
+
+    @app.get("/nutaflow/api/ai/usage")
+    async def ai_usage() -> dict[str, Any]:
+        empty = {"requests": 0, "prompt": 0, "completion": 0}
+        return {
+            "active": 0, "live_tps": 0, "live_tokens": 0, "avg_tps": 0, "context": 0,
+            "windows": {key: empty.copy() for key in ("1m", "5m", "1h", "24h")},
+            "buckets": [{"prompt": 0, "completion": 0} for _ in range(30)], "recent": [],
+        }
+
+    # These routes intentionally precede the mounted NutaDoc app. They provide its
+    # existing NutaFlow picker with a read-only view of the shared local library.
+    @app.get("/nutadoc/api/nutaflow/available")
+    async def nutadoc_nutaflow_available() -> dict[str, bool]:
+        return {"available": True}
+
+    @app.get("/nutadoc/api/nutaflow/projects")
+    async def nutadoc_nutaflow_projects(request: Request) -> list[dict[str, Any]]:
+        return [
+            {"id": item["id"], "name": item["name"], "username": "Lokal", "updated_at": item["updated_at"]}
+            for item in request.app.state.project_store.list()
+        ]
+
+    @app.get("/nutadoc/api/nutaflow/projects/{project_id}")
+    async def nutadoc_nutaflow_project(project_id: str, request: Request) -> Any:
+        try:
+            project = request.app.state.project_store.get(project_id)
+        except KeyError as exc:
+            raise HTTPException(404, "Projekt nicht gefunden") from exc
+        try:
+            from app.collectors.base import utcnow
+            from app.nutaflow.client import _map_project_data
+
+            return _map_project_data(project, clock=utcnow)
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise HTTPException(422, "Das lokale NutaFlow-Projekt kann nicht gelesen werden.") from exc
+
+    @app.post("/nutadoc/api/prism/connect")
+    async def nutadoc_prism_connect(data: NutaDocPrismConnectInput, request: Request) -> Response:
+        password = data.password
+        if not password:
+            wanted_hosts = [value.strip() for value in data.host.split(",") if value.strip()]
+            store: ConfigStore = request.app.state.config_store
+            profile = next(
+                (
+                    item for item in store.load().prism_profiles
+                    if item.username == data.username and item.hosts == wanted_hosts
+                ),
+                None,
+            )
+            if profile is not None:
+                try:
+                    password = store.prism_password(profile.id) or ""
+                except Exception as exc:
+                    raise HTTPException(503, "Der Betriebssystem-Schlüsselbund ist nicht verfügbar.") from exc
+        if not password:
+            raise HTTPException(
+                422, "Passwort fehlt. Bitte ein gespeichertes Profil wählen oder ein Passwort eingeben."
+            )
+        try:
+            from app.api.prism import _map_error
+            from app.prism.client import PrismClient, PrismCredentials
+            from app.prism.errors import PrismError as NutaDocPrismError
+
+            client = PrismClient(
+                PrismCredentials(
+                    host=data.host,
+                    username=data.username,
+                    password=password,
+                    verify_ssl=data.verify_ssl,
+                    cvm_cli_username=data.cvm_cli_username,
+                    cvm_cli_password=data.cvm_cli_password,
+                )
+            )
+            try:
+                session = await client.connect()
+            except NutaDocPrismError as exc:
+                await client.aclose()
+                raise _map_error(exc) from exc
+            session_id = nutadoc_app.state.prism_sessions.create(client, session.pc_version, session.clusters)
+            content = {
+                "pc_version": session.pc_version,
+                "clusters": [
+                    {"uuid": item["uuid"], "name": item["name"], "aos_version": item.get("aos_version")}
+                    for item in session.clusters
+                ],
+            }
+            from fastapi.responses import JSONResponse
+
+            return JSONResponse(content, headers={"X-NutaDoc-Session": session_id})
+        except ImportError as exc:
+            raise HTTPException(503, "NutaDoc-Prism-Integration ist nicht verfügbar.") from exc
+
+    if nutadoc_app is not None:
+        app.mount("/nutadoc", nutadoc_app, name="nutadoc")
+
+    return app

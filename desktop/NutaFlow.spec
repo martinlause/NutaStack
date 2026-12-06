@@ -1,0 +1,75 @@
+# ruff: noqa: F821
+import os
+from pathlib import Path
+
+from PyInstaller import compat
+from PyInstaller.utils.hooks import collect_all
+
+root = Path(SPECPATH).parent
+browser = os.environ.get("NUTASTACK_BROWSER") == "1"
+name = "NutaStack-Browser" if browser else "NutaStack"
+entrypoint = "nutastack_browser.py" if browser else "nutaflow_app.py"
+nutadoc_root = root / "nutadoc"
+nutapi_root = root / "nutapi-web"
+nutapi_design = nutapi_root.parent / "assets" / "nutastack-design.css"
+datas = [
+    (str(root / "live-source" / "static-index.html"), "nutaflow_ui"),
+    (str(root / "live-source" / "nutaflow-logo-full.webp"), "nutaflow_ui"),
+    (str(root / "desktop" / "src" / "nutaflow_desktop" / "static"), "nutaflow_desktop_assets"),
+    (str(root / "public-release" / "nutaflow-standalone" / "vendor"), "nutaflow_vendor"),
+    (str(nutadoc_root / "app"), "app"),
+    (str(nutapi_root), "nutapi_source"),
+    (str(root / "nutapi-live/static"), "nutapi_live"),
+    (str(nutapi_design), "nutapi_assets"),
+    (str(root / "LICENSE"), "licenses"),
+    (str(root / "licenses"), "licenses"),
+    (str(root / "THIRD_PARTY_NOTICES.md"), "licenses"),
+]
+binaries = []
+hiddenimports = ["ai_extract", "app.main"]
+packages = (
+    "keyring", "jinja2", "docx", "PIL", "resvg_py",
+    "asyncssh", "pyVmomi", "structlog", "pydantic_settings", "reportlab",
+)
+for package in packages + (() if browser else ("webview",)):
+    package_datas, package_binaries, package_hidden = collect_all(package)
+    datas += package_datas
+    binaries += package_binaries
+    hiddenimports += package_hidden
+
+a = Analysis(
+    [str(root / "desktop" / entrypoint)],
+    pathex=[str(root / "desktop" / "src"), str(root / "live-source"), str(nutadoc_root)],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    runtime_hooks=[],
+    excludes=["pytest", "ruff"] + (["webview"] if browser else []),
+    noarchive=False,
+)
+pyz = PYZ(a.pure)
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name=name,
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=True,
+    console=browser,
+)
+coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=True, name=name)
+if compat.is_darwin and not browser:
+    app = BUNDLE(
+        coll,
+        name="NutaStack.app",
+        bundle_identifier="de.nutastack.live-preview",
+        info_plist={
+            "NSHighResolutionCapable": True,
+            "LSMinimumSystemVersion": "13.0",
+            "CFBundleShortVersionString": "0.2.1",
+        },
+    )

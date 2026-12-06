@@ -1,0 +1,1135 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <!-- Must come before any relative href/src below (and before the first fetch()
+       call in app.js) -- see app/config.py's `mount_prefix` docstring for why
+       this single tag replaces leading-slash paths everywhere in this app. -->
+  <base href="{{ mount_prefix }}/" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NutaDoc</title>
+  <script src="static/nutastack-switch.js?v=20261013"></script>
+  <link rel="stylesheet" href="static/style.css" />
+</head>
+<body class="ns{% if server_mode %} ns-nkp{% endif %}">
+  <div x-data="nutadocApp()">
+    <header class="ns-header top">
+      <a class="ns-brand" href="."><span class="ns-logo" id="brandMark"></span><h1 class="ns-title">NutaDoc<small>v{{ nutadoc_version }}</small></h1></a>
+      {% if not server_mode %}<span class="ns-tag">Standalone</span>{% endif %}
+      <div class="ns-actions">
+
+
+
+
+      <button
+        type="button"
+        class="btn secondary small"
+        x-show="frAvailable"
+        x-cloak
+        @click="frOpenBoard()"
+        title="Feature-Wünsche einreichen &amp; sehen, was andere schon vorgeschlagen haben"
+      >💡 Feature Requests</button>
+
+      <div class="tag" x-show="pcVersion" x-text="pcVersion ? ('PC ' + pcVersion) : ''"></div>
+      {% if server_mode %}<div id="stackSwitch" data-current="nutadoc"></div>{% endif %}
+      <span id="nsLang"></span>
+      <button type="button" id="themeToggle" class="ns-btn secondary small" style="width:38px;padding:0" aria-label="Zwischen hellem und dunklem Design wechseln" title="Hell / Dunkel"></button>
+      </div>
+    </header>
+
+    <div class="helper-status helper-error" x-show="standaloneHtml && helperOnline === false" x-cloak>
+      <strong>NutaDoc Helper nicht erreichbar.</strong>
+      Starte die Datei <code>NutaDoc-Helper</code> aus diesem Ordner und lade diese Seite neu.
+    </div>
+    <div class="helper-status" x-show="standaloneHtml && helperOnline === null" x-cloak>
+      NutaDoc Helper wird gestartet · die Verbindung wird automatisch geprüft …
+    </div>
+    <div class="helper-status helper-ok" x-show="standaloneHtml && helperOnline === true" x-cloak>
+      Lokaler Helper verbunden · Daten bleiben auf diesem Rechner.
+    </div>
+
+    <!-- Phase 10: Feature-Request-Board -->
+    <div class="modal-backdrop" x-show="frOpen" x-cloak @click.self="frOpen = false">
+      <div class="modal-box">
+        <div class="modal-head">
+          <strong>💡 Feature Requests</strong>
+          <button type="button" class="btn secondary small" @click="frOpen = false">✕ Schließen</button>
+        </div>
+        <p class="hint">Für alle sichtbar, die NutaDoc im server-Modus nutzen. Eigene Einträge
+          kannst du unten wieder löschen.</p>
+        <div class="error-box" x-show="frError" x-text="frError"></div>
+        <form class="fr-form" @submit.prevent="frSubmit()">
+          <textarea
+            x-model="frText"
+            :disabled="frBusy"
+            placeholder="Was fehlt dir in NutaDoc?"
+            maxlength="2000"
+          ></textarea>
+          <button class="btn small" type="submit" :disabled="frBusy || !frText.trim()">📨 Einreichen</button>
+        </form>
+        <div class="fr-list">
+          <template x-if="frItems.length === 0">
+            <p class="hint">Noch keine Feature Requests -- sei der/die Erste.</p>
+          </template>
+          <template x-for="item in frItems" :key="item.id">
+            <div class="fr-item">
+              <div class="fr-text" x-text="item.text"></div>
+              <div class="fr-meta">
+                <span x-text="item.username + ' · ' + frFormatDate(item.created_at)"></span>
+                <button
+                  class="btn danger small"
+                  type="button"
+                  x-show="item.username === frUser"
+                  @click="frDelete(item.id)"
+                >🗑️ Löschen</button>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <main class="app">
+    <div class="steps" role="list" aria-label="Dokumentationsschritte" x-show="step !== 'compare'">
+      <template x-for="s in ['entry', 'connect', 'scope', 'collecting', 'review']" :key="s">
+        <div
+          class="step-pill" role="listitem"
+          :aria-current="step === s ? 'step' : null"
+          :class="{ active: step === s, done: stepDone(s) }"
+          x-text="stepLabel(s)"
+        ></div>
+      </template>
+    </div>
+
+    <div class="error-box" role="alert" x-show="error" x-text="error"></div>
+
+    {% if server_mode %}
+    <section class="card nkp-entry" x-show="step === 'entry'" aria-labelledby="nkp-entry-title">
+      <h2 id="nkp-entry-title">Kundendokumentation erstellen</h2>
+      <p class="nkp-intro">Sammle Daten aus deiner Umgebung oder verwende einen vorhandenen Snapshot.</p>
+
+      <div class="nkp-entry-grid">
+        <section>
+          <h3>Daten sammeln</h3>
+          <p>Verbinde dich mit deiner Nutanix- oder VMware-Umgebung.</p>
+          <div class="actions">
+            <button type="button" class="btn" @click="goConnect('nutanix')">Prism Central verbinden</button>
+            <button type="button" class="btn secondary" @click="goConnect('vmware')">vCenter verbinden</button>
+          </div>
+        </section>
+        <section>
+          <h3>Mit Snapshots arbeiten</h3>
+          <p>Öffne eine JSON-Datei oder vergleiche zwei Datenstände.</p>
+          <div class="actions">
+            <button type="button" class="btn secondary" @click="$refs.nkpSnapshotUpload.click()">Snapshot laden</button>
+            <input x-ref="nkpSnapshotUpload" type="file" accept=".json,application/json" hidden @change="handleUpload($event)" />
+            <button type="button" class="btn secondary" @click="goCompare()">Snapshots vergleichen</button>
+          </div>
+        </section>
+      </div>
+    </section>
+    {% else %}
+    <!-- Entry: neu sammeln oder vorhandenen Snapshot laden -->
+    <div class="card" x-show="step === 'entry'">
+      <h2>🚀 Wie möchtest du starten?</h2>
+      <p class="hint" x-show="!renderOnly">Ein bereits vorhandener Snapshot ist im Ergebnis
+        vollständig gleichwertig zu einer frischen Sammlung -- auch ganz ohne
+        Prism-Central- oder vCenter-Verbindung.</p>
+      <p class="hint" x-show="renderOnly">Diese Ansicht verbindet sich nicht mit Prism Central --
+        lade eine mit <code>nutadoc-collect</code> erzeugte Snapshot-Datei, um daraus die
+        Kundendokumentation zu erstellen.</p>
+      <div class="actions">
+        <button class="btn" x-show="!renderOnly" @click="goConnect('nutanix')">📡 Neu von Prism Central sammeln</button>
+        <button class="btn" x-show="!renderOnly" @click="goConnect('vmware')">🖥️ Neu von vCenter sammeln</button>
+        <label class="btn secondary" style="margin:0">
+          📂 Vorhandenen Snapshot laden
+          <input type="file" accept="application/json" style="display:none" @change="handleUpload($event)" />
+        </label>
+        <button class="btn secondary" @click="goCompare()">🔀 Zwei Snapshots vergleichen</button>
+      </div>
+    </div>
+
+    {% endif %}
+
+    <!-- Snapshot-Vergleich (Phase 7) -->
+    <div class="card" x-show="step === 'compare'">
+      <h2>🔀 Zwei Snapshots vergleichen</h2>
+      <p class="hint">Zeigt strukturiert, was sich zwischen zwei Snapshots derselben Umgebung
+        geändert hat -- ohne Rauschen durch Zeitstempel oder Sammlungsmetadaten.</p>
+
+      <div class="field-row" style="align-items:flex-start; gap:24px">
+        <div style="flex:1">
+          <label>Snapshot A (vorher)</label>
+          <label class="btn secondary" style="margin:0; display:inline-flex">
+            <span x-text="compareBeforeName || 'Datei wählen'"></span>
+            <input type="file" accept="application/json" style="display:none" @change="handleCompareUpload($event, 'before')" />
+          </label>
+        </div>
+        <div style="flex:1">
+          <label>Snapshot B (nachher)</label>
+          <label class="btn secondary" style="margin:0; display:inline-flex">
+            <span x-text="compareAfterName || 'Datei wählen'"></span>
+            <input type="file" accept="application/json" style="display:none" @change="handleCompareUpload($event, 'after')" />
+          </label>
+        </div>
+      </div>
+
+      <label for="extraIgnoredFields" style="margin-top:16px">Zusätzlich ignorierte Felder (optional, kommagetrennt)</label>
+      <input id="extraIgnoredFields" type="text" x-model="extraIgnoredFields" placeholder="z.B. virtual_ip, serial" />
+
+      <div class="error-box" x-show="diffError" x-text="diffError"></div>
+
+      <div class="actions">
+        <button class="btn" :disabled="!compareBefore || !compareAfter || comparing" @click="runCompare()">🔀 Vergleichen</button>
+        <button class="btn secondary" @click="goEntry()">← Zurück</button>
+      </div>
+
+      <template x-if="diffResult">
+        <div style="margin-top:20px">
+          <p class="hint">
+            Von <strong x-text="diffResult.from_customer"></strong> (<span x-text="diffResult.from_created_at"></span>)
+            nach <strong x-text="diffResult.to_customer"></strong> (<span x-text="diffResult.to_created_at"></span>)
+          </p>
+
+          <template x-if="diffResult.entities.length === 0">
+            <p class="empty">Keine Änderungen festgestellt.</p>
+          </template>
+
+          <template x-for="statusGroup in ['added', 'removed', 'changed']" :key="statusGroup">
+            <template x-if="diffResult.entities.filter(e => e.status === statusGroup).length > 0">
+              <div style="margin-bottom:20px">
+                <h3 x-text="diffStatusLabel(statusGroup) + ' (' + diffResult.entities.filter(e => e.status === statusGroup).length + ')'"></h3>
+                <template x-for="entity in diffResult.entities.filter(e => e.status === statusGroup)" :key="entity.entity_type + entity.key">
+                  <div class="block-card">
+                    <div class="block-header">
+                      <span class="tag" x-text="entity.entity_type"></span>
+                      <strong x-text="entity.label"></strong>
+                      <span class="hint" style="margin:0" x-text="entity.key"></span>
+                    </div>
+                    <table class="kv" x-show="entity.changes.length > 0">
+                      <template x-for="(change, i) in entity.changes" :key="i">
+                        <tr>
+                          <td class="k" x-text="change.field"></td>
+                          <td x-text="(change.before ?? '–') + ' → ' + (change.after ?? '–')"></td>
+                        </tr>
+                      </template>
+                    </table>
+                  </div>
+                </template>
+              </div>
+            </template>
+          </template>
+
+          <p class="hint">Ignorierte Felder: <span x-text="diffResult.ignored_fields.join(', ')"></span></p>
+          <div class="actions">
+            <button class="btn secondary" @click="exportDiff()">Diff als Markdown exportieren</button>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- Verbinden -->
+    <div class="card" x-show="step === 'connect'">
+      <h2 x-text="platform === 'vmware' ? '🔌 Mit vCenter verbinden' : '🔌 Mit Prism Central verbinden'"></h2>
+      <form @submit.prevent="submitConnect()">
+        <label for="host" x-text="platform === 'vmware' ? 'vCenter-Host / IP' : 'Host / IP (Komma-Liste bei Scale-Out-PC)'"></label>
+        <input id="host" type="text" x-model="host" :placeholder="platform === 'vmware' ? 'vcenter.kunde.local' : 'pc.kunde.local'" required />
+
+        <label for="username" x-text="platform === 'vmware' ? 'Benutzername (mit SSO-Domäne, z. B. user@vsphere.local)' : 'Benutzername'"></label>
+        <input id="username" type="text" x-model="username" required />
+
+        <label for="password">Passwort</label>
+        <input id="password" type="password" x-model="password" required />
+
+        <template x-if="platform === 'nutanix'">
+          <div>
+            <h3 style="margin-top:1.2rem">Lokale Prism-Element-Konten (optional)</h3>
+            <p class="hint">Read-only-Abfrage über SSH auf eine CVM mit <code>ncli user list</code>. Zugangsdaten bleiben nur in der laufenden Server-Session.</p>
+            <label for="cvmCliUsername">CVM-CLI-Benutzer</label>
+            <input id="cvmCliUsername" type="text" x-model="cvmCliUsername" autocomplete="username" placeholder="z. B. nutanix" />
+            <label for="cvmCliPassword">CVM-CLI-Passwort</label>
+            <input id="cvmCliPassword" type="password" x-model="cvmCliPassword" autocomplete="current-password" />
+          </div>
+        </template>
+
+        <div class="field-row">
+          <input id="verifySsl" type="checkbox" x-model="verifySsl" />
+          <label for="verifySsl" style="margin:0">Zertifikat prüfen (deaktiviert bei selbstsigniertem Zertifikat)</label>
+        </div>
+        <div class="field-row" x-show="platform === 'nutanix'">
+          <input id="auditMode" type="checkbox" x-model="auditMode" @change="if (auditMode) collectVms = true" />
+          <label for="auditMode" style="margin:0"><strong>Audit-Modus</strong><br><span class="hint">Erfasst zusätzlich Images und erstellt Vollständigkeitsnachweise für Inventar, Rollen, Kapazität, Netzwerk und Sicherheit.</span></label>
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="btn" :disabled="connecting">
+            <span x-text="connecting ? '⏳ Verbinde...' : '🔌 Verbinden'"></span>
+          </button>
+          <button type="button" class="btn secondary" @click="goEntry()">← Zurück</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Umfang wählen -->
+    <div class="card" x-show="step === 'scope'">
+      <h2>🎯 Umfang wählen</h2>
+      <p class="hint" x-show="clusterCount !== null">
+        Verbunden mit <span x-text="platform === 'vmware' ? 'vCenter' : 'PC'"></span> <span x-text="pcVersion"></span> --
+        <span x-text="clusterCount"></span> Cluster erreichbar.
+      </p>
+
+      <form @submit.prevent="submitScope()">
+        <label for="customerName">Kunde</label>
+        <input id="customerName" type="text" x-model="customerName" required />
+
+        <label for="createdBy">Erstellt von</label>
+        <input id="createdBy" type="text" x-model="createdBy" required />
+
+        <template x-if="nutaflowAvailable && platform !== 'vmware'">
+          <div class="nutaflow-callout">
+            <label for="nutaflowProject">⚡ NutaFlow-Projekt verknüpfen</label>
+            <select id="nutaflowProject" x-model="nutaflowProjectId" @change="fetchNutaflowData()">
+              <option value="">Keine Verknüpfung -- kein NutaFlow-Kapitel im Ergebnis</option>
+              <template x-for="p in nutaflowProjects" :key="p.id">
+                <option :value="p.id" x-text="p.name"></option>
+              </template>
+            </select>
+            <p x-show="nutaflowBusy">Projekt wird geprüft …</p>
+            <p x-show="pendingNutaflowData" x-text="nfCounts(pendingNutaflowData)"></p>
+            <template x-for="(warning, i) in (pendingNutaflowData?.warnings || [])" :key="i"><p class="notice" x-text="warning"></p></template>
+            <div class="error-box" x-show="nutaflowError" x-text="nutaflowError"></div>
+            <p class="hint" style="margin-bottom:0">Übernimmt Firewall-Matrix und
+              Flow-Discovery-Daten des gewählten Projekts als eigenes Kapitel in den
+              Snapshot -- ohne Auswahl bleibt dieses Kapitel leer.</p>
+          </div>
+        </template>
+
+        <div class="field-row">
+          <input id="collectVms" type="checkbox" x-model="collectVms" />
+          <label for="collectVms" style="margin:0" x-text="platform === 'vmware' ? 'VMs mit erfassen (empfohlen, dauert bei großen vCenter-Umgebungen länger)' : 'VMs mit erfassen (standardmäßig aus)'"></label>
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="btn" :disabled="starting || nutaflowBusy">▶️ Sammeln starten</button>
+          <button type="button" class="btn secondary" @click="goConnect()">← Zurück</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Sammeln -->
+    <div class="card" x-show="step === 'collecting'">
+      <h2>⏳ Sammle Daten...</h2>
+      <div class="progress-track">
+        <div class="progress-fill" :style="`width: ${progressPct()}%`"></div>
+      </div>
+      <p class="hint" x-text="`${completed.length} von ${total} Bereichen abgeschlossen`"></p>
+      <ul class="collector-list">
+        <template x-for="name in collectorSteps" :key="name">
+          <li :class="{ done: completed.includes(name) }">
+            <span class="dot"></span>
+            <span x-text="collectorLabel(name)"></span>
+          </li>
+        </template>
+      </ul>
+    </div>
+
+    <!-- Ergebnis + Export -->
+    <div class="card" x-show="step === 'review' && snapshot">
+      <h2>As Built vorbereiten</h2><p class="hint">Erfasste Konfiguration prüfen, Projektdetails ergänzen und das Dokument vor dem Export ansehen.</p>
+      <template x-if="snapshot">
+        <div>
+          <div class="summary-grid" x-show="!isVmware()">
+            <div class="summary-tile">
+              <div class="n" x-text="snapshot.clusters.length"></div>
+              <div class="l">Cluster</div>
+            </div>
+            <div class="summary-tile">
+              <div class="n" x-text="totalHosts()"></div>
+              <div class="l">Hosts</div>
+            </div>
+            <div class="summary-tile">
+              <div class="n" x-text="snapshot.networking.subnets.length"></div>
+              <div class="l">Subnets</div>
+            </div>
+            <div class="summary-tile">
+              <div class="n" x-text="snapshot.licenses.length"></div>
+              <div class="l">Lizenzen</div>
+            </div>
+            <div class="summary-tile">
+              <div class="n" x-text="snapshot.vms.length"></div>
+              <div class="l">VMs</div>
+            </div>
+            <div class="summary-tile">
+              <div class="n" x-text="snapshot.collection_errors.length"></div>
+              <div class="l">Hinweise</div>
+            </div>
+          </div>
+          <div class="summary-grid" x-show="isVmware()">
+            <template x-for="stat in vmwareStats()" :key="stat[0]">
+              <div class="summary-tile"><div class="n" x-text="stat[1]"></div><div class="l" x-text="stat[0]"></div></div>
+            </template>
+          </div>
+
+          <div class="actions">
+            <button class="btn secondary" @click="downloadSnapshot()">💾 Snapshot als JSON herunterladen</button>
+            <button class="btn secondary" x-show="snapshot.audit" @click="downloadAuditSnapshot()">Audit-JSON herunterladen</button>
+            <button class="btn secondary" @click="reset()">🔄 Neu starten</button>
+          </div>
+
+          <hr class="divider" />
+          <p class="notice" x-show="snapshot.collection_errors.length">Die Sammlung enthält offene Hinweise. Bitte vor der Übergabe unter „Erfasste Daten“ prüfen.</p>
+          <div class="error-box" x-show="nutaflowError" x-text="nutaflowError"></div>
+          <p class="notice" x-show="!isVmware()" x-text="nfCounts(snapshot.nutaflow)"></p>
+          <h3>Änderungen seit Übergabe</h3>
+          <p class="notice">Optional einen früheren Snapshot auswählen. Der Vergleich wird in Vorschau, Word, HTML und Markdown ergänzt.</p>
+          <label for="reportBaseline">Ausgangssnapshot</label>
+          <input id="reportBaseline" type="file" accept=".json" @change="loadReportBaseline($event)">
+          <p x-show="reportBaselineName" x-text="reportBaselineName"></p>
+          <button class="btn secondary" x-show="reportBaseline" @click="clearReportBaseline()">Vergleich entfernen</button>
+          <h3>Dokument exportieren</h3>
+          <div class="report-scope">
+            <div>
+              <label for="reportLanguage">Dokumentsprache</label>
+              <select id="reportLanguage" x-model="reportLanguage" @change="reportPreview = ''">
+                <option value="de">Deutsch</option>
+                <option value="en">English</option>
+                <option value="es">Español</option>
+                <option value="zh">中文</option>
+              </select>
+            </div>
+            <div>
+              <label for="reportProfile">Reportprofil</label>
+              <select id="reportProfile" x-model="reportProfile" @change="applyReportProfile()">
+                <option value="compact">Kompaktübersicht</option>
+                <option value="handover">Betriebsübergabe</option>
+                <option value="complete">Vollständige Dokumentation</option>
+              </select>
+            </div>
+            <div>
+              <label for="wordLayout">Word-Layout</label>
+              <select id="wordLayout" x-model="wordLayout">
+                <option value="standard">NutaDoc Standard</option>
+                <option value="compact">NutaDoc Kompakt</option>
+                <option value="custom">Eigene DOCX-Gestaltung</option>
+              </select>
+              <input x-show="wordLayout === 'custom'" type="file" accept=".docx" @change="selectWordTemplate($event)" aria-label="Eigene DOCX-Vorlage auswählen">
+              <p class="hint" x-show="wordLayout === 'custom'">Schriftarten, Farben und Seitenränder aus einer DOCX-Datei übernehmen (max. 1 MB). Inhalte der Vorlage werden nicht übernommen.</p>
+              <p class="hint" x-show="wordLayout === 'custom' && wordTemplateName" x-text="wordTemplateName"></p>
+              <button type="button" class="btn secondary" x-show="wordLayout === 'custom'" @click="downloadWordTemplate()">Word-Vorlage v1 herunterladen</button>
+            </div>
+            <p class="hint">Zusammenfassung, Umgebung und Erfassungsstand sind immer enthalten. Kapitel ohne Daten werden automatisch ausgelassen.</p>
+            <label x-show="!isVmware()"><input type="checkbox" x-model="includeTopology" @change="reportPreview = ''"> Topologiediagramme im Bericht</label>
+            <label x-show="!isVmware() && includeTopology"><input type="checkbox" x-model="includeDetailedPhysicalTopology" @change="reportPreview = ''"> Detaillierte NIC-Verbindungsliste als Grafik</label>
+            <label x-show="!isVmware() && includeTopology"><input type="checkbox" x-model="includeStorageDiagram" @change="reportPreview = ''"> Storage-Übersicht als Grafik</label>
+            <details>
+              <summary>Kapitel auswählen</summary>
+              <div class="chapter-options">
+                <template x-for="item in reportSectionOptions" :key="item[0]">
+                  <label>
+                    <input type="checkbox" :value="item[0]" x-model="reportSections" @change="reportPreview = ''">
+                    <span x-text="item[1]"></span>
+                  </label>
+                </template>
+              </div>
+            </details>
+            <details x-show="!isVmware() && reportSections.includes('massnahmen')">
+              <summary>Maßnahmen bearbeiten</summary>
+              <button type="button" class="btn secondary" :disabled="actionItemsBusy" @click="loadActionItems()">Maßnahmen aus Snapshot laden</button>
+              <p class="hint">Verantwortlichkeit und Status werden im Snapshot gespeichert und in den Bericht übernommen.</p>
+              <template x-for="item in actionItems" :key="item.id">
+                <div class="card">
+                  <strong x-text="item.area + ': ' + item.finding"></strong>
+                  <p class="hint" x-text="item.id + ' · ' + item.priority"></p>
+                  <label :for="'owner-' + item.id">Verantwortlich</label>
+                  <input :id="'owner-' + item.id" type="text" x-model="snapshot.metadata.action_tracking[item.id].owner" @input="reportPreview = ''">
+                  <label :for="'status-' + item.id">Status</label>
+                  <select :id="'status-' + item.id" x-model="snapshot.metadata.action_tracking[item.id].status" @change="reportPreview = ''">
+                    <option>Offen</option><option>In Arbeit</option><option>Erledigt</option><option>Zurückgestellt</option>
+                  </select>
+                </div>
+              </template>
+            </details>
+            <details x-show="reportBaseline && !isVmware()">
+              <summary>Änderungsvergleich einstellen</summary>
+              <label for="driftIgnoredFields">Zusätzlich ignorierte Felder (durch Komma getrennt)</label>
+              <input id="driftIgnoredFields" type="text" x-model="driftIgnoredFields" @input="reportPreview = ''" placeholder="z. B. used_bytes, free_bytes">
+              <p class="hint">Die ignorierten Feldnamen stehen zur Nachvollziehbarkeit im Bericht. Die Auswahl gilt nur für diesen Export.</p>
+            </details>
+            <details x-show="!isVmware() && reportSections.includes('betriebspruefungen')">
+              <summary>Betriebsprüfungen einstellen</summary>
+              <div class="chapter-options">
+                <label><input type="checkbox" value="ha" x-model="operationalRules" @change="reportPreview = ''"> AHV-HA-Einstellung</label>
+                <label><input type="checkbox" value="uplink" x-model="operationalRules" @change="reportPreview = ''"> Bond-Mitglieder</label>
+                <label><input type="checkbox" value="capacity" x-model="operationalRules" @change="reportPreview = ''"> Pool-Auslastung</label>
+                <label><input type="checkbox" value="pc_backup" x-model="operationalRules" @change="reportPreview = ''"> PC-Backup-Ziele</label>
+                <label><input type="checkbox" value="recovery" x-model="operationalRules" @change="reportPreview = ''"> Recovery Plans vorhanden</label>
+                <label><input type="checkbox" value="protection_policy" x-model="operationalRules" @change="reportPreview = ''"> Protection Policies vorhanden</label>
+                <label><input type="checkbox" value="secure_boot" x-model="operationalRules" @change="reportPreview = ''"> Host Secure Boot prüfen</label>
+                <label><input type="checkbox" value="container_software_encryption" x-model="operationalRules" @change="reportPreview = ''"> Storage-Container-Softwareverschlüsselung prüfen</label>
+              </div>
+              <label for="operationalMinUplinks">Mindestzahl Bond-Mitglieder</label>
+              <input id="operationalMinUplinks" type="number" min="1" max="8" x-model.number="operationalMinUplinks" @change="reportPreview = ''">
+              <label for="operationalCapacityThreshold">Warnschwelle Pool-Auslastung (%)</label>
+              <input id="operationalCapacityThreshold" type="number" min="1" max="99" x-model.number="operationalCapacityThreshold" @change="reportPreview = ''">
+              <label><input type="checkbox" x-model="operationalRequireRecovery" @change="reportPreview = ''"> Recovery Plan erforderlich</label>
+              <label><input type="checkbox" x-model="operationalRequireProtection" @change="reportPreview = ''"> Protection Policy erforderlich</label>
+            </details>
+          </div>
+          <div class="actions">
+            <button class="btn secondary" :disabled="previewBusy || nutaflowBusy || baselineBusy" @click="reviewTab = 'document'; previewDocument()">Dokumentvorschau</button>
+            <button class="btn secondary" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('markdown')">📝 Markdown</button>
+            <button class="btn secondary" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('html')">🌐 HTML</button>
+            <button class="btn" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('word')">📄 Word-Dokument (.docx)</button>
+            <button class="btn" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('pdf')">PDF-Dokument (.pdf)</button>
+            <button class="btn" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('excel')">NutaView AHV / vSphere (.xlsx)</button>
+            <button class="btn secondary" x-show="platform === 'nutanix'" :disabled="exporting" @click="exportAs('physicalSvg')">Netztopologie (.svg)</button>
+            <button class="btn secondary" x-show="platform === 'nutanix'" :disabled="exporting" @click="exportAs('physicalPng')">Netztopologie (.png)</button>
+          </div>
+          <p class="hint">NutaView erzeugt automatisch ein vollständiges Excel-Inventar für Nutanix AHV/Prism oder VMware vSphere – passend zum geladenen Snapshot.</p>
+        </div>
+      </template>
+    </div>
+
+    <nav class="review-tabs" x-show="step === 'review' && snapshot" aria-label="Dokument bearbeiten">
+      <button class="btn" :class="{secondary: reviewTab !== 'document'}" @click="reviewTab = 'document'">Dokument und Vorschau</button>
+      <button class="btn" x-show="!isVmware()" :class="{secondary: reviewTab !== 'rules'}" @click="reviewTab = 'rules'">Firewall und Mikrosegmentierung</button>
+      <button class="btn" :class="{secondary: reviewTab !== 'data'}" @click="reviewTab = 'data'">Erfasste Daten</button>
+    </nav>
+
+    <template x-if="step === 'review' && snapshot && reviewTab === 'document'">
+      <div class="card" @input="reportPreview = ''">
+        <h2>Dokumentinformationen</h2>
+        <div class="document-fields">
+          <div><label for="docCustomer">Kunde</label><input id="docCustomer" x-model="snapshot.metadata.customer_name"></div>
+          <div><label for="docProject">Projekt</label><input id="docProject" x-model="snapshot.metadata.project_name"></div>
+          <div><label for="docAuthor">Erstellt von</label><input id="docAuthor" x-model="snapshot.metadata.created_by"></div>
+          <div><label for="docVersion">Dokumentversion</label><input id="docVersion" x-model="snapshot.metadata.document_version"></div>
+          <div><label for="docStatus">Status</label><select id="docStatus" x-model="snapshot.metadata.document_status"><option>Entwurf</option><option>Zur Prüfung</option><option>Freigegeben</option></select></div>
+          <div><label for="docSite">Standort</label><input id="docSite" x-model="snapshot.metadata.site"></div>
+          <div><label for="docContact">Ansprechpartner</label><input id="docContact" x-model="snapshot.metadata.contact"></div>
+          <div><label for="docReviewer">Geprüft von</label><input id="docReviewer" x-model="snapshot.metadata.reviewer"></div>
+          <div><label for="docApproved">Freigegeben von</label><input id="docApproved" x-model="snapshot.metadata.approved_by"></div>
+          <div><label for="docApprovalDate">Freigabedatum</label><input id="docApprovalDate" type="date" x-model="snapshot.metadata.approval_date"></div>
+          <div><label for="docMaintenance">Wartungsfenster</label><input id="docMaintenance" x-model="snapshot.metadata.maintenance_window"></div>
+          <div><label for="docEscalation">Eskalationskontakt</label><input id="docEscalation" x-model="snapshot.metadata.escalation_contact"></div>
+        </div>
+        <label for="docRack">Rack und Positionen</label><textarea id="docRack" rows="2" x-model="snapshot.metadata.rack_details"></textarea>
+        <label for="docCabling">Verkabelung und Node Ports</label><textarea id="docCabling" rows="3" x-model="snapshot.metadata.cabling_notes"></textarea>
+        <label for="docInstall">Installation und Besonderheiten</label><textarea id="docInstall" rows="3" x-model="snapshot.metadata.installation_notes"></textarea>
+        <label for="docOperations">Betrieb und Übergabe</label><textarea id="docOperations" rows="3" x-model="snapshot.metadata.operational_notes"></textarea>
+        <label for="docStartup">Startverfahren</label><textarea id="docStartup" rows="3" x-model="snapshot.metadata.startup_procedure"></textarea>
+        <label for="docShutdown">Shutdown-Verfahren</label><textarea id="docShutdown" rows="3" x-model="snapshot.metadata.shutdown_procedure"></textarea>
+        <label for="docBackupValidation">Backup-Prüfung</label><textarea id="docBackupValidation" rows="3" x-model="snapshot.metadata.backup_validation_notes"></textarea>
+        <label for="docCertificates">Zertifikate und Laufzeiten</label><textarea id="docCertificates" rows="3" x-model="snapshot.metadata.certificate_notes"></textarea>
+        <p class="hint">Diese Angaben werden im Snapshot gespeichert und in alle Dokumentformate übernommen.</p>
+      </div>
+    </template>
+    <div id="documentPreview" class="card" x-show="step === 'review' && reviewTab === 'document' && reportPreview">
+      <h2>Dokumentvorschau</h2><p class="hint">Die HTML-Vorschau zeigt dieselben Inhalte wie Word. Die Seitenaufteilung kann abweichen.</p>
+      <iframe class="document-preview" title="As Built Dokumentvorschau" sandbox="" :srcdoc="reportPreview"></iframe>
+    </div>
+    <div class="card" x-show="step === 'review' && snapshot && reviewTab === 'rules'">
+      <h2>Firewall und Mikrosegmentierung übernehmen</h2>
+      <p class="hint">Infrastrukturregeln für Installation und Betrieb und Flow Network Security Policies werden als getrennte Kapitel exportiert.</p>
+      <div x-show="nutaflowAvailable">
+        <label for="reviewProject">Gespeichertes NutaFlow-Projekt</label>
+        <select id="reviewProject" x-model="nutaflowProjectId" :disabled="nutaflowBusy">
+          <option value="">Projekt auswählen</option>
+          <template x-for="p in nutaflowProjects" :key="p.id"><option :value="p.id" x-text="p.name"></option></template>
+        </select>
+        <button class="btn" :disabled="nutaflowBusy || !nutaflowProjectId" @click="fetchNutaflowData(true)">Projekt übernehmen oder aktualisieren</button>
+      </div>
+      <div class="actions">
+        <label class="btn secondary">NutaFlow Projekt oder Flow Export laden
+          <input type="file" accept=".json,application/json" :disabled="nutaflowBusy" style="display:none" @change="importNutaflow($event)">
+        </label>
+      </div>
+      <p class="hint">Ein Projektimport ersetzt die bisherige Verknüpfung. Ein separater Flow-Export ergänzt die Mikrosegmentierung und erhält die vorhandene Firewall-Matrix.</p>
+      <p x-show="nutaflowBusy" role="status">Regeln werden geladen …</p>
+      <div class="error-box" x-show="nutaflowError" x-text="nutaflowError"></div>
+      <template x-for="(warning, i) in (snapshot?.nutaflow?.warnings || [])" :key="i"><p class="notice" x-text="warning"></p></template>
+    </div>
+
+    <!-- Textbausteine -->
+    <div class="card" x-show="step === 'review' && snapshot && reviewTab === 'document'">
+      <h2>📝 Textbausteine</h2>
+      <p class="hint">Aus der Bibliothek hinzufügen oder eigene Bausteine anlegen. Platzhalter wie
+        <code>{{ '{{cluster_name}}' }}</code> (VMware zusätzlich <code>{{ '{{vm_count}}' }}</code>, <code>{{ '{{vcenter_version}}' }}</code>) werden erst in der Vorschau aus dem Snapshot aufgelöst.</p>
+
+      <div class="actions" style="margin-bottom:16px">
+        <template x-for="tmpl in library" :key="tmpl.id">
+          <button type="button" class="btn secondary small" @click="addLibraryBlock(tmpl)">
+            + <span x-text="tmpl.title || tmpl.id"></span>
+          </button>
+        </template>
+        <button type="button" class="btn secondary small" @click="addCustomBlock()">
+          + Eigener Baustein
+        </button>
+      </div>
+
+      <p class="empty" x-show="sortedBlocks().length === 0">Noch keine Textbausteine.</p>
+
+      <template x-for="(block, idx) in sortedBlocks()" :key="block.id">
+        <div class="block-card">
+          <div class="block-header">
+            <div class="field-row">
+              <input type="checkbox" x-model="block.visible" @change="previewChapters = null" />
+              <label style="margin:0" x-text="block.chapter + ' · ' + (block.title || block.id)"></label>
+            </div>
+            <div class="actions" style="margin:0">
+              <button type="button" class="btn secondary small" @click="moveBlock(block.id, -1)" :disabled="idx === 0">↑</button>
+              <button type="button" class="btn secondary small" @click="moveBlock(block.id, 1)" :disabled="idx === sortedBlocks().length - 1">↓</button>
+              <button type="button" class="btn secondary small" @click="removeBlock(block.id)">Entfernen</button>
+            </div>
+          </div>
+          <label>Kapitel</label>
+          <input type="text" x-model="block.chapter" @input="previewChapters = null" />
+          <label>Titel</label>
+          <input type="text" x-model="block.title" @input="previewChapters = null" />
+          <label>Inhalt (Markdown)</label>
+          <textarea rows="4" x-model="block.content_markdown" @input="previewChapters = null"></textarea>
+        </div>
+      </template>
+
+      <div class="actions">
+        <button type="button" class="btn" @click="runPreview()">Vorschau anzeigen</button>
+      </div>
+
+      <div class="error-box" x-show="previewError" x-text="previewError"></div>
+
+      <template x-if="previewChapters">
+        <div style="margin-top:16px">
+          <p class="empty" x-show="previewChapters.length === 0">Keine sichtbaren Kapitel.</p>
+          <template x-for="ch in previewChapters" :key="ch.id">
+            <div class="chapter-preview">
+              <h3 x-text="ch.chapter + (ch.title ? (' · ' + ch.title) : '')"></h3>
+              <span class="tag warn" x-show="ch.unresolved_placeholders.length > 0"
+                    x-text="'Ungelöst: ' + ch.unresolved_placeholders.join(', ')"></span>
+              <pre x-text="ch.content_markdown"></pre>
+            </div>
+          </template>
+        </div>
+      </template>
+    </div>
+
+    <div class="card" x-show="step === 'review' && reviewTab === 'data' && snapshot && snapshot.collection_errors.length > 0">
+      <h2>⚠️ Hinweise zur Sammlung</h2>
+      <p class="hint">Diese Bereiche konnten nicht vollständig gesammelt werden -- weitere Bereiche können trotzdem Daten enthalten. Bitte die Angaben vor der Übergabe prüfen.</p>
+      <template x-for="(err, i) in (snapshot ? snapshot.collection_errors : [])" :key="i">
+        <div class="error-box" style="margin-bottom:8px">
+          <span class="tag warn" x-text="err.namespace"></span>
+          <span x-show="err.cluster_uuid"> · Cluster <span x-text="err.cluster_uuid"></span></span>
+          <div x-text="err.message"></div>
+        </div>
+      </template>
+    </div>
+
+    <template x-if="!isVmware()">
+      <div>
+    <div class="card" x-show="step === 'review' && reviewTab === 'data' && snapshot">
+      <h2>🧭 Prism Central</h2>
+      <template x-for="pc in (snapshot ? (snapshot.prism_centrals || []) : [])" :key="pc.uuid">
+        <details class="entity" open>
+          <summary><span x-text="pc.name"></span><span class="tag" x-text="pc.version || 'Version unbekannt'"></span></summary>
+          <div class="body">
+            <table class="kv">
+              <tr><td class="k">UUID</td><td x-text="pc.uuid"></td></tr>
+              <tr><td class="k">Größe / Nodes</td><td x-text="(pc.size || '–') + ' · ' + (pc.node_uuids || []).length"></td></tr>
+              <tr><td class="k">Ressourcen</td><td x-text="(pc.vcpus ?? '–') + ' vCPU · ' + bytesToGb(pc.memory_bytes) + ' RAM · ' + bytesToGb(pc.data_disk_size_bytes) + ' Datendisk'"></td></tr>
+              <tr><td class="k">IP / Gateway</td><td x-text="(pc.ip_addresses || []).join(', ') + ' · ' + (pc.default_gateway || '–')"></td></tr>
+              <tr><td class="k">DNS / NTP</td><td x-text="(pc.dns_servers || []).join(', ') + ' · ' + (pc.ntp_servers || []).join(', ')"></td></tr>
+              <tr><td class="k">HA</td><td x-text="pc.high_availability_enabled === true ? 'aktiviert' : pc.high_availability_enabled === false ? 'nicht aktiviert' : 'unbekannt'"></td></tr>
+            </table>
+            <h3>Backupziele (<span x-text="(pc.backup_targets || []).length"></span>)</h3>
+            <table class="kv" x-show="(pc.backup_targets || []).length > 0">
+              <template x-for="target in (pc.backup_targets || [])" :key="target.uuid">
+                <tr>
+                  <td class="k" x-text="target.target_name || target.target_uuid || target.uuid"></td>
+                  <td x-text="target.target_type + ' · letzter Sync ' + (target.last_sync_time || '–') + (target.is_paused ? ' · pausiert' : '')"></td>
+                </tr>
+              </template>
+            </table>
+          </div>
+        </details>
+      </template>
+      <p class="empty" x-show="snapshot && (snapshot.prism_centrals || []).length === 0">Keine Prism-Central-Konfiguration erfasst.</p>
+    </div>
+
+    <div class="card" x-show="step === 'review' && reviewTab === 'data' && snapshot">
+      <h2>📦 Softwarestände</h2>
+      <p class="hint">Der LCM-Zeitpunkt zeigt die letzte Installation oder Aktualisierung der Komponente, nicht zwingend deren Erstinstallation.</p>
+      <table class="kv"><thead><tr><th>Produkt</th><th>Modell</th><th>Version</th><th>Zielversion</th><th>Ort</th><th>Zuletzt installiert / aktualisiert</th></tr></thead><tbody>
+        <template x-for="item in (snapshot?.software_inventory || [])" :key="item.uuid"><tr><td x-text="item.product"></td><td x-text="item.model || '–'"></td><td x-text="item.version || '–'"></td><td x-text="item.target_version || '–'"></td><td x-text="item.location_type || '–'"></td><td x-text="item.installed_at ? formatDateTime(item.installed_at) : '–'"></td></tr></template>
+      </tbody></table>
+    </div>
+    <div class="card" x-show="step === 'review' && reviewTab === 'data' && snapshot">
+      <h2>🏷️ Kategorien und Policies</h2>
+      <p><strong x-text="(snapshot?.categories || []).length"></strong> Kategorien · <strong x-text="(snapshot?.security_policies || []).length"></strong> Policies</p>
+      <template x-for="policy in (snapshot?.security_policies || [])" :key="policy.uuid"><details class="entity"><summary><span x-text="policy.name"></span><span class="tag" x-text="policy.state"></span></summary><div class="body"><p x-text="(policy.type || policy.policy_type) + ' · ' + (policy.scope || '–') + ' · ' + (policy.rules || []).length + ' Regeln'"></p></div></details></template>
+    </div>
+    <div class="card" x-show="step === 'review' && reviewTab === 'data' && snapshot">
+      <h2>📁 Nutanix Files</h2>
+      <template x-for="server in (snapshot?.file_servers || [])" :key="server.uuid"><details class="entity" open><summary><span x-text="server.name"></span><span class="tag" x-text="server.version || 'Version unbekannt'"></span></summary><div class="body"><p x-text="(server.ip_addresses || []).join(', ') + ' · ' + (server.shares || []).length + ' Shares'"></p><table class="kv"><thead><tr><th>Share</th><th>Protokoll</th><th>Pfad</th><th>Status</th><th>Permissions</th></tr></thead><tbody><template x-for="share in (server.shares || [])" :key="share.uuid"><tr><td x-text="share.name"></td><td x-text="share.protocol || '–'"></td><td x-text="share.path || '–'"></td><td x-text="share.state || '–'"></td><td x-text="(share.share_acl || []).map(a => a.principal + ': ' + a.access_type).concat((share.client_exceptions || []).map(a => a.clients + ': ' + a.access_type)).join(', ') || '–'"></td></tr></template></tbody></table></div></details></template>
+    </div>
+
+    <div class="card" x-show="step === 'review' && reviewTab === 'data' && snapshot">
+      <h2>🖥️ Cluster</h2>
+      <template x-if="snapshot && snapshot.clusters.length === 0">
+        <p class="empty">Keine Cluster im Snapshot.</p>
+      </template>
+      <template x-for="cluster in (snapshot ? snapshot.clusters : [])" :key="cluster.uuid">
+        <details class="entity">
+          <summary>
+            <span x-text="cluster.name"></span>
+            <span class="tag" x-text="cluster.aos_version || 'AOS unbekannt'"></span>
+          </summary>
+          <div class="body">
+            <table class="kv">
+              <tr><td class="k">UUID</td><td x-text="cluster.uuid"></td></tr>
+              <tr><td class="k">Virtuelle IP</td><td x-text="cluster.virtual_ip || '–'"></td></tr>
+              <tr><td class="k">Redundanzfaktor</td><td x-text="cluster.redundancy_factor ?? '–'"></td></tr>
+              <tr><td class="k">DNS</td><td x-text="(cluster.dns_servers || []).join(', ') || '–'"></td></tr>
+              <tr><td class="k">NTP</td><td x-text="(cluster.ntp_servers || []).join(', ') || '–'"></td></tr>
+            </table>
+
+            <h3>Hardwareübersicht</h3>
+            <div class="hardware-grid">
+              <template x-for="host in cluster.hosts" :key="'hw-' + host.uuid">
+                <div class="hardware-unit">
+                  <div class="hardware-caption"><span class="cube-icon">◆</span><strong x-text="host.model || 'Nutanix Node'"></strong><span x-text="'(' + (host.serial || 'Seriennummer unbekannt') + ')'"></span></div>
+                  <div class="hardware-chassis">
+                    <div class="hardware-section-title"><span>Datenträger</span><span x-text="(host.disks || []).length + ' erkannt'"></span></div>
+                    <div class="drive-layout">
+                      <template x-for="(disk, idx) in (host.disks || [])" :key="disk.uuid || idx">
+                        <div class="drive-slot occupied" :class="disk.is_unhealthy || disk.is_online === false ? 'bad' : ''" :title="[disk.serial, disk.firmware_version, disk.status].filter(Boolean).join(' · ')">
+                          <span class="drive-led"></span><span class="drive-handle"></span>
+                          <strong x-text="disk.model || disk.tier || 'Disk'"></strong>
+                          <small x-text="[disk.tier, bytesToGb(disk.physical_capacity_bytes || disk.capacity_bytes)].filter(v => v && v !== '–').join(' · ')"></small>
+                        </div>
+                      </template>
+                      <div class="hardware-empty" x-show="!(host.disks || []).length">Keine Datenträgerdaten von Prism gemeldet</div>
+                    </div>
+                    <div class="hardware-section-title psu-title"><span>Netzteile</span><span x-text="(host.power_supplies || []).length ? ((host.power_supplies || []).length + ' erkannt') : (expectedPsuSlots(host) ? (expectedPsuSlots(host) + ' Chassis-Slots · Status nicht gemeldet') : 'nicht gemeldet')"></span></div>
+                    <div class="psu-layout">
+                      <template x-for="(psu, idx) in (host.power_supplies || [])" :key="idx"><div class="psu" :class="psu.status && !['OK','NORMAL','HEALTHY','GOOD'].includes(String(psu.status).toUpperCase()) ? 'bad' : ''"><strong x-text="'⚡ PSU ' + (psu.position || (idx + 1))"></strong><span x-text="psu.model || 'Modell nicht gemeldet'"></span><small x-text="[psu.status, psu.serial].filter(Boolean).join(' · ') || 'Keine Detaildaten'"></small></div></template>
+                      <template x-if="!(host.power_supplies || []).length && expectedPsuSlots(host)"><div class="psu-placeholder-grid"><template x-for="slot in expectedPsuSlots(host)" :key="slot"><div class="psu inferred"><strong x-text="'⚡ PSU ' + slot"></strong><span>Chassis-Slot vorhanden</span><small>Status nicht von Prism gemeldet</small></div></template></div></template>
+                      <div class="hardware-empty" x-show="!(host.power_supplies || []).length && !expectedPsuSlots(host)">Keine Netzteildaten von Prism gemeldet</div>
+                    </div>
+                    <div class="node-label" x-text="host.name"></div>
+                  </div>
+                  <div class="hardware-addresses" x-text="'AHV ' + (host.hypervisor_ip || '–') + ' · CVM ' + (host.cvm_ip || '–') + ' · BMC ' + (host.ipmi_ip || '–')"></div>
+                </div>
+              </template>
+            </div>
+
+            <h3>Hosts (<span x-text="cluster.hosts.length"></span>)</h3>
+            <template x-for="host in cluster.hosts" :key="host.uuid">
+              <details class="entity">
+                <summary>
+                  <span x-text="host.name"></span>
+                  <span class="tag" x-text="host.model || '–'"></span>
+                </summary>
+                <div class="body">
+                  <table class="kv">
+                    <tr><td class="k">Hypervisor</td><td x-text="host.hypervisor || '–'"></td></tr>
+                    <tr><td class="k">CVM-IP</td><td x-text="host.cvm_ip || '–'"></td></tr>
+                    <tr><td class="k">IPMI-IP</td><td x-text="host.ipmi_ip || '–'"></td></tr>
+                    <tr><td class="k">Seriennummer</td><td x-text="host.serial || '–'"></td></tr>
+                    <tr><td class="k">CPU</td><td x-text="cpuSummary(host)"></td></tr>
+                    <tr><td class="k">RAM</td><td x-text="bytesToGb(host.memory_bytes)"></td></tr>
+                    <tr>
+                      <td class="k">Disks</td>
+                      <td x-text="host.disks.length"></td>
+                    </tr>
+                    <tr>
+                      <td class="k">BIOS</td>
+                      <td x-text="(host.bios_version || host.bios_model) ? ((host.bios_model || '') + ' ' + (host.bios_version || '')).trim() : '–'"></td>
+                    </tr>
+                    <tr>
+                      <td class="k">BMC</td>
+                      <td x-text="(host.bmc_version || host.bmc_model) ? ((host.bmc_model || '') + ' ' + (host.bmc_version || '')).trim() : '–'"></td>
+                    </tr>
+                    <tr>
+                      <td class="k">HBA</td>
+                      <td x-text="(host.hba_version || host.hba_model) ? ((host.hba_model || '') + ' ' + (host.hba_version || '')).trim() : '–'"></td>
+                    </tr>
+                  </table>
+                  <table class="kv" x-show="host.disks.length > 0">
+                    <thead><tr><th>Slot</th><th>Hersteller / Modell</th><th>Seriennummer</th><th>Kapazität</th><th>Firmware</th><th>Status</th></tr></thead>
+                    <tbody>
+                      <template x-for="disk in host.disks" :key="disk.uuid">
+                        <tr>
+                          <td x-text="disk.location ?? '–'"></td>
+                          <td x-text="((disk.vendor || '') + ' ' + (disk.model || '')).trim() || '–'"></td>
+                          <td x-text="disk.serial || disk.uuid"></td>
+                          <td x-text="bytesToGb(disk.capacity_bytes) + ' nutzbar / ' + bytesToGb(disk.physical_capacity_bytes) + ' physisch'"></td>
+                          <td x-text="disk.firmware_version || '–'"></td>
+                          <td x-text="(disk.status || '–') + (disk.is_boot_disk ? ' · Boot' : '') + (disk.is_self_encrypting ? ' · SED' : '')"></td>
+                        </tr>
+                      </template>
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            </template>
+
+            <h3>Controller VMs (<span x-text="cluster.cvms.length"></span>)</h3>
+            <table class="kv" x-show="cluster.cvms.length > 0">
+              <thead><tr><th>CVM</th><th>IP</th><th>Hypervisor</th><th>vCPU</th><th>RAM</th></tr></thead>
+              <tbody>
+                <template x-for="cvm in cluster.cvms" :key="cvm.uuid">
+                  <tr>
+                    <td x-text="cvm.name"></td>
+                    <td x-text="(cvm.ip_addresses || []).join(', ') || '–'"></td>
+                    <td x-text="cvm.hypervisor_type || '–'"></td>
+                    <td x-text="cvm.vcpus ?? '–'"></td>
+                    <td x-text="bytesToGb(cvm.memory_bytes)"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+
+            <h3>Storage Container (<span x-text="cluster.storage_containers.length"></span>)</h3>
+            <table class="kv" x-show="cluster.storage_containers.length > 0">
+              <template x-for="c in cluster.storage_containers" :key="c.uuid">
+                <tr>
+                  <td class="k" x-text="c.name"></td>
+                  <td x-text="bytesToGb(c.capacity_bytes) + ' · RF' + (c.replication_factor ?? '?')"></td>
+                </tr>
+              </template>
+            </table>
+            <p class="empty" x-show="cluster.storage_containers.length === 0">Keine Storage Container.</p>
+
+            <template x-if="cluster.data_protection">
+              <div>
+                <h3>Protection Domains (<span x-text="cluster.data_protection.protection_domains.length"></span>)</h3>
+                <table class="kv" x-show="cluster.data_protection.protection_domains.length > 0">
+                  <template x-for="pd in cluster.data_protection.protection_domains" :key="pd.name">
+                    <tr>
+                      <td class="k" x-text="pd.name"></td>
+                      <td x-text="pd.active === true ? 'aktiv' : pd.active === false ? 'inaktiv' : 'unbekannt'"></td>
+                    </tr>
+                  </template>
+                </table>
+                <p class="empty" x-show="cluster.data_protection.protection_domains.length === 0">Keine Protection Domains.</p>
+
+                <h3>Remote Sites (<span x-text="cluster.data_protection.remote_sites.length"></span>)</h3>
+                <table class="kv" x-show="cluster.data_protection.remote_sites.length > 0">
+                  <template x-for="site in cluster.data_protection.remote_sites" :key="site.name">
+                    <tr>
+                      <td class="k" x-text="site.name"></td>
+                      <td x-text="(site.addresses || []).join(', ') + ' · ' + (site.capabilities || []).join(', ')"></td>
+                    </tr>
+                  </template>
+                </table>
+                <p class="empty" x-show="cluster.data_protection.remote_sites.length === 0">Keine Remote Sites.</p>
+
+                <h3 x-show="cluster.data_protection.schedules.length > 0">Schedules</h3>
+                <table class="kv" x-show="cluster.data_protection.schedules.length > 0">
+                  <template x-for="(sched, i) in cluster.data_protection.schedules" :key="i">
+                    <tr>
+                      <td class="k" x-text="sched.protection_domain"></td>
+                      <td x-text="(sched.schedule_type || '?') + ' · lokal max ' + (sched.local_max_snapshots ?? '?') + ' Snapshots'"></td>
+                    </tr>
+                  </template>
+                </table>
+              </div>
+            </template>
+          </div>
+        </details>
+      </template>
+    </div>
+
+    <div class="card" x-show="step === 'review' && reviewTab === 'data' && snapshot && snapshot.authentication">
+      <template x-if="snapshot && snapshot.authentication">
+        <div>
+          <h2>🔐 Authentication</h2>
+          <p class="hint">Typen: <span x-text="snapshot.authentication.authentication_types.join(', ') || '–'"></span></p>
+          <h3>Directory Services (<span x-text="snapshot.authentication.directories.length"></span>)</h3>
+          <table class="kv" x-show="snapshot.authentication.directories.length > 0">
+            <template x-for="dir in snapshot.authentication.directories" :key="dir.name">
+              <tr>
+                <td class="k" x-text="dir.name"></td>
+                <td x-text="dir.directory_type + ' · ' + dir.connection_type + ' · ' + dir.directory_url + ' · ' + dir.domain"></td>
+              </tr>
+            </template>
+          </table>
+          <p class="empty" x-show="snapshot.authentication.directories.length === 0">Keine Directory Services.</p>
+          <h3>Lokale Prism-Element-Konten (<span x-text="(snapshot.authentication.local_accounts || []).length"></span>)</h3>
+          <p class="hint" x-text="snapshot.authentication.local_accounts_status || 'Nicht abgefragt. Beim Verbinden optional CVM-CLI-Zugangsdaten angeben.'"></p>
+          <table class="kv" x-show="(snapshot.authentication.local_accounts || []).length > 0">
+            <thead><tr><th>Cluster</th><th>Benutzer</th><th>Anzeigename</th><th>Rollen</th><th>Status</th></tr></thead>
+            <tbody>
+              <template x-for="account in (snapshot.authentication.local_accounts || [])" :key="account.cluster_uuid + ':' + account.username">
+                <tr>
+                  <td x-text="account.cluster_name"></td>
+                  <td x-text="account.username"></td>
+                  <td x-text="account.display_name || '–'"></td>
+                  <td x-text="(account.roles || []).join(', ') || '–'"></td>
+                  <td x-text="account.enabled || '–'"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </template>
+    </div>
+
+    <div class="card" x-show="step === 'review' && reviewTab === 'data' && snapshot && snapshot.alerts">
+      <template x-if="snapshot && snapshot.alerts">
+        <div>
+          <h2>🔔 Alerts</h2>
+          <table class="kv">
+            <tr><td class="k">Alerts aktiv</td><td x-text="snapshot.alerts.alerts_enabled === true ? 'ja' : snapshot.alerts.alerts_enabled === false ? 'nein' : 'unbekannt'"></td></tr>
+            <tr><td class="k">E-Mail-Digest</td><td x-text="snapshot.alerts.email_digest_enabled === true ? 'ja' : snapshot.alerts.email_digest_enabled === false ? 'nein' : 'unbekannt'"></td></tr>
+            <tr><td class="k">Pulse</td><td x-text="snapshot.alerts.pulse_enabled === true ? 'ja' : snapshot.alerts.pulse_enabled === false ? 'nein' : 'unbekannt'"></td></tr>
+            <tr><td class="k">Kontakte</td><td x-text="(snapshot.alerts.email_contacts || []).join(', ') || '–'"></td></tr>
+          </table>
+        </div>
+      </template>
+    </div>
+
+    <div class="card" x-show="step === 'review' && reviewTab === 'data' && snapshot">
+      <h2>🌐 Netzwerk</h2>
+      <h3>Subnets</h3>
+      <table class="kv" x-show="snapshot && snapshot.networking.subnets.length > 0">
+        <template x-for="s in (snapshot ? snapshot.networking.subnets : [])" :key="s.uuid">
+          <tr>
+            <td class="k" x-text="s.name"></td>
+            <td x-text="(s.ip_prefix || '–') + ' · ' + (s.subnet_type || '–') + (s.vlan_id ? (' · VLAN ' + s.vlan_id) : '')"></td>
+          </tr>
+        </template>
+      </table>
+      <p class="empty" x-show="!snapshot || snapshot.networking.subnets.length === 0">Keine Subnets.</p>
+
+      <h3>Virtuelle Switches</h3>
+      <table class="kv" x-show="snapshot && snapshot.networking.virtual_switches.length > 0">
+        <template x-for="vs in (snapshot ? snapshot.networking.virtual_switches : [])" :key="vs.uuid">
+          <tr>
+            <td class="k" x-text="vs.name"></td>
+            <td x-text="(vs.bond_mode || '–') + ' · ' + (vs.uplinks || []).join(', ')"></td>
+          </tr>
+        </template>
+      </table>
+      <p class="empty" x-show="!snapshot || snapshot.networking.virtual_switches.length === 0">Keine virtuellen Switches.</p>
+
+      <h3>VPCs</h3>
+      <table class="kv" x-show="snapshot && snapshot.networking.vpcs.length > 0">
+        <template x-for="v in (snapshot ? snapshot.networking.vpcs : [])" :key="v.uuid">
+          <tr><td class="k" x-text="v.name"></td><td x-text="(v.external_subnet_uuids || []).length + ' externe Subnets'"></td></tr>
+        </template>
+      </table>
+      <p class="empty" x-show="!snapshot || snapshot.networking.vpcs.length === 0">Keine VPCs.</p>
+    </div>
+
+    <div class="card" x-show="step === 'review' && reviewTab === 'data' && snapshot">
+      <h2>🪪 Lizenzen</h2>
+      <table class="kv" x-show="snapshot && snapshot.licenses.length > 0">
+        <template x-for="(lic, i) in (snapshot ? snapshot.licenses : [])" :key="i">
+          <tr>
+            <td class="k" x-text="lic.category + ' · ' + lic.license_type"></td>
+            <td x-text="(lic.is_compliant === true ? 'konform' : lic.is_compliant === false ? 'nicht konform' : 'unbekannt') + (lic.expiry_date ? (' · gültig bis ' + lic.expiry_date) : '')"></td>
+          </tr>
+        </template>
+      </table>
+      <p class="empty" x-show="!snapshot || snapshot.licenses.length === 0">Keine Lizenzdaten.</p>
+    </div>
+
+    <div class="card" x-show="step === 'review' && reviewTab === 'data' && snapshot && snapshot.vms.length > 0">
+      <h2>💻 VMs</h2>
+      <table class="kv">
+        <template x-for="vm in (snapshot ? snapshot.vms : [])" :key="vm.uuid">
+          <tr>
+            <td class="k" x-text="vm.name"></td>
+            <td x-text="(vm.power_state || '–') + ' · ' + (vm.vcpus ?? '?') + ' vCPU · ' + bytesToGb(vm.memory_bytes)"></td>
+          </tr>
+        </template>
+      </table>
+    </div>
+      </div>
+    </template>
+
+    <!-- VMware (vCenter): erfasste Daten -->
+    <template x-if="isVmware() && step === 'review' && reviewTab === 'data'">
+      <div>
+        <div class="card">
+          <h2>🧭 vCenter</h2>
+          <table class="kv" x-show="snapshot.vcenter">
+            <tr><td class="k">Produkt</td><td x-text="snapshot.vcenter?.product || '–'"></td></tr>
+            <tr><td class="k">Version / Build</td><td x-text="(snapshot.vcenter?.version || '–') + ' / ' + (snapshot.vcenter?.build || '–')"></td></tr>
+            <tr><td class="k">Bereitstellung</td><td x-text="snapshot.vcenter?.deployment_type || '–'"></td></tr>
+            <tr><td class="k">Hostname · DNS · NTP</td><td x-text="[snapshot.vcenter?.hostname, (snapshot.vcenter?.dns_servers || []).join(', '), (snapshot.vcenter?.ntp_servers || []).join(', ')].map(v => v || '–').join(' · ')"></td></tr>
+          </table>
+          <p class="empty" x-show="!snapshot.vcenter">Keine vCenter-Daten.</p>
+        </div>
+
+        <div class="card">
+          <h2>🏢 Datacenter, Cluster und Hosts</h2>
+          <p class="empty" x-show="snapshot.clusters.length === 0">Keine Cluster.</p>
+          <template x-for="cluster in snapshot.clusters" :key="cluster.id">
+            <details class="entity" open>
+              <summary>
+                <span x-text="cluster.name"></span>
+                <span class="tag" x-text="'HA ' + (cluster.ha_enabled === true ? 'an' : cluster.ha_enabled === false ? 'aus' : '?')"></span>
+                <span class="tag" x-text="'DRS ' + (cluster.drs_enabled === true ? 'an' : cluster.drs_enabled === false ? 'aus' : '?')"></span>
+              </summary>
+              <div class="body">
+                <table class="kv">
+                  <template x-for="host in snapshot.hosts.filter(h => h.cluster_id === cluster.id)" :key="host.id">
+                    <tr>
+                      <td class="k" x-text="host.name"></td>
+                      <td x-text="(host.connection_state || '–') + ' · ' + (host.power_state || '–') + ' · ' + snapshot.vms.filter(v => v.host_id === host.id).length + ' VMs'"></td>
+                    </tr>
+                  </template>
+                </table>
+              </div>
+            </details>
+          </template>
+        </div>
+
+        <div class="card">
+          <h2>💾 Datastores</h2>
+          <table class="kv" x-show="snapshot.datastores.length > 0">
+            <template x-for="ds in snapshot.datastores" :key="ds.id">
+              <tr>
+                <td class="k" x-text="ds.name"></td>
+                <td x-text="(ds.type || '–') + ' · ' + gib(ds.capacity_bytes) + ' GiB · frei ' + gib(ds.free_bytes) + ' GiB'"></td>
+              </tr>
+            </template>
+          </table>
+          <p class="empty" x-show="snapshot.datastores.length === 0">Keine Datastores.</p>
+        </div>
+
+        <div class="card">
+          <h2>🌐 Netzwerke</h2>
+          <table class="kv" x-show="snapshot.networks.length > 0">
+            <template x-for="net in snapshot.networks" :key="net.id">
+              <tr><td class="k" x-text="net.name"></td><td x-text="net.type || '–'"></td></tr>
+            </template>
+          </table>
+          <p class="empty" x-show="snapshot.networks.length === 0">Keine Netzwerke.</p>
+        </div>
+
+        <div class="card" x-show="snapshot.vms.length > 0">
+          <h2>💻 VMs</h2>
+          <table class="kv">
+            <template x-for="vm in snapshot.vms" :key="vm.id">
+              <tr>
+                <td class="k" x-text="vm.name"></td>
+                <td x-text="(vm.power_state || '–') + ' · ' + (vm.cpu_count ?? '?') + ' vCPU · ' + ((vm.memory_mib || 0) / 1024).toFixed(1) + ' GiB · ' + (vm.guest_full_name || vm.guest_os || '–') + ' · ' + hostName(vm.host_id)"></td>
+              </tr>
+            </template>
+          </table>
+        </div>
+
+        <div class="card" x-show="snapshot.tag_categories.length > 0">
+          <h2>🏷️ Tags und Kategorien</h2>
+          <table class="kv">
+            <template x-for="cat in snapshot.tag_categories" :key="cat.id">
+              <tr>
+                <td class="k" x-text="cat.name"></td>
+                <td x-text="snapshot.tags.filter(t => t.category_id === cat.id).length + ' Tags · ' + (cat.cardinality || '–')"></td>
+              </tr>
+            </template>
+          </table>
+        </div>
+      </div>
+    </template>
+
+    <!-- Phase 3b: NutaFlow-Integration -->
+    <div class="card" x-show="step === 'review' && reviewTab === 'rules' && snapshot && snapshot.nutaflow">
+      <template x-if="snapshot && snapshot.nutaflow">
+        <div>
+          <h2>⚡ NutaFlow: Firewall-Matrix</h2>
+          <p class="hint">Aus NutaFlow-Projekt "<span x-text="snapshot.nutaflow.project_name"></span>" übernommen.</p>
+
+          <h3>VLAN-Zusammenfassung</h3>
+          <div class="table-scroll" x-show="snapshot.nutaflow.firewall_matrix_vlan.length > 0">
+            <table class="data">
+              <thead>
+                <tr>
+                  <th>Quelle</th><th>Ziel</th><th>Protokoll</th><th>Port</th><th>Dienst</th><th>Produkt</th>
+                </tr>
+              </thead>
+              <tbody>
+                <template x-for="(row, i) in snapshot.nutaflow.firewall_matrix_vlan" :key="i">
+                  <tr>
+                    <td x-text="row.src_vlan + ' (' + row.src_service + ')'"></td>
+                    <td x-text="row.dst_vlan + ' (' + row.dst_service + ')'"></td>
+                    <td x-text="row.protocol"></td>
+                    <td x-text="row.port"></td>
+                    <td x-text="row.service"></td>
+                    <td x-text="row.product"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <p class="empty" x-show="snapshot.nutaflow.firewall_matrix_vlan.length === 0">Keine VLAN-Zusammenfassung vorhanden.</p>
+
+          <h3>Vollständige IP-Matrix (<span x-text="snapshot.nutaflow.firewall_matrix.length"></span> Zeilen)</h3>
+          <div class="table-scroll" style="max-height:320px; overflow-y:auto"
+               x-show="snapshot.nutaflow.firewall_matrix.length > 0">
+            <table class="data">
+              <thead>
+                <tr>
+                  <th>Quelle</th><th>Typ</th><th>Ziel</th><th>Typ</th><th>Protokoll</th><th>Port</th><th>Dienst</th><th>Produkt</th>
+                </tr>
+              </thead>
+              <tbody>
+                <template x-for="(row, i) in snapshot.nutaflow.firewall_matrix" :key="i">
+                  <tr>
+                    <td x-text="row.source"></td>
+                    <td x-text="row.source_type"></td>
+                    <td x-text="row.destination"></td>
+                    <td x-text="row.destination_type"></td>
+                    <td x-text="row.protocol"></td>
+                    <td x-text="row.port"></td>
+                    <td x-text="row.service"></td>
+                    <td x-text="row.product"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <p class="empty" x-show="snapshot.nutaflow.firewall_matrix.length === 0">Keine IP-Matrix vorhanden.</p>
+
+          <template x-if="snapshot.nutaflow.flow_rules.length > 0">
+            <div>
+              <h3>Flow Network Security und Mikrosegmentierung (<span x-text="snapshot.nutaflow.flow_policy_count"></span> Policies)</h3>
+              <div class="table-scroll">
+                <table class="data">
+                  <thead>
+                    <tr>
+                      <th>Policy und Zustand</th><th>Gesicherte Gruppe</th><th>Richtung</th><th>Gegenstelle</th><th>Protokoll</th><th>Aktion</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <template x-for="(rule, i) in snapshot.nutaflow.flow_rules" :key="i">
+                      <tr>
+                        <td x-text="rule.policy_name + ' · ' + rule.policy_state"></td>
+                        <td x-text="rule.secured_group"></td>
+                        <td x-text="rule.direction"></td>
+                        <td x-text="rule.peer.label"></td>
+                        <td x-text="rule.protocol + (rule.ports ? ' / ' + rule.ports : '')"></td>
+                        <td x-text="rule.action + (rule.interpreted ? '' : ' · NICHT INTERPRETIERT')"></td>
+                      </tr>
+                    </template>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </template>
+        </div>
+      </template>
+    </div>
+    </main>
+  </div>
+
+  <script defer src="static/app.js"></script>
+  <script defer src="static/vendor/alpine.min.js"></script>
+  <script defer src="static/nutastack-i18n.js"></script>
+  <script defer src="static/i18n-nutadoc.js"></script>
+  <script defer src="static/i18n-nutadoc-init.js"></script>
+</body>
+</html>

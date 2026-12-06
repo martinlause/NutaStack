@@ -1,0 +1,13 @@
+id: betriebshinweise
+chapter: Betrieb
+title: Betriebshinweise
+order: 10
+content_markdown: |
+  Der Cluster {{cluster_name}} wird mit AOS {{aos_version}} betrieben.
+
+  Änderungen an der Konfiguration (Netzwerk, Storage, Lizenzierung) sind vorab mit
+  dem zuständigen Ansprechpartner abzustimmen. Regelmäßige Health-Checks über den
+  Prism-Central-eigenen NCC-Check werden empfohlen.
+
+  <!-- Kollege: hier betriebsspezifische Besonderheiten ergänzen (Wartungsfenster,
+  Backup-Zeiten, Eskalationswege). -->

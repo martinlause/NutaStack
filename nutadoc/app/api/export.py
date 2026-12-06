@@ -1,0 +1,146 @@
+"""Export endpoints -- Phase 6 (see docs/phasenplan.md). Stateless, same pattern as
+textblocks/preview: no server-side snapshot storage exists, so the browser posts
+the full snapshot it already holds and gets a file back.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response
+from pydantic import BaseModel, Field
+
+from app.models.any_snapshot import AnySnapshot
+from app.models.report import ReportOptions
+from app.renderers import render_excel, render_html, render_markdown, render_pdf, render_word
+from app.renderers.enhancements import action_items
+from app.renderers.insights import findings
+from app.renderers.physical_topology import physical_topology_svg, render_physical_topology
+from app.renderers.word import render_word_style_template
+
+router = APIRouter(prefix="/api/export", tags=["export"])
+
+
+class ExportRequest(BaseModel):
+    snapshot: AnySnapshot
+    baseline: AnySnapshot | None = None
+    options: ReportOptions = ReportOptions()
+    word_template_base64: str | None = Field(default=None, max_length=1_400_000)
+
+
+def _unpack(
+    body: AnySnapshot | ExportRequest,
+) -> tuple[AnySnapshot, AnySnapshot | None, ReportOptions]:
+    if isinstance(body, ExportRequest):
+        return body.snapshot, body.baseline, body.options
+    return body, None, ReportOptions()
+
+
+_WORD_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+_EXCEL_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@router.post("/actions")
+async def list_actions(snapshot: AnySnapshot) -> list[dict[str, str]]:
+    if getattr(snapshot, "platform", None) == "vmware":
+        return []
+    return action_items(snapshot, findings(snapshot))
+
+
+@router.get("/word-template")
+async def download_word_template(language: Literal["de", "en", "es", "zh"] = "de") -> Response:
+    content = render_word_style_template(language=language)
+    headers = {"Content-Disposition": 'attachment; filename="NutaDoc-Word-Vorlage-v1.docx"'}
+    return Response(content=content, media_type=_WORD_MEDIA_TYPE, headers=headers)
+
+
+def _slug(text: str) -> str:
+    return "".join(c if c.isalnum() else "-" for c in text.lower()).strip("-") or "snapshot"
+
+
+def _filename(snapshot: AnySnapshot, extension: str) -> str:
+    return f"nutadoc-{_slug(snapshot.metadata.customer_name)}.{extension}"
+
+
+@router.post("/markdown")
+async def export_markdown(body: AnySnapshot | ExportRequest) -> PlainTextResponse:
+    snapshot, baseline, options = _unpack(body)
+    content = render_markdown(snapshot, baseline=baseline, options=options)
+    headers = {"Content-Disposition": f'attachment; filename="{_filename(snapshot, "md")}"'}
+    return PlainTextResponse(content, media_type="text/markdown; charset=utf-8", headers=headers)
+
+
+@router.post("/html")
+async def export_html(body: AnySnapshot | ExportRequest) -> HTMLResponse:
+    snapshot, baseline, options = _unpack(body)
+    content = render_html(snapshot, baseline=baseline, options=options)
+    headers = {"Content-Disposition": f'attachment; filename="{_filename(snapshot, "html")}"'}
+    return HTMLResponse(content, headers=headers)
+
+
+@router.post("/word")
+async def export_word(body: AnySnapshot | ExportRequest, request: Request) -> Response:
+    # The byline is read from server-side settings, never a client-supplied value --
+    # a deployer's own identity is a deployment fact (app/config.py's
+    # `document_byline`), not something a browser request should be able to set.
+    settings = request.app.state.settings
+    snapshot, baseline, options = _unpack(body)
+    template = body.word_template_base64 if isinstance(body, ExportRequest) else None
+    try:
+        content = render_word(
+            snapshot,
+            byline=settings.document_byline,
+            baseline=baseline,
+            options=options,
+            template_base64=template,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    headers = {"Content-Disposition": f'attachment; filename="{_filename(snapshot, "docx")}"'}
+    return Response(content=content, media_type=_WORD_MEDIA_TYPE, headers=headers)
+
+
+@router.post("/pdf")
+async def export_pdf(body: AnySnapshot | ExportRequest) -> Response:
+    snapshot, baseline, options = _unpack(body)
+    content = render_pdf(snapshot, baseline=baseline, options=options)
+    headers = {"Content-Disposition": f'attachment; filename="{_filename(snapshot, "pdf")}"'}
+    return Response(content=content, media_type="application/pdf", headers=headers)
+
+
+@router.post("/excel")
+async def export_excel(body: AnySnapshot | ExportRequest) -> Response:
+    snapshot, _baseline, _options = _unpack(body)
+    content = render_excel(snapshot)
+    customer = _slug(snapshot.metadata.customer_name)
+    headers = {"Content-Disposition": f'attachment; filename="nutaview-{customer}.xlsx"'}
+    return Response(content=content, media_type=_EXCEL_MEDIA_TYPE, headers=headers)
+
+
+@router.post("/topology/physical.svg")
+async def export_physical_topology_svg(body: AnySnapshot | ExportRequest) -> Response:
+    snapshot, _baseline, options = _unpack(body)
+    if getattr(snapshot, "platform", None) == "vmware":
+        raise HTTPException(status_code=404, detail="Keine physische Topologie erfasst.")
+    content = physical_topology_svg(snapshot, language=options.language)
+    if content is None:
+        raise HTTPException(status_code=404, detail="Keine physische Topologie erfasst.")
+    headers = {"Content-Disposition": f'attachment; filename="{_filename(snapshot, "svg")}"'}
+    return Response(content=content, media_type="image/svg+xml", headers=headers)
+
+
+@router.post("/topology/physical.png")
+async def export_physical_topology_png(body: AnySnapshot | ExportRequest) -> Response:
+    import base64
+
+    snapshot, _baseline, options = _unpack(body)
+    if getattr(snapshot, "platform", None) == "vmware":
+        raise HTTPException(status_code=404, detail="Keine physische Topologie erfasst.")
+    diagram = render_physical_topology(snapshot, language=options.language)
+    if diagram is None:
+        raise HTTPException(status_code=404, detail="Keine physische Topologie erfasst.")
+    headers = {"Content-Disposition": f'attachment; filename="{_filename(snapshot, "png")}"'}
+    return Response(
+        content=base64.b64decode(diagram.png_base64), media_type="image/png", headers=headers
+    )
