@@ -4244,8 +4244,8 @@ ${cssText}
     if (typeof obj.customerName === 'string') $('#customerName').value = obj.customerName;
     const fex = obj.foundationExport||{};
     if ('ipmiUser' in fex) $('#fexIpmiUser').value = fex.ipmiUser;
-    if ('ipmiPassword' in fex) $('#fexIpmiPassword').value = fex.ipmiPassword;
-    if ('clusterPassword' in fex) $('#fexClusterPassword').value = fex.clusterPassword;
+    $('#fexIpmiPassword').value = fex.ipmiPassword || '';
+    $('#fexClusterPassword').value = fex.clusterPassword || '';
     if (fex.hypervisor) $('#fexHypervisor').value = fex.hypervisor;
     if ('nosPackage' in fex) $('#fexNosPackage').value = fex.nosPackage;
     if ('isoFilename' in fex) $('#fexIsoFilename').value = fex.isoFilename;
@@ -7435,14 +7435,23 @@ function nutaflowMatrixReport(format, title, columns, rows, lang) {
     renderRoleInputs(false); refreshAll();
     setStatus('Eingaben geleert.', true);
   });
-  $('#btnSaveProject').addEventListener('click', ()=>{
+  $('#btnSaveProject').addEventListener('click', async ()=>{
     // Vor dem Speichern die DOM-Werte sichern
     document.querySelectorAll('#roleInputs textarea[data-role]').forEach(el=> fieldValues[el.dataset.role]=el.value);
     document.querySelectorAll('#roleInputs input.alias[data-role]').forEach(el=> fieldAliases[el.dataset.role]=el.value);
     // Dateiname nutzt "Kunde / Projekt", wenn gesetzt — sonst wie bisher der generische Name.
     const pname = ($('#customerName').value||'').trim();
-    triggerDownload(new Blob([projectJson()], {type:'application/json'}), pname ? 'NutaFlow_Projekt_'+sanit(pname)+'.json' : 'NutaFlow_Projekt.json');
-    setStatus('Projekt gespeichert.', true);
+    try {
+      const response = await fetch('/api/desktop/projects/sanitize', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: projectJson()
+      });
+      if (!response.ok) throw new Error('Das Projekt konnte nicht exportiert werden.');
+      const {data} = await response.json();
+      triggerDownload(new Blob([JSON.stringify(data, null, 2)], {type:'application/json'}), pname ? 'NutaFlow_Projekt_'+sanit(pname)+'.json' : 'NutaFlow_Projekt.json');
+      setStatus('Projekt exportiert.', true);
+    } catch (error) {
+      setStatus(error.message, false);
+    }
   });
   $('#fileProject').addEventListener('change', async (ev)=>{
     const file = ev.target.files?.[0]; if(!file) return;
