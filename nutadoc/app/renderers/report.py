@@ -1644,7 +1644,49 @@ def build_report(
     sections.append(evidence_summary(evidence_rows))
     by_id = {section.id: section for section in sections}
     discovery_sections = set()
-    for section_id, german, english, rows in inventory_tables(snapshot):
+    nic_rows = []
+    for cluster in snapshot.clusters:
+        for host in cluster.hosts:
+            for nic in host.physical_nics or []:
+                speed = nic.link_speed_kbps or 0
+                if speed >= 1_000_000:
+                    link_speed = f"{speed / 1_000_000:g} Gbit/s"
+                elif speed >= 1_000:
+                    link_speed = f"{speed / 1_000:g} Mbit/s"
+                else:
+                    link_speed = f"{speed:g} kbit/s" if speed > 0 else "–"
+                ports = [nic.switch_port_id] if nic.switch_port_id else [
+                    port for interface in nic.attached_switch_interfaces or []
+                    if isinstance(port := interface.get("switchInterfaceName"), str) and port.strip()
+                ]
+                switch_port = " / ".join(
+                    part for part in (nic.switch_device_id, ", ".join(dict.fromkeys(ports))) if part
+                )
+                status = (nic.interface_status or "").strip().upper()
+                link_status = {
+                    "UP": "Up", "CONNECTED": "Up", "DOWN": "Down", "DISCONNECTED": "Down",
+                }.get(status, "–")
+                nic_rows.append([
+                    f"{cluster.name} / {host.name}", nic.name or "–", link_status, link_speed,
+                    switch_port or "–", str(nic.switch_vlan_id) if nic.switch_vlan_id is not None else "–",
+                ])
+    if nic_rows:
+        language = options.language
+        discovery_sections.add("netzwerk")
+        by_id["netzwerk"].blocks.extend([
+            Heading(tr(language, "Physische Host-NICs", "Physical Host NICs", "NIC físicas del host")),
+            Table(
+                [
+                    "Cluster / Host", "NIC", "Link",
+                    tr(language, "Geschwindigkeit", "Speed", "Velocidad"),
+                    tr(language, "Switch / Port", "Switch / Port", "Switch / Puerto"),
+                    "VLAN",
+                ],
+                nic_rows,
+                [1.65, 0.55, 0.55, 0.95, 1.65, 0.55],
+            ),
+        ])
+    for section_id, german, english, rows in inventory_tables(snapshot, include_host_nics=False):
         if not rows:
             continue
         discovery_sections.add(section_id)
@@ -1657,7 +1699,6 @@ def build_report(
                         german,
                         english,
                         {
-                            "Physische Host-NICs": "NIC físicas del host",
                             "Virtual-Switch-Uplinks je Host": "Enlaces del switch virtual por host",
                             "Uplink-Bonds und LACP": "Agrupaciones de enlaces y LACP",
                             "AHV-Hochverfügbarkeit": "Alta disponibilidad de AHV",

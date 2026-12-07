@@ -22,19 +22,20 @@ def _row(record: BaseModel, **context: str) -> dict[str, object]:
 
 
 def inventory_tables(
-    snapshot: Snapshot,
+    snapshot: Snapshot, *, include_host_nics: bool = True,
 ) -> Iterator[tuple[str, str, str, list[dict[str, object]]]]:
-    yield (
-        "netzwerk",
-        "Physische Host-NICs",
-        "Physical Host NICs",
-        [
-            _row(nic, cluster=cluster.name, host=host.name)
-            for cluster in snapshot.clusters
-            for host in cluster.hosts
-            for nic in host.physical_nics or []
-        ],
-    )
+    if include_host_nics:
+        yield (
+            "netzwerk",
+            "Physische Host-NICs",
+            "Physical Host NICs",
+            [
+                _row(nic, cluster=cluster.name, host=host.name)
+                for cluster in snapshot.clusters
+                for host in cluster.hosts
+                for nic in host.physical_nics or []
+            ],
+        )
     yield (
         "netzwerk",
         "Virtual-Switch-Uplinks je Host",
