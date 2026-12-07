@@ -24,6 +24,8 @@ jobs:
         run: |
           $env:PYTHONPATH = "desktop/src;live-source"
           python tests/smoke.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/check_updates.py
       - name: Build Windows application
         shell: pwsh
         run: |

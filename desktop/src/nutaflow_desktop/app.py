@@ -194,10 +194,29 @@ def create_app(
         )
         return response
 
+    @app.get("/updates.js")
+    async def updates_script(request: Request) -> Response:
+        script = request.app.state.assets_path / "updates.js"
+        return Response(script.read_bytes(), media_type="application/javascript")
+
+    @app.get("/api/desktop/updates")
+    async def desktop_updates() -> Response:
+        import httpx
+
+        from nutaflow_desktop.updates import check_update
+
+        try:
+            return JSONResponse(await check_update(), headers={"Cache-Control": "no-store"})
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+            raise HTTPException(502, "Update-Prüfung fehlgeschlagen. Prüfe die Verbindung zu GitHub und versuche es erneut.") from error
+
     @app.get("/", response_class=HTMLResponse)
     async def index(request: Request) -> HTMLResponse:
         path = request.app.state.assets_path / "portal.html"
-        return HTMLResponse(path.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
+        from nutaflow_desktop.updates import CURRENT_TAG
+
+        html = path.read_text(encoding="utf-8").replace("__NUTASTACK_BUILD__", CURRENT_TAG.removeprefix("v"))
+        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
     @app.get("/nutaflow/", response_class=HTMLResponse)
     async def nutaflow_index(request: Request) -> HTMLResponse:

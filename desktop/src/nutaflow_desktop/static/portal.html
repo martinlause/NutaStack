@@ -48,8 +48,14 @@
         <span class="open">NutAPI öffnen <b>→</b></span>
       </a>
     </section>
-    <footer><span>Alle Projektdaten bleiben lokal.</span><span id="build">NutaStack 0.1.0-preview.1</span></footer>
+    <footer><span>Alle Projektdaten bleiben lokal.</span><span id="build">NutaStack __NUTASTACK_BUILD__</span></footer>
+  <section aria-label="Software-Updates">
+    <button type="button" class="button secondary" id="update-check">Auf Updates prüfen</button>
+    <p id="update-status" role="status"></p>
+    <p id="update-links"></p>
+  </section>
   <p><a href="/nutaflow/?settings=ai">Einstellungen · Externe KI</a></p><footer><a href="/license">MIT-Lizenz</a></footer></main>
   <script defer src="/stack-prism.js"></script>
+  <script defer src="/updates.js"></script>
 </body>
 </html>
