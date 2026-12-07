@@ -33,6 +33,13 @@ with TemporaryDirectory() as state:
         }.items():
             response = client.get(route)
             assert response.status_code == 200 and expected in response.text, route
+        flow = client.get("/nutaflow/").text
+        assert 'id="helpTitle">Technische Details' in flow
+        assert "lokalen SQLite-Datenbank" in flow
+        assert all(term not in flow for term in (
+            "nkp-mla-2", "kommander-forwardauth", "cncf-distribution-registry",
+            "CloudNativePG", 'id="releaseNotes"', "internes Sprachmodell in NKP",
+        ))
         assert client.post("/nutapi/api/query", json={}).status_code == 403
         client.get("/desktop/session?token=smoke", follow_redirects=False)
         fixture = {"app": "NutaFlow", "customerName": "Test", "environments": [],
