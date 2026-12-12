@@ -185,7 +185,18 @@ def create_app(
         for key, url, label in items:
             active = ' aria-current="page"' if key == current else ""
             links.append(f'<a href="{url}"{active}>{label}</a>')
-        nav = '<nav class="stack-navigation" aria-label="NutaStack">' + "".join(links) + "</nav>"
+        from nutaflow_desktop.updates import CURRENT_TAG
+
+        version = CURRENT_TAG.removeprefix("v")
+        information = f'''<details class="stack-version" data-no-i18n>
+          <summary aria-label="Über NutaStack" title="Über NutaStack">?</summary>
+          <div class="stack-version-panel">
+            <strong>NutaStack Desktop</strong>
+            <p>Version <span class="stack-version-number">{version}</span></p>
+            <a href="/#software-updates" data-stack-version-updates>Software-Updates</a>
+          </div>
+        </details>'''
+        nav = '<nav class="stack-navigation" aria-label="NutaStack">' + "".join(links) + information + "</nav>"
         shell = language_script + '<link rel="stylesheet" href="/stack-shell.css">'
         html = html.replace("<head>", "<head>" + shell, 1)
         return re.sub(r"<body(?:\s[^>]*)?>", lambda match: match[0] + nav, html, count=1)

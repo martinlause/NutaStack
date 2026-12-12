@@ -62,3 +62,43 @@
 @media (max-width: 440px) {
   .stack-api-simulator main .hero h1 { font-size: 2rem; }
 }
+
+.stack-navigation .stack-version {
+  margin-inline-start: auto;
+  position: relative;
+}
+.stack-navigation .stack-version summary {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  padding: 0;
+  border: 1px solid var(--stack-line);
+  border-radius: 50%;
+  color: var(--stack-text);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.stack-navigation .stack-version summary::-webkit-details-marker { display: none; }
+.stack-navigation .stack-version summary:is(:hover, :focus-visible),
+.stack-navigation .stack-version[open] summary { color: var(--stack-accent); border-color: var(--stack-accent); }
+.stack-navigation .stack-version summary:focus-visible { outline: 2px solid var(--stack-accent); outline-offset: 2px; }
+.stack-navigation .stack-version-panel {
+  position: absolute;
+  z-index: 10000;
+  inset-block-start: calc(100% + .5rem);
+  inset-inline-end: 0;
+  width: min(15rem, calc(100vw - 1rem));
+  box-sizing: border-box;
+  padding: .85rem;
+  color: var(--stack-text);
+  background: var(--stack-bg);
+  border: 1px solid var(--stack-line);
+  border-radius: .65rem;
+  box-shadow: 0 8px 24px #0006;
+}
+.stack-navigation .stack-version-panel p { margin: .35rem 0 .45rem; color: var(--stack-muted); }
+.stack-navigation .stack-version-panel a { padding-inline: .35rem; color: var(--stack-accent); }
+.stack-navigation .stack-version-number { font-variant-numeric: tabular-nums; }

@@ -8,10 +8,11 @@ from nutaflow_desktop import updates
 
 
 async def main():
-    tag = "v0.2.1-desktop.10"
+    major, minor, patch_version, build = updates.version_key(updates.CURRENT_TAG)
+    tag = f"v{major}.{minor}.{patch_version}-desktop.{build + 1}"
     prefix = f"{updates.RELEASES}/download/{tag}/"
-    mac = "NutaStack-0.2.1-desktop.10-macOS-arm64.zip"
-    windows = "NutaStack-0.2.1-desktop.10-Windows-x64.zip"
+    mac = f"NutaStack-{tag[1:]}-macOS-arm64.zip"
+    windows = f"NutaStack-{tag[1:]}-Windows-x64.zip"
     release = {
         "tag_name": tag,
         "assets": [
