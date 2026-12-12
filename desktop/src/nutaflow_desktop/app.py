@@ -175,19 +175,20 @@ def create_app(
         return response
 
     def add_navigation(html: str, current: str) -> str:
-        links = "".join(
-            f'<a href="{url}">{label}</a> '
-            for key, url, label in (
-                ("home", "/", "← NutaStack"), ("nutaflow", "/nutaflow/", "NutaFlow"),
-                ("nutadoc", "/nutadoc/", "NutaDoc"), ("nutapi", "/nutapi/", "NutAPI"),
-            )
-            if key != current
+        items = (
+            ("home", "/", "NutaStack"),
+            ("nutaflow", "/nutaflow/", "NutaFlow"),
+            ("nutadoc", "/nutadoc/", "NutaDoc"),
+            ("nutapi", "/nutapi/", "NutAPI"),
         )
-        nav = f'<nav class="stack-navigation" aria-label="NutaStack">{links}</nav>'
-        style = """<style>.stack-navigation{position:fixed;bottom:12px;right:16px;z-index:900;
-        padding:8px 12px;background:#101d2c;border:1px solid #587186;border-radius:8px}
-        .stack-navigation a{color:#baf1ff;margin:0 6px;font:600 13px system-ui}</style>"""
-        return html.replace("<head>", "<head>" + language_script, 1).replace("</head>", style + "</head>", 1).replace("</body>", nav + "</body>", 1)
+        links = []
+        for key, url, label in items:
+            active = ' aria-current="page"' if key == current else ""
+            links.append(f'<a href="{url}"{active}>{label}</a>')
+        nav = '<nav class="stack-navigation" aria-label="NutaStack">' + "".join(links) + "</nav>"
+        shell = language_script + '<link rel="stylesheet" href="/stack-shell.css">'
+        html = html.replace("<head>", "<head>" + shell, 1)
+        return re.sub(r"<body(?:\s[^>]*)?>", lambda match: match[0] + nav, html, count=1)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
@@ -281,7 +282,7 @@ def create_app(
         from nutaflow_desktop.updates import CURRENT_TAG
 
         html = path.read_text(encoding="utf-8").replace("__NUTASTACK_BUILD__", CURRENT_TAG.removeprefix("v"))
-        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+        return HTMLResponse(add_navigation(html, "home"), headers={"Cache-Control": "no-store"})
 
     @app.get("/nutaflow/", response_class=HTMLResponse)
     async def nutaflow_index(request: Request) -> HTMLResponse:
@@ -317,6 +318,11 @@ def create_app(
             '<p><a href="/">← NutaStack</a></p><h1>MIT-Lizenz</h1>'
             f'<pre style="white-space:pre-wrap">{license_text}</pre></main></body></html>'
         )
+
+    @app.get("/stack-shell.css")
+    async def stack_shell_css(request: Request) -> Response:
+        css = (request.app.state.assets_path / "stack-shell.css").read_bytes()
+        return Response(css, media_type="text/css")
 
     @app.get("/stack.css")
     async def stack_css(request: Request) -> Response:
@@ -368,12 +374,14 @@ def create_app(
         if root is None or not (root / "index.html").is_file():
             raise HTTPException(500, "NutAPI-Oberfläche fehlt")
         html = (root / "index.html").read_text(encoding="utf-8")
+        html = html.replace("<html ", '<html data-stack-surface="nutapi" ', 1)
+        html = html.replace('<body class="simulator">', '<body class="simulator stack-api-simulator">', 1)
         # The vendored website nav also links to its public-site-only sibling sections
-        # (API Bible, NKP & NAI, About) that this desktop build doesn't bundle. Replace the
-        # whole nav with a single way back to the NutaStack portal instead of leaving dead links.
+        # (API Bible, NKP & NAI, About) that this desktop build doesn't bundle.
+        # The desktop shell supplies the navigation for this view.
         html = re.sub(
             r'<nav class="navlinks"[^>]*>.*?</nav>',
-            '<nav class="navlinks" aria-label="Navigation"><a href="/">← Zurück zu NutaStack</a></nav>',
+            "",
             html,
             count=1,
             flags=re.DOTALL,

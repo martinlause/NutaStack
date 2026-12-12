@@ -24,7 +24,7 @@ function updateThemeControl() {
   const dark = document.documentElement.dataset.theme === 'dark';
   $('theme').setAttribute('aria-label', lang === 'de' ? (dark ? 'Helles Design einschalten' : 'Dunkles Design einschalten') : (dark ? 'Use light appearance' : 'Use dark appearance'));
 }
-document.documentElement.dataset.theme = readPreference('nutastack-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+document.documentElement.dataset.theme = readPreference('nutastack-theme') || (window.NutaStackLanguage || matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 $('theme').addEventListener('click', () => {
   const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
   document.documentElement.dataset.theme = theme;

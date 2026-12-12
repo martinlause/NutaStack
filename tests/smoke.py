@@ -44,6 +44,14 @@ with TemporaryDirectory() as state:
         assert client.put("/api/desktop/language", json={"language": "fr"}).status_code == 403
         assert client.post("/api/desktop/updates/install").status_code == 403
         assert 'data-stack-language' in client.get("/").text
+        assert client.get("/stack-shell.css").status_code == 200
+        for route, current in (("/", "/"), ("/nutaflow/", "/nutaflow/"),
+                               ("/nutadoc/", "/nutadoc/"), ("/nutapi/", "/nutapi/"),
+                               ("/nutapi/live/", "/nutapi/")):
+            page = client.get(route).text
+            assert 'class="stack-navigation"' in page
+            assert f'href="{current}" aria-current="page"' in page
+
         for route in ("/nutaflow/", "/nutadoc/", "/nutapi/", "/nutapi/live/"):
             assert 'src="/stack-language.js"' in client.get(route).text, route
         client.get("/desktop/session?token=smoke", follow_redirects=False)
