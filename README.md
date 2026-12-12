@@ -34,3 +34,9 @@ PYTHONPATH=desktop/src python packaging/sign_desktop_update.py \
 ```
 
 Der veröffentlichte GitHub-Release benötigt pro Plattform das ZIP sowie die gleichnamigen `.sha256`- und `.sig`-Dateien. Für die Funktionsprüfung muss ein Paket mit eingebettetem Schlüssel einmal installiert und gegen einen neueren signierten Release getestet werden.
+
+### Start auf macOS · Starting on macOS
+
+Wenn macOS den Start blockiert, folge der [deutschen Anleitung mit Terminal-Befehl](docs/macos-de.md).
+
+If macOS blocks the app from opening, see the [English instructions with the Terminal command](docs/macos-en.md).
