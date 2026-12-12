@@ -1280,6 +1280,12 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
         <label class="toggle" title="Kundennamen statt Rollennamen in Diagramm &amp; Export (z.B. CL01-CVM)"><input id="showAliases" type="checkbox" /> Alias-Felder (Kundennamen)</label>
         <label class="toggle" title="Ein gemeinsames VLAN-Feld für CVM und AHV"><input id="vlanShared" type="checkbox" checked /> CVM &amp; AHV im selben VLAN</label>
       </div>
+      <details id="ontapStorageHint" hidden style="margin:12px 0;padding:12px 16px;border:1px solid var(--border,#527088);border-radius:12px">
+        <summary style="cursor:pointer;font-weight:600">NetApp ONTAP · Storage-Netz und Firewall</summary>
+        <p>AHV-Storage-IP-Adressen und ONTAP NFS Data LIFs gehören in ein dediziertes, ungeroutetes Storage-VLAN. Wenn beide im selben VLAN liegen, läuft NFS normalerweise lokal am zentralen Firewall-Übergang vorbei. Die ONTAP-Export-Policy auf die AHV-Storage-IP-Adressen begrenzen.</p>
+        <p>Die Management-LIF nutzt einen getrennten Pfad für HTTPS und die ONTAP REST API. NFSv3-RPC-Ports und Protokolle an der SVM prüfen. Zusätzliche Standardports für Locking, Status und Quotas sind 4045, 4046 und 4049, sofern der Workflow sie benötigt.</p>
+        <a href="https://docs.netapp.com/us-en/netapp-solutions-virtualization/nutanix/nutanix-connectivity.html" target="_blank" rel="noopener noreferrer">NetApp Netzwerkvorgaben</a>
+      </details>
       <div class="hide-alias" id="roleInputs"></div>
     </section>
 
@@ -1770,8 +1776,8 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
   window.addEventListener('error', (e)=>{ const s=document.getElementById('status'); if(s){ s.textContent='Fehler: '+(e.message||e.error); s.style.color='var(--err-text)'; } });
   </script>
   <script>
-  const APP_VERSION = '2.78.0';           // bei Regel-/Feature-Änderungen hochzählen — UND einen Eintrag in RELEASE_NOTES ergänzen
-  const APP_BUILD   = '2026-11-04';
+  const APP_VERSION = '2.78.1';           // bei Regel-/Feature-Änderungen hochzählen — UND einen Eintrag in RELEASE_NOTES ergänzen
+  const APP_BUILD   = '2026-12-12';
 
   // Kurzer Änderungs-Verlauf, neueste zuerst — wird im "❓ Technische Details"-Modal gerendert.
   // Bei jeder Versionsänderung hier einen neuen Eintrag ergänzen.
@@ -1779,7 +1785,10 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
   // `products:['id',...]` (Schlüssel aus PRODUCTS oben) ergänzen — sonst bekommen Nutzer beim
   // Wiederöffnen eines älteren Projekts keine Benachrichtigung darüber (siehe showVersionNotice()
   // weiter unten). Reine UI-/Tooling-Änderungen brauchen kein `products`-Feld.
-  const RELEASE_NOTES = [];
+  const RELEASE_NOTES = [
+    { version:'2.78.1', date:'2026-12-12', products:['ontap-external-nfs','foundation-central-appliance','foundation-central-appliance-v2'],
+      changes:['Firewall-Regelquellen für NetApp ONTAP NFSv3 sowie Foundation Central Appliance 1.x und 2.x.'] },
+  ];
   // ============================================================================
   // 1) ROLLEN-REGISTRY — jede Rolle wird automatisch als Eingabefeld gerendert.
   //    kind: 'ipcidr' = IPv4 oder CIDR · 'host' = IPv4/CIDR/FQDN/Hostname
@@ -1793,6 +1802,11 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
     Witness:       { label:'Externer Witness',         kind:'ipcidr', ph:'10.0.1.50' },
     AHV:           { label:'AHV Hosts',                kind:'ipcidr', ph:'10.0.0.1, 10.0.0.3 …' },
     Admin:         { label:'Admin-Netz / Jump-Hosts',  kind:'host',   ph:'10.99.0.0/24, jump01.local' },
+    AHVStorage:    { label:'AHV Storage-IP-Adressen', kind:'ipcidr', ph:'192.0.2.10, 192.0.2.11' },
+    ONTAPData:     { label:'ONTAP NFS Data LIF', kind:'ipcidr', ph:'192.0.2.50' },
+    ONTAPMgmt:     { label:'ONTAP Management LIF', kind:'host', ph:'ontap.example.net' },
+    ONTAPClient:   { label:'Nutanix Management-Quellen für ONTAP', kind:'ipcidr', ph:'198.51.100.10' },
+    FCA:           { label:'Foundation Central Appliance (FCA)', kind:'ipcidr', ph:'192.0.2.50' },
     Foundation:    { label:'Foundation VM',            kind:'ipcidr', ph:'192.168.1.200' },
     IPMI:          { label:'IPMI / BMC',               kind:'ipcidr', ph:'192.168.1.1, 192.168.1.2' },
     DNS:           { label:'DNS Server',               kind:'host',   ph:'10.10.1.53, dns01.local' },
@@ -1996,6 +2010,54 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
         {port:'9440,80', protocol:'TCP', source:'PE', destination:'FilesStorage', service:'Prism', notes:'PE → Files Storage-Management'},
         {port:'443', protocol:'TCP', source:'FilesStorage', destination:'insights.nutanix.com', service:'HTTPS', notes:'Pulse Support'},
         {port:'80', protocol:'TCP', source:'FilesStorage', destination:'insights.nutanix.com', service:'HTTP', notes:'Nicht in der offiziellen Nutanix-Doku aufgeführt — zusätzlich zu 443 in der Praxis beobachtet/benötigt'},
+      ]
+    },
+    {
+      id:'ontap-external-nfs', name:'NetApp ONTAP (externer NFSv3-Storage)', color:'#087e8b', on:false,
+      portal:'https://docs.netapp.com/us-en/netapp-solutions-virtualization/nutanix/nutanix-connectivity.html',
+      sources:[
+        'https://www.nutanix.com/blog/reclaiming-control-delivering-virtualization-freedom',
+        'https://docs.netapp.com/us-en/netapp-solutions-virtualization/nutanix/nutanix-connectivity.html',
+        'https://docs.netapp.com/us-en/netapp-solutions-virtualization/nutanix/nutanix-attach-storage.html',
+        'https://docs.netapp.com/us-en/ontap/networking/ontap_port_usage_on_a_storage_system_overview.html',
+        'https://docs.netapp.com/us-en/ontap/nfs-admin/modify-ports-used-nfsv3-services-task.html'
+      ],
+      rules:[
+        {port:'111', protocol:'TCP', source:'AHVStorage', destination:'ONTAPData', service:'rpcbind / Portmapper', verified:false, notes:'NetApp dokumentiert TCP/UDP. Für diesen AHV-TCP-Regelsatz den tatsächlich verwendeten Transport prüfen.'},
+        {port:'635', protocol:'TCP', source:'AHVStorage', destination:'ONTAPData', service:'NFSv3 mountd', verified:false, notes:'NetApp dokumentiert 635 als Standard. Die ONTAP-SVM kann einen abweichenden Port und Transport verwenden.'},
+        {port:'2049', protocol:'TCP', source:'AHVStorage', destination:'ONTAPData', service:'NFSv3-Datenverkehr', notes:'Dediziertes ungeroutetes Storage-VLAN. Bei gemeinsamem VLAN läuft der Verkehr üblicherweise lokal. ONTAP-Export-Policy auf AHV-Storage-IP-Adressen begrenzen.'},
+        {port:'443', protocol:'TCP', source:'ONTAPClient', destination:'ONTAPMgmt', service:'ONTAP REST API (HTTPS)', notes:'Management-LIF für die Storage-Anbindung über HTTPS. Die tatsächlichen Quell-IP-Adressen des Prism-Workflows eintragen.'}
+      ]
+    },
+    {
+      id:'foundation-central-appliance', name:'Foundation Central Appliance 1.x (Cisco UCS)', color:'#0891b2', on:false,
+      portal:'https://docs.netapp.com/us-en/netapp-solutions-virtualization/nutanix/nutanix-deploy-cluster.html',
+      sources:[
+        'https://docs.netapp.com/us-en/netapp-solutions-virtualization/nutanix/nutanix-deploy-cluster.html',
+        'https://community.cisco.com/kxiwq67737/attachments/kxiwq67737/6011-docs-dc-ucs/1433/1/Nutanix%20Clusters%20with%20NetApp%20IMM%20Installation%20Field%20Guide%201.0.pdf#page=126',
+        'https://www.cisco.com/c/en/us/td/docs/unified-computing/ucs/UCS_CVDs/flashstack_ucs_nutanix_ahv.html'
+      ],
+      rules:[
+        {port:'22', protocol:'TCP', source:'Admin', destination:'FCA', service:'SSH', notes:'Optional für Wartung über SSH. Nur für freigegebene Administrationsquellen.'},
+        {port:'80', protocol:'TCP', source:'Admin', destination:'FCA', service:'HTTP', verified:false, notes:'Der FCA-Setup öffnet den Port lokal. Diese Weiterleitung zwischen Netzen nur bei konkretem Bedarf vorsehen.'},
+        {port:'443', protocol:'TCP', source:'Admin', destination:'FCA', service:'HTTPS', verified:false, notes:'Der FCA-Setup öffnet den Port lokal. Bedarf für den eingesetzten Workflow prüfen. Die FCA-Weboberfläche nutzt TCP 9440.'},
+        {port:'8053', protocol:'TCP', source:'Admin', destination:'FCA', service:'FC Files – Image-Upload', notes:'Nur für den FC-Dateidienst beim verwendeten Image-Workflow. Quelle gemäß 1.x-Installationsablauf prüfen.'},
+        {port:'8053', protocol:'TCP', source:'AHV', destination:'FCA', service:'FC Files – Image-Download', verified:false, notes:'Für Nodes, die Installationsdateien direkt vom FCA-Dateidienst abrufen. Tatsächliches Quellnetz des Imaging-Workflows prüfen.'},
+        {port:'9440', protocol:'TCP', source:'Admin', destination:'FCA', service:'Foundation Central UI', notes:'HTTPS-Zugriff auf die FCA-Weboberfläche.'},
+      ]
+    },
+    {
+      id:'foundation-central-appliance-v2', name:'Foundation Central Appliance 2.x', color:'#0e7490', on:false,
+      portal:'https://portal.nutanix.com/page/documents/details?targetId=Foundation-Central-Appliance-v2_3_0_1:v2-setup-fca-t.html',
+      sources:[
+        'https://portal.nutanix.com/page/documents/details?targetId=Foundation-Central-Appliance-v2_3_0_1:v2-setup-fca-t.html',
+        'https://portal.nutanix.com/page/documents/details?targetId=Foundation-Central-Appliance-v2_3_0_1:v2-manual-workflow-c.html',
+        'https://docs.netapp.com/us-en/netapp-solutions-virtualization/nutanix/nutanix-deploy-cluster.html'
+      ],
+      rules:[
+        {port:'22', protocol:'TCP', source:'Admin', destination:'FCA', service:'SSH', verified:false, notes:'Nutanix 2.3.0.1 deaktiviert SSH im Setup standardmäßig. Nur bei ausdrücklich aktivierter Wartung und für freigegebene Administrationsquellen.'},
+        {port:'9440', protocol:'TCP', source:'Admin', destination:'FCA', service:'Foundation Central UI', notes:'HTTPS zur FCA-Weboberfläche. Der Nutanix-Setup für Version 2.3.0.1 weist TCP 9440 als FC UI aus.'},
+        {port:'9463', protocol:'TCP', source:'AHV', destination:'FCA', service:'FC Connection Service', verified:false, notes:'Der Nutanix-Setup für 2.3.0.1 bestätigt den lokalen Port 9463. Richtung und AHV-Quellnetz dieses Regelsatzes für den eingesetzten Onboarding-Workflow bestätigen.'},
       ]
     },
     {
@@ -2294,7 +2356,7 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
       const chip = document.createElement('span');
       chip.className = 'prodchip' + (state.productsOn[p.id] ? ' on' : '');
       chip.style.setProperty('--pc', p.color);
-      chip.innerHTML = `<span class="dot"></span>${esc(p.name)} <a href="${esc(p.portal)}" target="_blank" rel="noopener" title="Nutanix Portal: aktuelle Regeln prüfen">↗</a>`;
+      chip.innerHTML = `<span class="dot"></span>${esc(p.name)} <a href="${esc(p.portal)}" target="_blank" rel="noopener" title="Herstellerdokumentation: aktuelle Regeln prüfen">↗</a>`;
       chip.addEventListener('click', (e)=>{
         if (e.target.tagName === 'A') return;
         state.productsOn[p.id] = !state.productsOn[p.id];
@@ -2382,6 +2444,7 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
 
   function renderRoleInputs(syncFromDom = true){
     const wrap = $('#roleInputs');
+    $('#ontapStorageHint').hidden = !state.productsOn['ontap-external-nfs'];
     // aktuelle Werte sichern — NICHT nach Projekt-Load/Import, sonst werden
     // die frisch geladenen Werte von den (leeren) DOM-Feldern überschrieben
     if (syncFromDom) {

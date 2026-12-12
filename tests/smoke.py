@@ -24,7 +24,7 @@ with TemporaryDirectory() as state:
         for route, expected in {
             "/": "MIT-Lizenz",
             "/license": "MIT License",
-            "/nutaflow/": "const RELEASE_NOTES = [];",
+            "/nutaflow/": "const APP_VERSION = '2.78.1';",
             "/nutaflow/nutaflow-logo-full.webp": "",
             "/nutadoc/": "NutaDoc",
             "/nutapi/": "Prism live abfragen",
@@ -34,6 +34,9 @@ with TemporaryDirectory() as state:
             response = client.get(route)
             assert response.status_code == 200 and expected in response.text, route
         flow = client.get("/nutaflow/").text
+        for product in ("ontap-external-nfs", "foundation-central-appliance", "foundation-central-appliance-v2"):
+            assert f"id:'{product}'" in flow
+
         assert 'id="helpTitle">Technische Details' in flow
         assert "lokalen SQLite-Datenbank" in flow
         assert all(term not in flow for term in (
