@@ -138,3 +138,10 @@
 #json-path {display:flex;flex-wrap:wrap;gap:.5rem;overflow-wrap:anywhere;padding:.6rem}
 #table td[role=button] {cursor:pointer}
 #table td[role=button]:focus-visible {outline:2px solid #1bafab}
+.stack-recent .stack-metric {display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:center;flex:1 1 8rem}
+.stack-metric strong {font-size:1.55rem;font-variant-numeric:tabular-nums;color:var(--accent)}
+.stack-metric meter {grid-column:1/-1;width:100%;accent-color:var(--accent)}
+.stack-recent .stack-activity {display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;border-top:1px solid var(--border);padding:.8rem 0}
+.stack-activity time {color:var(--muted)}
+.stack-activity details {margin-inline-start:auto}
+.stack-recent summary {cursor:pointer}

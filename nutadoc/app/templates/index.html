@@ -383,9 +383,27 @@
           <h3>Änderungen seit Übergabe</h3>
           <p class="notice">Optional einen früheren Snapshot auswählen. Der Vergleich wird in Vorschau, Word, HTML und Markdown ergänzt.</p>
           <details class="stack-review">
-            <summary>Inventar und Erfassungsstatus</summary>
-            <template x-for="line in inventoryStatus()"><p x-text="line"></p></template>
+            <summary>Kapitel und Erfassungsstatus</summary>
+            <template x-for="line in inventoryStatus()" :key="line.id">
+              <p><button class="btn secondary" type="button" :disabled="previewBusy || !reportSections.includes(line.id)" @click="previewChapter(line.id)" x-text="line.label"></button> <span x-text="line.status"></span></p>
+            </template>
             <p x-text="'Erfassungsfehler · '+(snapshot?.collection_errors?.length || 0)"></p>
+          </details>
+          <label><input type="checkbox" x-model="maskExport" @change="$nextTick(()=>inspectReport(true))"> Exporte und Diagramme maskieren</label>
+          <div x-show="maskExport">
+            <p>Originale bleiben unverändert. Maskierung gilt für Bericht, Excel und Topologie. Freitext, Bezeichner und Diagramme vor der Weitergabe prüfen. JSON bleibt im Original.</p>
+            <label>Weitere Begriffe, je Zeile einer<textarea rows="3" x-model="extraMasks" @input="reportPreview=''" @change="inspectReport(true)"></textarea></label>
+          </div>
+          <details x-show="reportBaseline">
+            <summary>Änderungen für den Bericht auswählen</summary>
+            <p x-text="(reportBaseline?.metadata?.created_at||'')+' → '+(snapshot?.metadata?.created_at||'')"></p>
+            <template x-for="group in changeGroups"><fieldset>
+              <legend x-text="group.name"></legend>
+              <template x-for="entry in group.items"><div><label>
+                <input type="checkbox" :checked="!excludedChanges.includes(JSON.stringify(entry.id))" @change="reportPreview=''; excludedChanges=$event.target.checked?excludedChanges.filter(k=>k!==JSON.stringify(entry.id)):[...excludedChanges,JSON.stringify(entry.id)]">
+                <span x-text="entry.label+' · '+entry.field+' · '+JSON.stringify(entry.before)+' → '+JSON.stringify(entry.after)"></span>
+              </label></div></template>
+            </fieldset></template>
           </details>
           <p x-show="reportBaseline">Vergleich aktiv · NutaView zeigt Änderungen für eindeutige Objekt-IDs im Blatt Changes. Fehlende Objekte können auch durch unvollständige Erfassung entstehen.</p>
           <label for="reportBaseline">Ausgangssnapshot</label>
@@ -538,6 +556,11 @@
         <textarea rows="12" style="width:100%" aria-label="Maskierte Textkopie" x-model="copyText"></textarea>
         <button class="btn secondary" :disabled="!copyText" @click="_triggerBlobDownload(new Blob([copyText],{type:'text/plain'}),'NutaDoc-Text.txt')">Geprüfte Textkopie laden</button>
       </details>
+      <div x-show="maskExport">
+        <p>Potenzielle Resttreffer im Text</p>
+        <p style="overflow-wrap:anywhere" x-text="residuals().join(' · ') || 'Keine erkannten Resttreffer. Bitte trotzdem prüfen.'"></p>
+        <label><input type="checkbox" :checked="!!reviewedCopy && reviewedCopy===previewInput" @change="reviewedCopy=$event.target.checked?previewInput:''"> Vorschau und Resttreffer geprüft</label>
+      </div>
       <iframe class="document-preview" title="As Built Dokumentvorschau" sandbox="" :srcdoc="reportPreview"></iframe>
     </div>
     <div class="card" x-show="step === 'review' && snapshot && reviewTab === 'rules'">

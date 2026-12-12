@@ -1286,6 +1286,10 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
         <p>Die Management-LIF nutzt einen getrennten Pfad für HTTPS und die ONTAP REST API. NFSv3-RPC-Ports und Protokolle an der SVM prüfen. Zusätzliche Standardports für Locking, Status und Quotas sind 4045, 4046 und 4049, sofern der Workflow sie benötigt.</p>
         <a href="https://docs.netapp.com/us-en/netapp-solutions-virtualization/nutanix/nutanix-connectivity.html" target="_blank" rel="noopener noreferrer">NetApp Netzwerkvorgaben</a>
       </details>
+      <details id="vlanReview" style="margin:12px 0">
+        <summary style="cursor:pointer"></summary>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px;padding:12px 0"></div>
+      </details>
       <div class="hide-alias" id="roleInputs"></div>
     </section>
 
@@ -2501,6 +2505,24 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
   }
 
   function vlanOrigins(){
+    const review=$('#vlanReview'), grid=review.querySelector('div');
+    const owners=new Map(), conflict=new Set();
+    let open=0;
+    grid.replaceChildren();
+    const german=['de','hes'].includes(window.NutaStackLanguage?.get()||'de');
+    for(const input of document.querySelectorAll('#roleInputs input.vlan')){
+      const key=input.dataset.role,tag=vlanOf(key).trim().replace(/^vlan\s*/i,'');
+      if(!tag){open++;continue;}
+      if(/^\d+$/.test(tag) && (+tag<1 || +tag>4094))conflict.add(key);
+      for(const token of roleValues(key)){
+        const address=token.toLowerCase().split('/')[0];
+        if(!address)continue;
+        const previous=owners.get(address);
+        if(previous && previous.tag!==tag){conflict.add(key);conflict.add(previous.key);}
+        else owners.set(address,{key,tag});
+      }
+    }
+    review.querySelector('summary').textContent='VLAN · '+open+(german?' offen · ':' open · ')+conflict.size+(german?' prüfen':' to review');
     for(const input of document.querySelectorAll('#roleInputs input.vlan')){
       const key=input.dataset.role;
       const source=input.readOnly || !ownVlan(key);
@@ -2508,7 +2530,17 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
       const de=['de','hes'].includes(window.NutaStackLanguage?.get()||'de');
       hint.textContent=!vlanOf(key) ? (de?'VLAN · Offen':'VLAN · Not set') :
         vlanDisp(vlanOf(key))+' · '+(source?(de?'Von CVM übernommen':'From CVM'):(de?'Manuell':'Manual'));
-      hint.style.color=vlanOf(key)?'var(--muted)':'var(--brand2-text)';
+      if(conflict.has(key))hint.textContent+=de?' · ID oder Adresszuordnung prüfen':' · Check ID or address mapping';
+      hint.style.color=conflict.has(key)?'var(--warn-text)':vlanOf(key)?'var(--muted)':'var(--brand2-text)';
+      const jump=document.createElement('button');
+      jump.type='button';jump.className='btn secondary small';
+      jump.style.cssText='display:block;text-align:left;white-space:normal;min-height:54px';
+      jump.textContent=roleName(key)+' · '+hint.textContent;
+      jump.onclick=()=>{
+        const field=source && vlanOf(key)?document.querySelector('#roleInputs .vlan[data-role="PE"]'):input;
+        field?.focus();field?.scrollIntoView({block:'center'});
+      };
+      grid.append(jump);
     }
   }
 
@@ -2667,6 +2699,22 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
   // dieselbe Funktion 1:1 (per .toString()) in den interaktiven Kunden-Export übernommen
   // werden kann, wo es kein #layout-Select gibt (siehe exportInteractiveHtml()).
   var matrixBaseline;
+  function matrixRecord(format){
+    return {project:nfCurrentProjectId,format,time:new Date().toISOString(),saved:!workspaceTouched,environments:[]};
+  }
+  function captureMatrix(record,rows){
+    record.environments.push({env:activeEnvId,name:activeEnv().name,
+      products:activeRuleGroups().map(group=>group.id),rows:rows.map(r=>({...r}))});
+  }
+  async function rememberMatrix(record){
+    if(record.project!==nfCurrentProjectId)return;
+    matrixBaseline=record;
+    matrixComparison(buildMatrix());
+    if(record.project && window.StackWorkspace?.matrix){
+      try{await window.StackWorkspace.matrix(record.project,record);}
+      catch(error){setStatus(error.message);}
+    }
+  }
   function matrixComparison(rows){
     let box=document.getElementById('matrixChanges');
     if(!box){
@@ -2675,10 +2723,16 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
       $('#preview').parentElement.before(box);
     }
     box.replaceChildren();
-    if(!matrixBaseline || matrixBaseline.env!==activeEnvId)return;
+    const all=matrixBaseline?.environments||[];
+    const baseline=all.find(item=>item.env===activeEnvId) ||
+      (all.length===1 && environments.length===1 && all[0].name===activeEnv().name ? all[0] : null);
+    if(!baseline){box.hidden=true;return;}
+    box.hidden=false;
+    const de=['de','hes'].includes(window.NutaStackLanguage?.get()||'de');
+    const active=activeRuleGroups().map(group=>group.id);
     const keys=['Product','SourceType','Source','SrcVLAN','DestinationType','Destination','DstVLAN','Protocol','Port','Service','SourceRef'];
     const index=items=>new Map(items.map(row=>[JSON.stringify(keys.map(k=>row[k])),row]));
-    const before=index(matrixBaseline.rows), after=index(rows);
+    const before=index(baseline.rows), after=index(rows);
     const summary=document.createElement('summary');
     box.append(summary);
     const count=[];
@@ -2686,14 +2740,16 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
       let n=0;
       for(const [key,r] of a)if(!b.has(key)){
         n++;
-        if(n>100)continue;
+        const changed=sign==='+'?!baseline.products.includes(r.ProductId):!active.includes(r.ProductId);
+        const reason=changed?(de?'Produktwechsel':'Product selection'):(de?'Regel oder Netz geändert':'Rule or network changed');
+        const date=r.VerifiedAt||r.checkedAt||(de?'Prüfdatum unbekannt':'Verification date unknown');
         const line=document.createElement('p');
-        line.textContent=sign+' '+[r.Product,r.SourceType,r.Source,r.SrcVLAN,'→',r.DestinationType,r.Destination,r.DstVLAN,r.Protocol,r.Port,r.SourceRef].filter(Boolean).join(' ');
+        line.textContent=sign+' '+reason+' · '+date+' · '+[r.Product,r.SourceType,r.Source,r.SrcVLAN,'→',r.DestinationType,r.Destination,r.DstVLAN,r.Protocol,r.Port,r.SourceRef].filter(Boolean).join(' ');
         box.append(line);
       }
       count.push(sign+n);
     }
-    summary.textContent='CSV Δ · '+count.join(' / ')+' · '+matrixBaseline.time+' · max. 100 / ±';
+    summary.textContent=matrixBaseline.format+' Δ · '+count.join(' / ')+' · '+new Date(matrixBaseline.time).toLocaleString();
   }
   function renderPreview(rows, header){
     document.getElementById('matrixPath').disabled=true;
@@ -3206,6 +3262,7 @@ ${cssText}
   }
 
   async function downloadWorkbook(rows){
+    const record=matrixRecord('Excel');
     if (typeof ExcelJS === 'undefined') throw new Error(trText('ExcelJS nicht geladen — Internetverbindung/CDN prüfen.'));
     const wb = new ExcelJS.Workbook();
     wb.creator = 'NutaFlow ' + APP_VERSION;
@@ -3275,6 +3332,7 @@ ${cssText}
       for (const envObj of environments) {
         activeEnvId = envObj.id;
         applyEnvSnapshot(envObj.snapshot);
+        captureMatrix(record,buildMatrix());
         let name = cleanSheetName(envObj.name || trText('Umgebung'));
         for (let i=2; usedEnvSheetNames.has(name); i++) {
           const suf = ' ('+i+')';
@@ -3349,7 +3407,9 @@ ${cssText}
     info.addRows([[trText('Konfiguration'), configurationName()], [trText('Exportiert am'), new Date().toLocaleString(dateLoc())]]);
     info.getColumn(1).width=22; info.getColumn(2).width=48; info.getColumn(1).font={bold:true};
     const buf = await wb.xlsx.writeBuffer();
+    if(!record.environments.length)captureMatrix(record,buildMatrix());
     triggerDownload(new Blob([buf], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), 'NutaFlow_FirewallMatrix.xlsx');
+    rememberMatrix(record);
     return { sheets: wb.worksheets.map(w=>w.name), hasDiagram: !!png };
   }
 
@@ -3820,6 +3880,7 @@ ${cssText}
   }
 
   function downloadCsv(rows){
+    const record=matrixRecord('CSV');
     // Bei mehreren Umgebungen: eine gemeinsame Datei mit zus\u00E4tzlicher "Umgebung"-Spalte statt
     // nur der aktiven Umgebung (CSV kennt keine Tabellenbl\u00E4tter wie Excel) \u2014 daf\u00FCr kurz durch
     // alle Umgebungen schalten und deren Zeilen zusammenf\u00FChren.
@@ -3834,6 +3895,7 @@ ${cssText}
       for (const envObj of environments) {
         activeEnvId = envObj.id;
         applyEnvSnapshot(envObj.snapshot);
+        captureMatrix(record,buildMatrix());
         buildMatrix().forEach(r => allRows.push({ Umgebung: envObj.name, ...r }));
       }
       activeEnvId = originalEnvId;
@@ -3846,9 +3908,10 @@ ${cssText}
     const displayHeader = header.map(h => h === 'Umgebung' ? trText('Umgebung') : h);
     const lines = [displayHeader.join(';'), ...allRows.map(r=>header.map(h=>escCsv(r[h])).join(';'))];
     const blob = new Blob(['\uFEFF'+lines.join('\r\n')], {type:'text/csv;charset=utf-8'});
+    if(!record.environments.length)captureMatrix(record,buildMatrix());
     triggerDownload(blob, 'NutaFlow_FirewallMatrix.csv');
-    matrixBaseline={env:activeEnvId,rows,time:new Date().toLocaleString()};
-    matrixComparison(rows);
+    rememberMatrix(record);
+
   }
   function triggerDownload(blob, name){
     const a = document.createElement('a');
@@ -3864,6 +3927,7 @@ ${cssText}
   //     Rahmen #AD99FC, Bänder #E3DDFE
   // ============================================================================
   async function generateDocx(){
+    const record=matrixRecord('Word');
     if (typeof docx === 'undefined') throw new Error(trText('docx-Bibliothek nicht geladen — Internetverbindung/CDN prüfen.'));
     const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType,
             BorderStyle, ShadingType, AlignmentType, HeadingLevel, ImageRun, Footer,
@@ -4047,6 +4111,7 @@ ${cssText}
       for (const envObj of environments) {
         activeEnvId = envObj.id;
         applyEnvSnapshot(envObj.snapshot);
+        captureMatrix(record,buildMatrix());
         for (const group of activeRuleGroups()) {
           const rows = ruleRowsForProduct(group);
           if (rows.length) pushRuleSection(envObj.name+' — '+group.name, rows);
@@ -4098,7 +4163,9 @@ ${cssText}
     });
 
     const blob = await Packer.toBlob(doc);
+    if(!record.environments.length)captureMatrix(record,buildMatrix());
     triggerDownload(blob, trText('Firewall-Doku_') + sanit(customer) + '.docx');
+    rememberMatrix(record);
     return sec;
   }
 
@@ -4282,12 +4349,13 @@ ${cssText}
   // ============================================================================
   // 7) Projekt speichern / laden
   // ============================================================================
+  var inputSource='NutaFlow';
   function projectJson(){
     // Aktuelle Umgebung vor dem Speichern einfrieren, damit environments[] den Live-Stand enthält.
     ensureEnvironments();
     activeEnv().snapshot = currentEnvSnapshot();
     return JSON.stringify({
-      app:'NutaFlow', version:APP_VERSION, build:APP_BUILD, saved:new Date().toISOString(), configurationName:exportConfigName,
+      app:'NutaFlow', version:APP_VERSION, build:APP_BUILD, saved:new Date().toISOString(), configurationName:exportConfigName, inputSource,
       environments: environments.map(e => ({ id:e.id, name:e.name, snapshot:e.snapshot })),
       activeEnvId,
       // Rückwärtskompatible Top-Level-Felder (Stand der aktiven Umgebung) — ältere NutaFlow-
@@ -4331,6 +4399,11 @@ ${cssText}
     }, null, 2);
   }
   function loadProject(obj){
+    window.dispatchEvent(new CustomEvent('stack-project-reset'));
+    inputSource=['Excel','Prism Central','NutaFlow'].includes(obj.inputSource)?obj.inputSource:'NutaFlow';
+    for(const dict of [fieldValues,fieldAliases,fieldVlans])for(const key of Object.keys(dict))delete dict[key];
+    foundationData=null;
+    $('#customerName').value='';
     nfCurrentProjectId=null;
     matrixBaseline=null;
     pcLastResult = null;
@@ -5771,6 +5844,7 @@ ${cssText}
   // Features kommen als weiterer .navpage-Block + Menüpunkt hinzu.
   // ============================================================================
   function navigateTo(page){
+    window.dispatchEvent(new CustomEvent('stack-task',{detail:page}));
     const cur = document.querySelector('.navpage:not([hidden])');
     const curPage = cur ? cur.dataset.page : null;
     if (curPage === 'foundation' && page !== 'foundation') { fmSyncToRoleFields(); renderArchitecture(); refreshAll(); }
@@ -7161,6 +7235,7 @@ function rackWorkbookGraphics(data){
   // ============================================================================
   function refreshAll(){
     try {
+      vlanOrigins();
       renderThead();
       const rows = buildMatrix();
       renderPreview(rows);
@@ -7503,6 +7578,8 @@ function nutaflowMatrixReport(format, title, columns, rows, lang) {
   const btnPcApply = $('#pcApply');
   function applyPcResult(){
     if (!pcLastResult || (pcAppliedResult === pcLastResult && pcAppliedEnvironment === activeEnvId)) return;
+    inputSource='Prism Central';
+    workspaceTouched=true;
     const f = importPrismCentral(pcLastResult);
     const counts = Object.entries(f).map(([k,arr])=> `${k} ${mergeInto(k,arr)}`).join(', ');
     renderRoleInputs(false);
@@ -7836,6 +7913,16 @@ function removeEmptyDefaultEnvironment(project, products){
       exportConfigName = proj.name || '';
       if(window.StackWorkspace){
         await window.StackWorkspace.save(proj.id);
+        const history=await window.StackWorkspace.matrix?.(proj.id);
+        if(nfCurrentProjectId!==proj.id && mine)return;
+        matrixBaseline=history;
+        matrixComparison(buildMatrix());
+        const resume=location.hash.slice(1);
+        if(resume && [...document.querySelectorAll('.navpage')].some(el=>el.dataset.page===resume)){
+          navigateTo(resume);
+          if(resume==='rules')$('#matrixChanges').open=true;
+          window.history.replaceState(null,'',location.pathname);
+        }
         window.dispatchEvent(new CustomEvent('stack-project',{detail:proj.id}));
       }
       setStatus(mine
@@ -7869,6 +7956,19 @@ function removeEmptyDefaultEnvironment(project, products){
   $('#nfProjectSelect').addEventListener('change', () => { nfCurrentProjectId = null; });
 
   let workspaceTouched=false;
+  window.addEventListener('stack-saved',e=>{
+    if(e.detail===nfCurrentProjectId)workspaceTouched=false;
+  });
+  window.addEventListener('stack-project',async event=>{
+    if(!window.nutaStackDesktopLanguage||nfCurrentProjectId===event.detail)return;
+    nfCurrentProjectId=event.detail;
+    workspaceTouched=false;
+    const history=event.detail && await window.StackWorkspace.matrix(event.detail);
+    if(nfCurrentProjectId===event.detail){
+      matrixBaseline=history;
+      matrixComparison(buildMatrix());
+    }
+  });
   window.stackBeforeSwitch=async()=>{
     if(!workspaceTouched)return true;
     const de=['de','hes'].includes(window.NutaStackLanguage?.get()||'de');
@@ -8022,6 +8122,8 @@ function removeEmptyDefaultEnvironment(project, products){
       });
       if(!created.length){setStatus('Keine ausgewählten Angaben zum Übernehmen.');return;}
       activeEnv().snapshot=currentEnvSnapshot();
+      inputSource='Excel';
+      workspaceTouched=true;
       environments.push(...created);
       activeEnvId=created[0].id;
       selectedDiagramEnvIds=created.map(e=>e.id);

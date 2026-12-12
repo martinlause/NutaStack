@@ -21,6 +21,10 @@ class OperationalOptions(BaseModel):
 
 
 class ReportOptions(BaseModel):
+    hidden_changes: list[tuple[str,str,str]] = Field(default_factory=list)
+    masked: bool = False
+    extra_masks: list[str] = Field(default_factory=list, max_length=100)
+
     profile: Literal["compact", "handover", "complete"] = "complete"
     language: Literal["de", "en", "es", "zh"] = "de"
     included_sections: list[str] | None = Field(default=None, max_length=40)

@@ -232,7 +232,16 @@ def create_app(
             except KeyError:
                 raise HTTPException(404, "Unknown project")
         state = read_workspace()
-        if "theme" in data:
+        if "activity" in data:
+            from nutaflow_desktop.projects import utc_now
+            activity = data["activity"]
+            if not key or not isinstance(activity, str) or activity not in {
+                "home","diagram","hardware","rack","reconcile","foundation","options","rules",
+                "flowdiscovery","review","pcimport","doc","simulation","live"
+            }:
+                raise HTTPException(422, "Invalid activity")
+            state.setdefault("activities", {})[key] = {"page": activity, "time": utc_now()}
+        elif "theme" in data:
             if data["theme"] not in ("light", "dark", "auto"):
                 raise HTTPException(422, "Invalid theme")
             state["theme"] = data["theme"]
@@ -262,6 +271,37 @@ def create_app(
         tmp.write_text(json.dumps(state), encoding="utf-8")
         tmp.replace(workspace_path)
 
+    def matrix_file(key):
+        from hashlib import sha256
+        return workspace_path.parent / ("matrix-" + sha256(key.encode()).hexdigest() + ".json")
+
+    @app.api_route("/api/desktop/matrix/{key}", methods=["GET", "PUT"])
+    async def matrix_history(key: str, request: Request):
+        try:
+            project = request.app.state.project_store.get(key)
+        except KeyError:
+            raise HTTPException(404, "Unknown project")
+        path = matrix_file(key)
+        if request.method == "GET":
+            return json.loads(path.read_text()) if path.exists() else {}
+        item = await request.json()
+        if not isinstance(item, dict) or not isinstance(item.get("environments"), list):
+            raise HTTPException(422, "Missing environments")
+        if len(json.dumps(item)) > 32_000_000:
+            raise HTTPException(413, "Matrix too large")
+        for entry in item["environments"]:
+            if not isinstance(entry, dict) or not isinstance(entry.get("rows"), list) or not all(
+                isinstance(row, dict) for row in entry["rows"]
+            ):
+                raise HTTPException(422, "Invalid matrix")
+        record = sanitize_project(item)
+        record["revision"] = project["updated_at"] if item.get("saved") else "draft"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(record), encoding="utf-8")
+        tmp.replace(path)
+        return {"revision": record["revision"]}
+
     @app.get("/api/desktop/workspace")
     async def active_workspace(request: Request):
         state = read_workspace()
@@ -269,11 +309,18 @@ def create_app(
         key = state.get("project")
         active = next((p for p in projects if p["id"] == key), None)
         environment = ""
+        source = "NutaFlow"
         if active:
             data = request.app.state.project_store.get(key)["data"]
+            source = data.get("inputSource") or "NutaFlow"
             environment = next((e.get("name", "") for e in data.get("environments") or []
                                 if isinstance(e, dict) and e.get("id") == data.get("activeEnvId")), "")
-        return {"projects": projects, "active": active, "environment": environment,
+        for project in projects:
+            project["activity"] = state.get("activities", {}).get(project["id"])
+            history = matrix_file(project["id"])
+            if history.exists():
+                project["matrix"] = json.loads(history.read_text())["revision"]
+        return {"projects": projects, "active": active, "environment": environment, "source":source,
                 "theme": state.get("theme", "auto"), "exports": state.get("exports", {}),
                 "templates": state.get("templates", {}).get(key, []) if active else []}
 
@@ -630,7 +677,8 @@ def create_app(
         if not request.app.state.project_store.delete(project_id):
             raise HTTPException(404, "Projekt nicht gefunden")
         state = read_workspace()
-        for field in ("templates", "exports"):
+        matrix_file(project_id).unlink(missing_ok=True)
+        for field in ("templates", "exports", "activities"):
             state.get(field, {}).pop(project_id, None)
         if state.get("project") == project_id:
             state.pop("project")

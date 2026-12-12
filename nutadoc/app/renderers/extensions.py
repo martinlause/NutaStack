@@ -167,9 +167,10 @@ def deviations(snapshot: Snapshot) -> Section:
 
 
 def baseline_section(
-    before: Snapshot, after: Snapshot, *, extra_ignored_fields: tuple[str, ...] = ()
+    before: Snapshot, after: Snapshot, *, extra_ignored_fields: tuple[str, ...] = (), hidden_changes=()
 ) -> Section:
-    diff = compare_snapshots(before, after, extra_ignored_fields=extra_ignored_fields)
+    from app.renderers.workspace import change_groups, selected_rows
+    diff, groups = change_groups(before, after, extra_ignored_fields)
     section = Section(
         "aenderungen",
         "Änderungen seit Übergabe",
@@ -200,41 +201,16 @@ def baseline_section(
                 "durch fehlende Daten entstanden sein."
             )
         )
-    labels = {
-        "added": "Nur im aktuellen Stand",
-        "removed": "Nur im Ausgangsstand",
-        "changed": "Geändert",
-    }
-    rows = []
-    for e in diff.entities:
-        if e.changes:
-            rows.extend(
-                [
-                    [
-                        f"{e.entity_type} / {e.label}",
-                        change.field,
-                        str(change.before) if change.before is not None else "Unbekannt",
-                        str(change.after) if change.after is not None else "Unbekannt",
-                    ]
-                    for change in e.changes
-                ]
-            )
-        else:
-            rows.append(
-                [
-                    f"{e.entity_type} / {e.label}",
-                    labels[e.status],
-                    "Vorhanden" if e.status == "removed" else "Nicht erfasst",
-                    "Vorhanden" if e.status == "added" else "Nicht erfasst",
-                ]
-            )
+    rows = list(selected_rows(groups, hidden_changes))
+    if hidden_changes:
+        section.blocks.append(Paragraph("Auswahl · ausgeblendete Änderungen: " + str(len(hidden_changes))))
     if rows:
         section.blocks.append(
             Table(["Objekt", "Feld / Status", "Vorher", "Nachher"], rows, [1.6, 1, 1.5, 1.5])
         )
     else:
         section.blocks.append(
-            Paragraph("Keine Änderungen in den verglichenen Feldern festgestellt.")
+            Paragraph("Keine Änderungen für die Anzeige ausgewählt oder festgestellt.")
         )
     section.blocks.append(Paragraph("Ignorierte Felder: " + ", ".join(diff.ignored_fields)))
     return section

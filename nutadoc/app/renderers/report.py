@@ -362,7 +362,7 @@ def build_report(
         sections.insert(
             1,
             baseline_section(
-                baseline, snapshot, extra_ignored_fields=tuple(options.drift_ignored_fields)
+                baseline, snapshot, extra_ignored_fields=tuple(options.drift_ignored_fields), hidden_changes=options.hidden_changes
             ),
         )
 

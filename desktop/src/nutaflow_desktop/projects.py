@@ -25,7 +25,7 @@ def sanitize_project(value: Any) -> Any:
 
 
 def utc_now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="microseconds")
 
 
 class ProjectStore:

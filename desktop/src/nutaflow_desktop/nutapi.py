@@ -1,6 +1,11 @@
 import base64, io, json, os, ssl, zipfile, urllib.request, urllib.error, urllib.parse
 from xml.sax.saxutils import escape
 CATALOG = {
+    'categories': ('Prism Central', '/api/prism/v4.0/config/categories'),
+    'volumes': ('Prism Central', '/api/volumes/v4.0/config/volume-groups'),
+    'alerts': ('Prism Central', '/api/monitoring/v4.0/serviceability/alerts'),
+    'lcm': ('Prism Central', '/api/lifecycle/v4.0/resources/entities'),
+
     'vms': ('Prism Central', '/api/vmm/v4.0/ahv/config/vms'),
     'clusters': ('Prism Central', '/api/clustermgmt/v4.0/config/clusters'),
     'subnets': ('Prism Central', '/api/networking/v4.0/config/subnets'),
@@ -21,20 +26,31 @@ def build_params(body):
     params = {'$page': 0, '$limit': limit}
     resource = body['resource']
     filters = body.get('filters', [])
-    if resource in ('recovery', 'files', 'policies') and filters: raise ValueError('Für diese Ressource ist noch kein Filter hinterlegt')
+    if resource in ('recovery','alerts','lcm','policies') and filters: raise ValueError('Für diese Ressource ist noch kein Filter hinterlegt')
     if not isinstance(filters, list) or len(filters) > 5: raise ValueError('Höchstens fünf Filter sind möglich')
     clauses = []
     for f in filters:
         field, op, value = f.get('field'), f.get('op'), f.get('value')
-        if field == 'name' and op in ('eq', 'startswith', 'contains') and isinstance(value, str) and 0 < len(value) <= 200:
+        if ((resource=='categories' and field in ('key','value')) or (resource!='categories' and field=='name')) and op in ('eq', 'startswith', 'contains') and isinstance(value, str) and 0 < len(value) <= 200:
             quoted = "'" + value.replace("'", "''") + "'"
-            api_field = 'operationDescription' if resource == 'tasks' else 'name'
+            api_field = 'operationDescription' if resource == 'tasks' else field
             clauses.append(f"{api_field} eq {quoted}" if op == 'eq' else f"{op}({api_field},{quoted})")
         elif resource == 'vms' and field in ('memorySizeBytes', 'numSockets', 'numCoresPerSocket') and op in ('eq', 'ge', 'le') and isinstance(value, str) and value.isdigit() and len(value) <= 15:
             clauses.append(f'{field} {op} {int(value)}')
         else: raise ValueError('Ungültiger Filter')
     if clauses: params['$filter'] = ' and '.join(clauses)
-    if resource != 'vms': return params
+    if resource != 'vms':
+        order = body.get('order', '')
+        sort = {'tasks':'operationDescription','categories':'key'}.get(resource,'name')
+        if order:
+            if resource in ('alerts','lcm','recovery','policies') or order not in (sort+' asc',sort+' desc'):
+                raise ValueError('Ungültige Sortierung')
+            params['$orderby'] = order
+        if resource == 'categories' and body.get('fields'):
+            if not isinstance(body['fields'], list) or not all(k in ('key','value','extId') for k in body['fields']):
+                raise ValueError('Ungültige Feldauswahl')
+            params['$select'] = ','.join(dict.fromkeys(body['fields']))
+        return params
     fields = body.get('fields', [])
     if not isinstance(fields, list) or any(x not in VM_FIELDS for x in fields): raise ValueError('Ungültige Feldauswahl')
     if fields: params['$select'] = ','.join(dict.fromkeys(fields))

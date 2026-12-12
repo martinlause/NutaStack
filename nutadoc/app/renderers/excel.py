@@ -125,7 +125,7 @@ def _nutanix(s: Snapshot) -> list[tuple[str, list[dict[str, Any]]]]:
                     "ip_addresses": ", ".join(v.ip_addresses),
                 }
                 for v in s.vms
-                for i, mac in enumerate(v.mac_addresses)
+                for i, mac in enumerate(v.mac_addresses + [""] * max(0,len(v.subnet_uuids)-len(v.mac_addresses)))
             ),
         ),
         _sheet("Subnets", (_row(x) for x in s.networking.subnets)),
@@ -172,6 +172,15 @@ def _nutanix(s: Snapshot) -> list[tuple[str, list[dict[str, Any]]]]:
 def _vmware(s: AnySnapshot) -> list[tuple[str, list[dict[str, Any]]]]:
     hosts = {h.id: h.name for h in s.hosts}
     networks = {n.id: n.name for n in s.networks}
+    cluster_ids = {h.id:h.cluster_id for h in s.hosts}
+    host_rows = {h.id:_row(h) for h in s.hosts}
+    for detail in s.host_details:
+        row = host_rows.setdefault(detail.host_id, {"id":detail.host_id})
+        row.update(_row(detail))
+    cluster_rows = {c.id:_row(c) for c in s.clusters}
+    for detail in s.cluster_details:
+        row = cluster_rows.setdefault(detail.cluster_id, {"id":detail.cluster_id})
+        row.update(_row(detail))
     return [
         _sheet(
             "Summary",
@@ -185,7 +194,7 @@ def _vmware(s: AnySnapshot) -> list[tuple[str, list[dict[str, Any]]]]:
                 {"Metric": "Datastores", "Value": len(s.datastores)},
             ],
         ),
-        _sheet("vInfo", (_row(v, host=hosts.get(v.host_id or "", "")) for v in s.vms)),
+        _sheet("vInfo", (_row(v, host=hosts.get(v.host_id or "", ""), cluster_id=cluster_ids.get(v.host_id)) for v in s.vms)),
         _sheet("vDisk", (_row(d, vm=v.name, vm_id=v.id) for v in s.vms for d in v.disks)),
         _sheet(
             "vNetwork",
@@ -195,9 +204,10 @@ def _vmware(s: AnySnapshot) -> list[tuple[str, list[dict[str, Any]]]]:
                 for n in v.nics
             ),
         ),
-        _sheet("vHost", (_row(x) for x in s.host_details or s.hosts)),
+        _sheet("vHost", host_rows.values()),
+        _sheet("vNetworks", (_row(n) for n in s.networks)),
         _sheet("vDatastore", (_row(x) for x in s.datastores)),
-        _sheet("vCluster", (_row(x) for x in s.cluster_details or s.clusters)),
+        _sheet("vCluster", cluster_rows.values()),
         _sheet("vSwitch", (_row(x) for x in s.distributed_switches)),
         _sheet("vAlarms", (_row(x) for x in s.alarms)),
         _sheet("vRoles", (_row(x) for x in s.roles)),
@@ -256,6 +266,8 @@ def _links(name, rows, targets):
     for number, row in enumerate(rows, 2):
         for i, field in enumerate(columns, 1):
             target = targets.get((field, row.get(field))) if field in LINK_FIELDS else None
+            if name in ("VMs","vInfo") and field == "Network rows":
+                target = targets.get((name, row.get("uuid") or row.get("id")))
             if name == "Dashboard" and field == "Sheet":
                 target = (row[field], 1)
             if target:
@@ -267,7 +279,7 @@ def _links(name, rows, targets):
 
 LINK_FIELDS = {"host_uuid": "Hosts", "cluster_uuid": "Clusters", "host_id": "vHost",
                "cluster_id": "vCluster", "vm_id": "vInfo", "subnet_uuid": "Subnets",
-               "vm_uuid": "VMs"}
+               "vm_uuid": "VMs", "network_id": "vNetworks"}
 
 
 def _worksheet(rows: list[dict[str, Any]], links: str = "") -> str:
@@ -289,7 +301,7 @@ def _worksheet(rows: list[dict[str, Any]], links: str = "") -> str:
     last_row = max(1, len(rows) + 1)
     last_col = _col(len(headers))
     widths = "".join(
-        f'<col min="{i}" max="{i}" width="{min(42, max(12, len(h) + 3))}" customWidth="1"/>'
+        f'<col min="{i}" max="{i}" width="{min(48, max(14, len(h) + 3, {"Status":42,"Collected":36,"Sheet":26}.get(h,0)))}" customWidth="1"/>'
         for i, h in enumerate(headers, 1)
     )
     return f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>{widths}</cols><sheetData>{"".join(body)}</sheetData><autoFilter ref="A1:{last_col}{last_row}"/>{links}</worksheet>"""
@@ -305,9 +317,45 @@ def render_excel(snapshot: AnySnapshot, baseline: AnySnapshot | None = None) -> 
     lookup = dict(sheets)
     targets = {(field, key): (name, pair[0]) for field, name in LINK_FIELDS.items()
                for key, pair in _index(lookup.get(name, [])).items()}
-    dashboard = [{"Sheet": name, "Rows": len(rows), "Collected": str(snapshot.metadata.created_at),
-                  "Status": "Check collection errors" if name == "Collection Errors" and rows
-                  else "Data" if rows else "No rows returned"} for name, rows in sheets]
+    for name, sheet, field in (("VMs","VM Networks","vm_uuid"),("vInfo","vNetwork","vm_id")):
+        for i,row in enumerate(lookup.get(sheet,[]),2):
+            if (field,row.get(field)) in targets:
+                targets.setdefault((name,row[field]),(sheet,i))
+        for row in lookup.get(name,[]):
+            key = row.get("uuid") or row.get("id")
+            row["Network rows"] = "Open NICs" if (name,key) in targets else "No linked NIC"
+    for name,rows in sheets:
+        for row in rows:
+            missing = [k for k in row if k in LINK_FIELDS and row[k] and (k,row[k]) not in targets]
+            if name in ("VMs","vInfo") and not (row.get("host_id") or row.get("host_uuid")):
+                missing.append("host")
+            if missing:
+                row["Unresolved references"] = ", ".join(missing)
+    namespaces = {"VMs":"vmm", "VM Disks":"vmm", "VM Networks":"vmm","Subnets":"networking",
+                  "Clusters":"clustermgmt", "Hosts":"clustermgmt", "Disks":"clustermgmt",
+                  "Storage Pools":"clustermgmt","Storage Containers":"clustermgmt",
+                  "vHost":"hosts", "vInfo":"vms","vDisk":"vms","vNetwork":"vms",
+                  "vCluster":"clusters","vNetworks":"networks","vDatastore":"datastores"}
+    runs = {run.collector:run for run in snapshot.collection_runs}
+    dashboard = []
+    peak = max([len(rows) for name,rows in sheets]+[1])
+    for name,rows in sheets:
+        namespace = namespaces.get(name,name.lower())
+        run = runs.get(namespace)
+        errors = [e for e in snapshot.collection_errors if e.namespace==namespace or name=="Collection Errors"]
+        denied = any(re.search(r"403|401|forbidden|permission|access denied|unauthorized|berechtigung|privilege",e.message,re.I) for e in errors)
+        status = "Data" if rows else "No rows · coverage unknown"
+        if run and run.status=="completed":
+            status = "Collected" if rows else "Collected · empty"
+        if run and run.status=="not_requested":
+            status = "Not requested"
+        if errors or (run and run.status in ("failed","with_errors")):
+            status = "Check collection errors"
+        if denied:
+            status = "Access denied · check read permissions"
+        dashboard.append({"Sheet":name,"Rows":len(rows),"Relative volume":"▰"*round(len(rows)*12/peak),
+                          "Collected":str((run.finished_at if run else None) or snapshot.metadata.created_at),
+                          "Status":status})
     sheets.insert(0, ("Dashboard", dashboard))
     def sheet_title(name):
         return escape(re.sub(r"[\\/*?:\[\]]", "-", name), {'"': '&quot;'})

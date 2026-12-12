@@ -577,6 +577,7 @@ class VirtualMachine(BaseModel):
     source: SourceInfo
     uuid: str
     name: str
+    host_uuid: str | None = None
     cluster_uuid: str | None = None
     power_state: str | None = None
     vcpus: int | None = None
