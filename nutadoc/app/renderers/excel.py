@@ -226,7 +226,51 @@ def _cell(ref: str, value: Any, style: int = 0) -> str:
     return f'<c r="{ref}" s="{style}" t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>'
 
 
-def _worksheet(rows: list[dict[str, Any]]) -> str:
+def _index(rows):
+    # Only join stable, unambiguous identifiers, never display names.
+    result = {}
+    for number, row in enumerate(rows, 2):
+        key = row.get("uuid") or row.get("id") or row.get("ext_id")
+        if key:
+            result[key] = None if key in result else (number, row)
+    return {key: pair for key, pair in result.items() if pair}
+
+
+def _changes(before, after):
+    for name, rows in after:
+        old, new = _index(before.get(name, [])), _index(rows)
+        for key in sorted(old.keys() | new.keys(), key=str):
+            left = old.get(key, (0, {}))[1]
+            right = new.get(key, (0, {}))[1]
+            status = "Added" if not left else "Removed" if not right else "Changed"
+            for field in sorted(left.keys() | right.keys()):
+                if left.get(field) != right.get(field):
+                    yield {"Sheet": name, "Object": (right or left).get("name", key),
+                           "ID": key, "Status": status, "Field": field,
+                           "Before": left.get(field), "After": right.get(field)}
+
+
+def _links(name, rows, targets):
+    columns = list(dict.fromkeys(k for row in rows for k in row))
+    links = []
+    for number, row in enumerate(rows, 2):
+        for i, field in enumerate(columns, 1):
+            target = targets.get((field, row.get(field))) if field in LINK_FIELDS else None
+            if name == "Dashboard" and field == "Sheet":
+                target = (row[field], 1)
+            if target:
+                sheet, line = target
+                location = escape(sheet.replace("'", "''"), {'"': '&quot;'})
+                links.append(f'<hyperlink ref="{_col(i)}{number}" location="&apos;{location}&apos;!A{line}"/>')
+    return "<hyperlinks>" + "".join(links) + "</hyperlinks>" if links else ""
+
+
+LINK_FIELDS = {"host_uuid": "Hosts", "cluster_uuid": "Clusters", "host_id": "vHost",
+               "cluster_id": "vCluster", "vm_id": "vInfo", "subnet_uuid": "Subnets",
+               "vm_uuid": "VMs"}
+
+
+def _worksheet(rows: list[dict[str, Any]], links: str = "") -> str:
     headers = list(dict.fromkeys(k for row in rows for k in row)) or ["Information"]
     body = []
     body.append(
@@ -248,13 +292,26 @@ def _worksheet(rows: list[dict[str, Any]]) -> str:
         f'<col min="{i}" max="{i}" width="{min(42, max(12, len(h) + 3))}" customWidth="1"/>'
         for i, h in enumerate(headers, 1)
     )
-    return f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>{widths}</cols><sheetData>{"".join(body)}</sheetData><autoFilter ref="A1:{last_col}{last_row}"/></worksheet>"""
+    return f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>{widths}</cols><sheetData>{"".join(body)}</sheetData><autoFilter ref="A1:{last_col}{last_row}"/>{links}</worksheet>"""
 
 
-def render_excel(snapshot: AnySnapshot) -> bytes:
+def render_excel(snapshot: AnySnapshot, baseline: AnySnapshot | None = None) -> bytes:
     sheets = (
         _vmware(snapshot) if getattr(snapshot, "platform", None) == "vmware" else _nutanix(snapshot)
     )
+    if baseline is not None and type(snapshot) is type(baseline):
+        previous = _vmware(baseline) if getattr(baseline, "platform", None) == "vmware" else _nutanix(baseline)
+        sheets.append(_sheet("Changes", _changes(dict(previous), sheets)))
+    lookup = dict(sheets)
+    targets = {(field, key): (name, pair[0]) for field, name in LINK_FIELDS.items()
+               for key, pair in _index(lookup.get(name, [])).items()}
+    dashboard = [{"Sheet": name, "Rows": len(rows), "Collected": str(snapshot.metadata.created_at),
+                  "Status": "Check collection errors" if name == "Collection Errors" and rows
+                  else "Data" if rows else "No rows returned"} for name, rows in sheets]
+    sheets.insert(0, ("Dashboard", dashboard))
+    def sheet_title(name):
+        return escape(re.sub(r"[\\/*?:\[\]]", "-", name), {'"': '&quot;'})
+
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as book:
         book.writestr(
@@ -274,7 +331,7 @@ def render_excel(snapshot: AnySnapshot) -> bytes:
             "xl/workbook.xml",
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
             + "".join(
-                f'<sheet name="{escape(re.sub(r"[\\/*?:\\[\\]]", "-", name))}" sheetId="{i}" r:id="rId{i}"/>'
+                f'<sheet name="{sheet_title(name)}" sheetId="{i}" r:id="rId{i}"/>'
                 for i, (name, _) in enumerate(sheets, 1)
             )
             + "</sheets></workbook>",
@@ -292,6 +349,6 @@ def render_excel(snapshot: AnySnapshot) -> bytes:
             "xl/styles.xml",
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="10"/><name val="Aptos"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="10"/><name val="Aptos"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF173B57"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf fontId="1" fillId="2" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>',
         )
-        for i, (_, rows) in enumerate(sheets, 1):
-            book.writestr(f"xl/worksheets/sheet{i}.xml", _worksheet(rows))
+        for i, (name, rows) in enumerate(sheets, 1):
+            book.writestr(f"xl/worksheets/sheet{i}.xml", _worksheet(rows, _links(name, rows, targets)))
     return out.getvalue()

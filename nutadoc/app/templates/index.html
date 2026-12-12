@@ -382,6 +382,12 @@
           <p class="notice" x-show="!isVmware()" x-text="nfCounts(snapshot.nutaflow)"></p>
           <h3>Änderungen seit Übergabe</h3>
           <p class="notice">Optional einen früheren Snapshot auswählen. Der Vergleich wird in Vorschau, Word, HTML und Markdown ergänzt.</p>
+          <details class="stack-review">
+            <summary>Inventar und Erfassungsstatus</summary>
+            <template x-for="line in inventoryStatus()"><p x-text="line"></p></template>
+            <p x-text="'Erfassungsfehler · '+(snapshot?.collection_errors?.length || 0)"></p>
+          </details>
+          <p x-show="reportBaseline">Vergleich aktiv · NutaView zeigt Änderungen für eindeutige Objekt-IDs im Blatt Changes. Fehlende Objekte können auch durch unvollständige Erfassung entstehen.</p>
           <label for="reportBaseline">Ausgangssnapshot</label>
           <input id="reportBaseline" type="file" accept=".json" @change="loadReportBaseline($event)">
           <p x-show="reportBaselineName" x-text="reportBaselineName"></p>
@@ -526,6 +532,12 @@
     </template>
     <div id="documentPreview" class="card" x-show="step === 'review' && reviewTab === 'document' && reportPreview">
       <h2>Dokumentvorschau</h2><p class="hint">Die HTML-Vorschau zeigt dieselben Inhalte wie Word. Die Seitenaufteilung kann abweichen.</p>
+      <details x-data="{copyText:''}" @toggle="copyText=$el.open ? maskedText() : ''" x-effect="if(!reportPreview)copyText=''">
+        <summary>Maskierte Textkopie prüfen</summary>
+        <p>Nur Text, ohne Diagramme. Namen, IPv4 und E-Mail-Adressen werden soweit erkannt ersetzt. Freitext, IPv6 und übrige Kennungen vor der Weitergabe manuell prüfen. Der normale Export bleibt unverändert.</p>
+        <textarea rows="12" style="width:100%" aria-label="Maskierte Textkopie" x-model="copyText"></textarea>
+        <button class="btn secondary" :disabled="!copyText" @click="_triggerBlobDownload(new Blob([copyText],{type:'text/plain'}),'NutaDoc-Text.txt')">Geprüfte Textkopie laden</button>
+      </details>
       <iframe class="document-preview" title="As Built Dokumentvorschau" sandbox="" :srcdoc="reportPreview"></iframe>
     </div>
     <div class="card" x-show="step === 'review' && snapshot && reviewTab === 'rules'">

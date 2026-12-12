@@ -112,7 +112,7 @@ async def export_pdf(body: AnySnapshot | ExportRequest) -> Response:
 @router.post("/excel")
 async def export_excel(body: AnySnapshot | ExportRequest) -> Response:
     snapshot, _baseline, _options = _unpack(body)
-    content = render_excel(snapshot)
+    content = render_excel(snapshot, _baseline)
     customer = _slug(snapshot.metadata.customer_name)
     headers = {"Content-Disposition": f'attachment; filename="nutaview-{customer}.xlsx"'}
     return Response(content=content, media_type=_EXCEL_MEDIA_TYPE, headers=headers)

@@ -1364,7 +1364,7 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
         <select id="previewDestination"><option value="">Alle Ziele</option></select>
         <select id="previewProtocol"><option value="">Alle Protokolle</option></select>
       </div>
-      <div class="nf-inline-tools"><button type="button" class="btn secondary small" id="nf3dFromMatrix" disabled>Ausgewählte Regel in 3D</button><span id="previewShown" class="nf-inline-count" aria-live="polite"></span><button type="button" class="btn secondary small" id="previewReset">Filter zurücksetzen</button><button type="button" class="btn secondary small" id="previewCsv">Gefilterte Regeln als CSV</button></div>
+      <div class="nf-inline-tools"><button type="button" class="btn secondary small" id="matrixPath" disabled>2D · Flow</button> <button type="button" class="btn secondary small" id="nf3dFromMatrix" disabled>Ausgewählte Regel in 3D</button><span id="previewShown" class="nf-inline-count" aria-live="polite"></span><button type="button" class="btn secondary small" id="previewReset">Filter zurücksetzen</button><button type="button" class="btn secondary small" id="previewCsv">Gefilterte Regeln als CSV</button></div>
       <div class="tablewrap">
         <table id="preview">
           <thead><tr id="theadRow"></tr></thead>
@@ -2470,6 +2470,7 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
           ${vlanInput}
           <span id="badge-${key}" class="badge">—</span>
         </label>
+        <small style="display:block;margin:4px 0 8px"></small>
         <textarea id="in-${key}" data-role="${key}" placeholder="${esc(role.ph||'')}">${esc(fieldValues[key]||'')}</textarea>`;
       wrap.appendChild(div);
     }
@@ -2480,10 +2481,12 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
     wrap.querySelectorAll('input.alias[data-role]').forEach(el => {
       el.addEventListener('input', ()=>{ fieldAliases[el.dataset.role]=el.value; scheduleRefresh(); });
     });
+    vlanOrigins();
     wrap.querySelectorAll('input.vlan[data-role]').forEach(el => {
       el.addEventListener('input', ()=>{
         if (el.readOnly) return;
         fieldVlans[el.dataset.role] = el.value;
+        vlanOrigins();
         if (el.dataset.role === 'PE') {
           const linkedAhv = wrap.querySelector('input.vlan[data-role="AHV"][readonly]');
           if (linkedAhv) linkedAhv.value = vlanOf('AHV');
@@ -2495,6 +2498,18 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
         scheduleRefresh();
       });
     });
+  }
+
+  function vlanOrigins(){
+    for(const input of document.querySelectorAll('#roleInputs input.vlan')){
+      const key=input.dataset.role;
+      const source=input.readOnly || !ownVlan(key);
+      const hint=input.closest('.fl').nextElementSibling;
+      const de=['de','hes'].includes(window.NutaStackLanguage?.get()||'de');
+      hint.textContent=!vlanOf(key) ? (de?'VLAN · Offen':'VLAN · Not set') :
+        vlanDisp(vlanOf(key))+' · '+(source?(de?'Von CVM übernommen':'From CVM'):(de?'Manuell':'Manual'));
+      hint.style.color=vlanOf(key)?'var(--muted)':'var(--brand2-text)';
+    }
   }
 
   function roleValues(key){ return splitComma(fieldValues[key]||''); }
@@ -2651,7 +2666,38 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
   // header-Parameter optional (Default: aktuelles Layout) — explizit übergebbar, damit
   // dieselbe Funktion 1:1 (per .toString()) in den interaktiven Kunden-Export übernommen
   // werden kann, wo es kein #layout-Select gibt (siehe exportInteractiveHtml()).
+  var matrixBaseline;
+  function matrixComparison(rows){
+    let box=document.getElementById('matrixChanges');
+    if(!box){
+      box=document.createElement('details');
+      box.id='matrixChanges';
+      $('#preview').parentElement.before(box);
+    }
+    box.replaceChildren();
+    if(!matrixBaseline || matrixBaseline.env!==activeEnvId)return;
+    const keys=['Product','SourceType','Source','SrcVLAN','DestinationType','Destination','DstVLAN','Protocol','Port','Service','SourceRef'];
+    const index=items=>new Map(items.map(row=>[JSON.stringify(keys.map(k=>row[k])),row]));
+    const before=index(matrixBaseline.rows), after=index(rows);
+    const summary=document.createElement('summary');
+    box.append(summary);
+    const count=[];
+    for(const [a,b,sign] of [[after,before,'+'],[before,after,'−']]){
+      let n=0;
+      for(const [key,r] of a)if(!b.has(key)){
+        n++;
+        if(n>100)continue;
+        const line=document.createElement('p');
+        line.textContent=sign+' '+[r.Product,r.SourceType,r.Source,r.SrcVLAN,'→',r.DestinationType,r.Destination,r.DstVLAN,r.Protocol,r.Port,r.SourceRef].filter(Boolean).join(' ');
+        box.append(line);
+      }
+      count.push(sign+n);
+    }
+    summary.textContent='CSV Δ · '+count.join(' / ')+' · '+matrixBaseline.time+' · max. 100 / ±';
+  }
   function renderPreview(rows, header){
+    document.getElementById('matrixPath').disabled=true;
+    matrixComparison(rows);
     header = header || currentHeader();
     const filter = ($('#previewFilter').value||'').toLowerCase();
     const product = $('#previewProduct')?.value||'', source = $('#previewSource')?.value||'', destination = $('#previewDestination')?.value||'', protocol = $('#previewProtocol')?.value||'';
@@ -2668,7 +2714,7 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
     filtered.slice(0,300).forEach(r => {
       const tr = document.createElement('tr');
       const nf3dButton=document.getElementById('nf3dFromMatrix');
-      if(nf3dButton){tr.tabIndex=0;tr.title='Regel auswählen und in 3D öffnen';const select3d=()=>{nf3dSelectedRow=r;document.querySelectorAll('#preview tbody tr').forEach(x=>{x.classList.remove('nf-rule-from-diag');x.style.outline=''});tr.classList.add('nf-rule-from-diag');tr.style.outline='2px solid #5dcacb';nf3dButton.disabled=false};tr.addEventListener('click',select3d);tr.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select3d()}})}
+      if(nf3dButton){tr.tabIndex=0;tr.title='Regel auswählen und in 3D öffnen';const select3d=()=>{nf3dSelectedRow=r;document.querySelectorAll('#preview tbody tr').forEach(x=>{x.classList.remove('nf-rule-from-diag');x.style.outline=''});tr.classList.add('nf-rule-from-diag');tr.style.outline='2px solid #5dcacb';nf3dButton.disabled=false;document.getElementById("matrixPath").disabled=false};tr.addEventListener('click',select3d);tr.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select3d()}})}
       header.forEach(k => { const td=document.createElement('td'); if(k==='Notes'||k==='Product'||k==='SourceType'||k==='DestinationType')td.className='wrap'; td.textContent=r[k] ?? ''; tr.appendChild(td); });
       tbody.appendChild(tr);
     });
@@ -3801,6 +3847,8 @@ ${cssText}
     const lines = [displayHeader.join(';'), ...allRows.map(r=>header.map(h=>escCsv(r[h])).join(';'))];
     const blob = new Blob(['\uFEFF'+lines.join('\r\n')], {type:'text/csv;charset=utf-8'});
     triggerDownload(blob, 'NutaFlow_FirewallMatrix.csv');
+    matrixBaseline={env:activeEnvId,rows,time:new Date().toLocaleString()};
+    matrixComparison(rows);
   }
   function triggerDownload(blob, name){
     const a = document.createElement('a');
@@ -4161,6 +4209,7 @@ ${cssText}
   const ENV_COLORS = ['#38bdf8','#a78bfa','#34d399','#f59e0b','#f472b6','#22d3ee','#fb7185','#facc15'];
   function renderEnvTabs(){
     ensureEnvironments();
+    window.dispatchEvent(new CustomEvent('stack-environment',{detail:activeEnv().name}));
     const fmSelect = $('#fmEnvironment');
     if (fmSelect) {
       fmSelect.innerHTML = environments.map(e => '<option value="' + esc(e.id) + '">' + esc(e.name) + '</option>').join('');
@@ -4282,6 +4331,8 @@ ${cssText}
     }, null, 2);
   }
   function loadProject(obj){
+    nfCurrentProjectId=null;
+    matrixBaseline=null;
     pcLastResult = null;
     pcDocConnected = false;
     if (pcOpenNutaDoc) pcOpenNutaDoc.hidden = true;
@@ -6652,6 +6703,21 @@ function rackWorkbookGraphics(data){
   // ausgelagert (statt inline in renderDiagram()), damit sie unverändert per .toString() in
   // den interaktiven Kunden-Export (exportInteractiveHtml()) übernommen werden kann — dort
   // gibt es weder #diagFocus noch renderDiagram(), daher die Existenz-Checks im Klick-Handler.
+  document.getElementById('matrixPath').onclick=()=>{
+    if(!nf3dSelectedRow)return;
+    navigateTo('diagram');
+    nf3dMode(false);
+    requestAnimationFrame(()=>{
+      for(const el of document.querySelectorAll('.edgehit')){
+        if(el.getClientRects().length && el.matchesMatrix?.(nf3dSelectedRow)){
+          el.dispatchEvent(new MouseEvent('click'));
+          el.scrollIntoView({block:'center'});
+          return;
+        }
+      }
+      setStatus('Kein passender Pfad im aktuellen Diagramm.');
+    });
+  };
   function wireDiagramInteractions(wrap, edges, focusPrefix=''){
     const tt=$('#diagTooltip'),visGroups=[...wrap.querySelectorAll('.edgevis')],nodeEls=[...wrap.querySelectorAll('.nodehit')];
     let selectedIdx=null;
@@ -6677,6 +6743,12 @@ function rackWorkbookGraphics(data){
     }
     wrap.querySelectorAll('.edgehit').forEach(el=>{
       const idx=+el.dataset.edge,e=edges[idx];
+      el.matchesMatrix=row=>(e.memberEdges||[e]).some(edge=>
+        [edge.src.display,edge.src.originalDisplay].includes(row.SourceType) &&
+        [edge.dst.display,edge.dst.originalDisplay].includes(row.DestinationType) &&
+        edge.flows.some(f=>f.productId===row.ProductId &&
+          expandProtocol(f.protocol).includes(row.Protocol) &&
+          (!row.Port||expandPort(f.port).map(String).includes(String(row.Port)))));
       el.addEventListener('mousemove',ev=>{highlight(idx);preview(e,ev)});
       el.addEventListener('mouseleave',()=>{if(tt)tt.style.display='none';highlight(selectedIdx)});
       el.addEventListener('focus',()=>highlight(idx));
@@ -7616,6 +7688,11 @@ function nutaflowMatrixReport(format, title, columns, rows, lang) {
       nfCurrentUser = who.user;
       $('#nfUser').textContent = 'Angemeldet als: ' + nfCurrentUser;
       await nfRefreshList();
+      const workspace = await window.StackWorkspace?.state;
+      if (workspace?.active && nfProjectsById[workspace.active.id] && !workspaceTouched) {
+        $('#nfProjectSelect').value = workspace.active.id;
+        $('#btnNfLoad').click();
+      }
       checkProjectNotifications();
     } catch (e) {
       $('#nfUser').textContent = 'NutaFlow-Server nicht erreichbar';
@@ -7690,6 +7767,11 @@ function nutaflowMatrixReport(format, title, columns, rows, lang) {
       exportConfigName = name;
       setStatus('In NutaFlow gespeichert: ' + name, true);
     }
+    if(window.StackWorkspace){
+      await window.StackWorkspace.save(nfCurrentProjectId);
+      window.dispatchEvent(new CustomEvent('stack-project',{detail:nfCurrentProjectId}));
+    }
+    workspaceTouched=false;
     return nfCurrentProjectId;
   }
   $('#btnNfSave').addEventListener('click', async () => {
@@ -7745,10 +7827,17 @@ function removeEmptyDefaultEnvironment(project, products){
     if (!id) { setStatus('Bitte zuerst ein Projekt auswählen.'); return; }
     try {
       const proj = await nfApi('projects/' + id);
+      if($('#nfProjectSelect').value!==id)return;
+      if(workspaceTouched && !confirm('Projekt laden und ungespeicherte Eingaben verwerfen?'))return;
       loadProject(removeEmptyDefaultEnvironment(proj.data, PRODUCTS));   // reuse existing loader — no duplicated restore logic
-      exportConfigName = proj.name || '';
+      workspaceTouched=false;
       const mine = proj.username === nfCurrentUser;
-      nfCurrentProjectId = mine ? proj.id : null;  // foreign project → next "speichern" clones, doesn't overwrite
+      nfCurrentProjectId = mine ? proj.id : null;
+      exportConfigName = proj.name || '';
+      if(window.StackWorkspace){
+        await window.StackWorkspace.save(proj.id);
+        window.dispatchEvent(new CustomEvent('stack-project',{detail:proj.id}));
+      }
       setStatus(mine
         ? 'Aus NutaFlow geladen: ' + proj.name
         : 'Aus NutaFlow geladen (von ' + proj.username + ', nur lesbar): ' + proj.name + ' — „In NutaFlow speichern" legt eine eigene Kopie an.',
@@ -7779,6 +7868,17 @@ function removeEmptyDefaultEnvironment(project, products){
   // (possibly foreign) project.
   $('#nfProjectSelect').addEventListener('change', () => { nfCurrentProjectId = null; });
 
+  let workspaceTouched=false;
+  window.stackBeforeSwitch=async()=>{
+    if(!workspaceTouched)return true;
+    const de=['de','hes'].includes(window.NutaStackLanguage?.get()||'de');
+    if(confirm(de?'Vor dem Projektwechsel speichern?':'Save before switching projects?')){
+      try{return Boolean(await nfSaveCurrentProject());}
+      catch(e){setStatus(e.message);return false;}
+    }
+    return confirm(de?'Ungespeicherte Eingaben verwerfen?':'Discard unsaved edits?');
+  };
+  document.addEventListener('input',event=>{if(event.isTrusted && !event.target.closest('.stack-context,.stack-navigation'))workspaceTouched=true;});
   nfInit();
 
   // ============================================================================

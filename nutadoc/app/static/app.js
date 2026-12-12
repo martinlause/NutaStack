@@ -45,6 +45,7 @@ const COLLECTOR_LABELS = {
 // Report chapters per platform (ids = Section ids of app/renderers/report.py and
 // app/renderers/vmware_report.py).
 const NUTANIX_SECTION_OPTIONS = [
+  ["aenderungen", "Änderungen seit Übergabe (mit Ausgangssnapshot)"],
   ["dokumentsteuerung", "Dokumentsteuerung und Freigabe"],
   ["cluster-steckbriefe", "Cluster Steckbriefe"],
   ["kapazitaet-resilienz", "Kapazität und Resilienz"],
@@ -262,6 +263,9 @@ function nutadocApp() {
           const projectsResp = await apiFetch("api/nutaflow/projects");
           if (!projectsResp.ok) throw new Error("NutaFlow-Projektliste nicht erreichbar.");
           this.nutaflowProjects = await projectsResp.json();
+          const project=(await NUTADOC_RUNTIME.StackWorkspace?.state)?.active;
+          if(project && !this.nutaflowProjectId && this.nutaflowProjects.some(p=>p.id===project.id))
+            this.nutaflowProjectId=project.id;
         }
       } catch (e) {
         this.nutaflowError = "NutaFlow-Projekte konnten nicht geladen werden. Dateiimport ist weiterhin möglich.";
@@ -550,6 +554,45 @@ function nutadocApp() {
       }
     },
 
+    inventoryStatus(){
+      const s=this.snapshot;
+      if(!s)return [];
+      const hosts=s.hosts || s.clusters?.flatMap(c=>c.hosts||[]);
+      const data=[['Cluster','cluster',s.clusters],['Hosts','hosts',hosts],['VMs','vms',s.vms]];
+      return data.map(([label,section,rows])=>{
+        const excluded=this.reportSectionOptions.some(([key])=>key===section) && !this.reportSections.includes(section);
+        const status=excluded?'Ausgelassen':!rows?'Nicht erfasst':rows.length?rows.length+' Einträge':'Keine Einträge · Erfassung prüfen';
+        return label+' · '+status;
+      });
+    },
+
+    maskedText(){
+      if(!this.reportPreview)return '';
+      // Keep markup, external resources and embedded metadata out of the copy.
+      const template=document.createElement('template');
+      template.innerHTML=this.reportPreview;
+      template.content.querySelectorAll('script,style,svg,iframe,object').forEach(x=>x.remove());
+      const values=new Set();
+      function scan(obj){
+        if(!obj || typeof obj!=='object')return;
+        for(const [key,value] of Object.entries(obj)){
+          if(typeof value==='string' && /^(name|customer_name|host_name|hostname|fqdn|project_name|contact|created_by|site|ip|ip_address)$/i.test(key) && value.trim())values.add(value);
+          else if(typeof value==='object')scan(value);
+        }
+      }
+      scan(this.snapshot);scan(this.reportBaseline);
+      let text=template.content.textContent;
+      const aliases=new Map();
+      const mask=value=>{
+        const key=value.toLowerCase();
+        if(!aliases.has(key))aliases.set(key,'[Objekt '+(aliases.size+1)+']');
+        return aliases.get(key);
+      };
+      const escaped=[...values].sort((a,b)=>b.length-a.length).map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+      const pattern=[String.raw`\b(?:\d{1,3}\.){3}\d{1,3}\b`,String.raw`[\w.+-]+@[\w.-]+`,...escaped].join('|');
+      return text.replace(new RegExp(pattern,'gi'),mask).trim();
+    },
+
     _exportBody() {
       return {
         snapshot: this.snapshot,
@@ -582,7 +625,7 @@ function nutadocApp() {
         this.reportPreview = "";
         return;
       }
-      const core = ["cluster-steckbriefe", "versionsabweichungen", "betriebspruefungen", "plattform-firewall", "flow"];
+      const core = ["aenderungen", "cluster-steckbriefe", "versionsabweichungen", "betriebspruefungen", "plattform-firewall", "flow"];
       const handover = [
         ...core, "cluster", "prism-central", "software", "netzwerk", "storage", "files",
         "datensicherung", "auth", "notifications", "alerts", "lizenzen",
@@ -617,6 +660,7 @@ function nutadocApp() {
         if (!response.ok) throw new Error("Ungültiger Ausgangssnapshot.");
         if (requestId !== this._baselineRequestId) return;
         this.reportBaseline = data;
+        if(!this.isVmware() && !this.reportSections.includes("aenderungen"))this.reportSections.push("aenderungen");
         this.reportBaselineName = file.name;
         this.reportPreview = "";
         this.error = null;
@@ -815,6 +859,9 @@ function nutadocApp() {
         const blob = await resp.blob();
         const base = format === "excel" ? "nutaview" : "nutadoc";
         this._triggerBlobDownload(blob, `${base}-${this._customerSlug()}.${target.ext}`);
+        const linked=this.nutaflowProjects.find(p=>p.id===this.nutaflowProjectId);
+        if(linked && this.snapshot.nutaflow?.project_id===linked.id && linked.updated_at && NUTADOC_RUNTIME.StackWorkspace && this.pendingNutaflowData===this.snapshot.nutaflow)
+          await NUTADOC_RUNTIME.StackWorkspace.save(linked.id,undefined,{export:linked.updated_at});
       } catch (e) {
         this.error = "Netzwerkfehler: " + e;
       } finally {

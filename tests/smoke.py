@@ -73,4 +73,37 @@ with TemporaryDirectory() as state:
         assert exported.json() == {**fixture, "foundationExport": {}}
         assert client.post("/nutapi/api/query", json={}).status_code == 400
         assert client.get("/api/desktop/ai").status_code == 200
+        active = result.json()["id"]
+        workspace = "/api/desktop/workspace"
+        other = client.post("/api/desktop/projects", json={"name":"Beta","data":fixture}).json()["id"]
+        assert client.put(workspace,json={"id":"unknown"}).status_code == 404
+        assert client.put(workspace,json={"id":active}).status_code == 204
+        template = dict(title="VMs",resource="vms",field="name",op="eq",value="test",sort="",limit="25",fields=["name"])
+        assert client.put(workspace,json={"id":active,"templates":[dict(template,password="test")]}).status_code == 422
+        assert client.put(workspace,json={"id":active,"templates":[template]}).status_code == 204
+        assert client.get(workspace).json()["templates"] == [template]
+        assert client.put(workspace,json={"id":other}).status_code == 204
+        assert client.get(workspace).json()["templates"] == []
+        assert client.get(workspace).json()["active"]["name"] == "Beta"
+        assert client.put(workspace,json={"id":active}).status_code == 204
+        assert client.get(workspace).json()["templates"] == [template]
+
+        import io, zipfile
+        from xml.etree import ElementTree as ET
+        from app.models.snapshot import Snapshot
+        from app.renderers.excel import render_excel
+        timestamp = "2026-12-01T10:00:00Z"
+        before = Snapshot(metadata=dict(customer_name="Example",created_at=timestamp,
+            created_by="test",pc_version="test"),vms=[dict(uuid="vm-1",name="old",
+            mac_addresses=["00:00:00:00:00:00"],source=dict(namespace="vmm",api_version="v4.0",collected_at=timestamp))])
+        after = before.model_copy(deep=True)
+        after.vms[0].name="new"
+        with zipfile.ZipFile(io.BytesIO(render_excel(after,before))) as book:
+            for name in book.namelist():
+                ET.fromstring(book.read(name))
+            assert b"Dashboard" in book.read("xl/workbook.xml")
+            assert b"Changes" in book.read("xl/workbook.xml")
+            assert b"hyperlink " in book.read("xl/worksheets/sheet1.xml")
+            assert any(b"Changed" in book.read(n) and b"old" in book.read(n) for n in book.namelist())
+            assert any(b"&apos;VMs&apos;!A2" in book.read(n) for n in book.namelist())
 print("Desktop routes, MIT notice, project export and authentication passed.")
