@@ -31,6 +31,7 @@ desktop = [
   "resvg-py>=0.3.2",
   "pyvmomi>=8.0",
   "asyncssh>=2.20",
+  "cryptography>=43",
   "reportlab>=4.2",
 ]
 dev = [

@@ -2,6 +2,7 @@ name: Windows build
 
 on:
   workflow_dispatch:
+  pull_request:
   push:
     branches: [main]
 
@@ -11,6 +12,8 @@ permissions:
 jobs:
   package:
     runs-on: windows-2022
+    env:
+      NUTASTACK_UPDATE_PUBLIC_KEY: ${{ vars.NUTASTACK_UPDATE_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,16 +29,32 @@ jobs:
           python tests/smoke.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/check_updates.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -p test_desktop_update.py
       - name: Build Windows application
         shell: pwsh
         run: |
           python packaging/collect_licenses.py licenses/python
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m PyInstaller --noconfirm desktop/NutaFlow.spec
+      - name: Package release
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = "desktop/src"
+          $tag = python -c "from nutaflow_desktop.updates import CURRENT_TAG; print(CURRENT_TAG[1:])"
+          $name = "NutaStack-${tag}-Windows-x64.zip"
+          python -c "import shutil,sys; shutil.make_archive(sys.argv[1], 'zip', 'dist', 'NutaStack')" ([IO.Path]::GetFileNameWithoutExtension($name))
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash -Algorithm SHA256 $name).Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content -Encoding ascii "$name.sha256"
+          $staging = Join-Path $env:RUNNER_TEMP "nutastack-staged"
+          New-Item -ItemType Directory -Force $staging | Out-Null
+          python -c "import sys; from pathlib import Path; from nutaflow_desktop.desktop_update import extract; extract(Path(sys.argv[1]), Path(sys.argv[2]), 'Windows-x64')" $name $staging
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test the packaged application
         shell: pwsh
         run: |
-          $exe = Resolve-Path "dist/NutaStack/NutaStack.exe"
+          $exe = Join-Path $env:RUNNER_TEMP "nutastack-staged/NutaStack/NutaStack.exe"
           $process = Start-Process -FilePath $exe -PassThru
           try {
             $port = $null
@@ -58,16 +77,9 @@ jobs:
           } finally {
             if (-not $process.HasExited) { Stop-Process -Id $process.Id }
           }
-      - name: Package release
-        shell: pwsh
-        run: |
-          $name = "NutaStack-0.2.1-Windows-x64.zip"
-          Compress-Archive -Path "dist/NutaStack" -DestinationPath $name
-          $hash = (Get-FileHash -Algorithm SHA256 $name).Hash.ToLowerInvariant()
-          "$hash  $name" | Set-Content -Encoding ascii "$name.sha256"
       - uses: actions/upload-artifact@v4
         with:
           name: NutaStack-Windows-x64
           path: |
-            NutaStack-0.2.1-Windows-x64.zip
-            NutaStack-0.2.1-Windows-x64.zip.sha256
+            NutaStack-*-Windows-x64.zip
+            NutaStack-*-Windows-x64.zip.sha256

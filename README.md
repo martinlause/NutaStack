@@ -20,3 +20,17 @@ python -m PyInstaller --noconfirm desktop/NutaFlow.spec
 
 Project code is available under the [MIT License](LICENSE). See the
 [third-party notices](THIRD_PARTY_NOTICES.md) for bundled components.
+
+### Automatische Desktop-Updates
+
+NutaStack prüft beim Start im Hintergrund auf neue signierte Releases für macOS (Apple Silicon und Intel) sowie Windows x64, wenn das installierte Paket den öffentlichen Update-Schlüssel enthält. Ein vollständig geladenes und geprüftes Paket wird beim nächsten Start verwendet. Die Projektdateien und Einstellungen liegen weiterhin im bestehenden Anwendungsdatenordner. Die Schaltfläche für die manuelle Update-Prüfung bleibt verfügbar.
+
+Für Release-Builds enthält die GitHub-Variable `NUTASTACK_UPDATE_PUBLIC_KEY` den Base64-kodierten rohen Ed25519-Schlüssel (32 Bytes). Der private Schlüssel bleibt außerhalb von GitHub und der Anwendung. Die Release-Workflows erzeugen plattformspezifische ZIPs und SHA-256-Dateien. Die Version der Builds stammt aus `CURRENT_TAG` in `updates.py`. Nach der Prüfung jedes ZIPs erzeugt das Signierskript die zugehörige `.zip.sig`:
+
+```sh
+PYTHONPATH=desktop/src python packaging/sign_desktop_update.py \
+  v0.2.1-desktop.4 macOS-arm64 NutaStack-0.2.1-desktop.4-macOS-arm64.zip \
+  --private-key /path/to/offline-signing-key.pem
+```
+
+Der veröffentlichte GitHub-Release benötigt pro Plattform das ZIP sowie die gleichnamigen `.sha256`- und `.sig`-Dateien. Für die Funktionsprüfung muss ein Paket mit eingebettetem Schlüssel einmal installiert und gegen einen neueren signierten Release getestet werden.

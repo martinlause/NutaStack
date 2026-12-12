@@ -1,4 +1,6 @@
 # ruff: noqa: F821
+import base64
+import json
 import os
 from pathlib import Path
 
@@ -25,6 +27,15 @@ datas = [
     (str(root / "licenses"), "licenses"),
     (str(root / "THIRD_PARTY_NOTICES.md"), "licenses"),
 ]
+public_key = os.environ.get("NUTASTACK_UPDATE_PUBLIC_KEY", "")
+if public_key and not browser:
+    if len(base64.b64decode(public_key, validate=True)) != 32:
+        raise ValueError("NUTASTACK_UPDATE_PUBLIC_KEY must be a raw Ed25519 public key in Base64")
+    config = Path(workpath) / "desktop-update-config.json"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(json.dumps({"public_key": public_key}), encoding="utf-8")
+    datas.append((str(config), "."))
+
 binaries = []
 hiddenimports = ["ai_extract", "app.main"]
 packages = (

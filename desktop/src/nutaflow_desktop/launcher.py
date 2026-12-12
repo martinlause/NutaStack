@@ -102,6 +102,13 @@ def run(*, browser: bool = False) -> None:
     import uvicorn
 
     data_dir = default_data_dir().with_name("NutaStack Live Preview")
+    if not browser:
+        from nutaflow_desktop.desktop_update import initialize
+
+        update_exit = initialize(data_dir)
+        if update_exit is not None:
+            raise SystemExit(update_exit)
+
     lock = InstanceLock(data_dir / "instance.lock")
     if not lock.acquire():
         raise RuntimeError("NutaStack läuft bereits. Bitte verwende das vorhandene Fenster.")
