@@ -94,6 +94,7 @@ def _vm_from_v4(entity: dict[str, Any], *, source: SourceInfo) -> VirtualMachine
         uuid=entity.get("extId", ""),
         name=entity.get("name", ""),
         cluster_uuid=cluster_ref.get("extId"),
+        host_uuid=(entity.get("host") or entity.get("hostReference") or {}).get("extId"),
         power_state=entity.get("powerState"),
         vcpus=vcpus,
         memory_bytes=entity.get("memorySizeBytes"),

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nutastack-desktop"
-version = "0.2.1"
+version = "0.3.0"
 license = "MIT"
 description = "NutaStack desktop application with NutaFlow, NutaDoc and NutAPI"
 requires-python = ">=3.12"

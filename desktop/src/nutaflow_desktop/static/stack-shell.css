@@ -102,3 +102,46 @@
 .stack-navigation .stack-version-panel p { margin: .35rem 0 .45rem; color: var(--stack-muted); }
 .stack-navigation .stack-version-panel a { padding-inline: .35rem; color: var(--stack-accent); }
 .stack-navigation .stack-version-number { font-variant-numeric: tabular-nums; }
+
+.stack-context,.stack-recent>div {
+  display:flex; flex-wrap:wrap; align-items:center; gap:.6rem 1rem;
+  font:500 .85rem/1.45 system-ui,sans-serif;
+}
+.stack-context {
+  padding:.55rem max(1rem,(100% - 72rem)/2); background:#101f30; color:#c4d6e5;
+  border-bottom:1px solid #284158;
+}
+.stack-context select,.stack-context button,.stack-recent button {
+  width:auto; max-width:100%; min-height:38px; border:1px solid #446078;
+  border-radius:9px; background:#162b40; color:#e4f6ff; font:inherit;
+  padding:.35rem .65rem; cursor:pointer; overflow-wrap:anywhere;
+}
+.stack-context select:last-child {margin-inline-start:auto}
+.stack-context :focus-visible,.stack-recent button:focus-visible {outline:3px solid #16aec0;outline-offset:2px}
+.stack-recent>div {padding:.6rem 0}
+.stack-context strong,.stack-recent strong {color:#58d4c7}
+:root[data-stack-mode=light] :is(.stack-context,.stack-navigation,.stack-recent button,.stack-context select,.stack-context button) {
+  background:#f3f7fb;color:#193950;border-color:#b8cbd8;--stack-muted:#36546c;--stack-text:#183b50;
+}
+:root[data-stack-mode=light] .stack-context strong {color:#096858}
+@media print {.stack-context {display:none}}
+:root[data-stack-mode=light]:has(#tools-title) {
+  color-scheme:light; --canvas:#f3f7fb; --surface:#fff; --control:#fff; --hover:#e5f1f7;
+  --border:#bfceda; --text:#122939; --muted:#43586a; --accent:#006872; --accent-hover:#005258; --on-accent:#fff;
+}
+:root[data-stack-mode=light] .stack-navigation a[aria-current=page] {background:#d6eaf1;color:#094b5e}
+:root[data-stack-mode=light] .stack-version-panel {background:#fff;color:#183b50;--stack-accent:#006675}
+:root[data-stack-mode=dark]:has(#all-pages),
+:root[data-stack-mode=dark]:has(#all-pages) :is(header,.card,.panel,select,input,textarea,pre,td,th) {
+  color-scheme:dark; background:#101f30;color:#e4f6ff;border-color:#446078;
+}
+#json-path {display:flex;flex-wrap:wrap;gap:.5rem;overflow-wrap:anywhere;padding:.6rem}
+#table td[role=button] {cursor:pointer}
+#table td[role=button]:focus-visible {outline:2px solid #1bafab}
+.stack-recent .stack-metric {display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:center;flex:1 1 8rem}
+.stack-metric strong {font-size:1.55rem;font-variant-numeric:tabular-nums;color:var(--accent)}
+.stack-metric meter {grid-column:1/-1;width:100%;accent-color:var(--accent)}
+.stack-recent .stack-activity {display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;border-top:1px solid var(--border);padding:.8rem 0}
+.stack-activity time {color:var(--muted)}
+.stack-activity details {margin-inline-start:auto}
+.stack-recent summary {cursor:pointer}

@@ -33,12 +33,32 @@ def _unpack(
     body: AnySnapshot | ExportRequest,
 ) -> tuple[AnySnapshot, AnySnapshot | None, ReportOptions]:
     if isinstance(body, ExportRequest):
+        if body.baseline is not None and type(body.snapshot) is not type(body.baseline):
+            raise HTTPException(422, "Snapshots from different platforms")
+        if body.options.masked:
+            from app.renderers.workspace import masked_copies
+            snapshot, baseline = masked_copies(body.snapshot, body.baseline, extra=body.options.extra_masks)
+            return snapshot, baseline, body.options
         return body.snapshot, body.baseline, body.options
     return body, None, ReportOptions()
 
 
 _WORD_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 _EXCEL_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@router.post("/review")
+async def review_export(body: ExportRequest):
+    from app.renderers.insights import evidence
+    from app.renderers.workspace import change_groups
+    snapshot, baseline, options = _unpack(body)
+    groups = []
+    if baseline:
+        _, groups = change_groups(baseline, snapshot, options.drift_ignored_fields)
+    status = {}
+    if getattr(snapshot, "platform", None) != "vmware":
+        status = {item.section:item.status for item in evidence(snapshot)}
+    return {"groups": groups, "status": status}
 
 
 @router.post("/actions")
@@ -90,10 +110,10 @@ async def export_word(body: AnySnapshot | ExportRequest, request: Request) -> Re
     try:
         content = render_word(
             snapshot,
-            byline=settings.document_byline,
+            byline="" if options.masked else settings.document_byline,
             baseline=baseline,
             options=options,
-            template_base64=template,
+            template_base64=None if options.masked else template,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -112,7 +132,7 @@ async def export_pdf(body: AnySnapshot | ExportRequest) -> Response:
 @router.post("/excel")
 async def export_excel(body: AnySnapshot | ExportRequest) -> Response:
     snapshot, _baseline, _options = _unpack(body)
-    content = render_excel(snapshot)
+    content = render_excel(snapshot, _baseline)
     customer = _slug(snapshot.metadata.customer_name)
     headers = {"Content-Disposition": f'attachment; filename="nutaview-{customer}.xlsx"'}
     return Response(content=content, media_type=_EXCEL_MEDIA_TYPE, headers=headers)

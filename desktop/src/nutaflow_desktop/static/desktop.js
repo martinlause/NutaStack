@@ -45,14 +45,31 @@
   const currentData=()=>{if(typeof projectJson!=='function')throw new Error('Projektzustand ist noch nicht bereit.');return JSON.parse(projectJson())};
 
   let currentProjectId=null,autosaveTimer=null,autosaveBusy=false;
+  window.addEventListener('stack-project',e=>{
+    clearTimeout(autosaveTimer);
+    currentProjectId=e.detail||null;
+  });
+  window.addEventListener('stack-project-reset',()=>{
+    clearTimeout(autosaveTimer);
+    currentProjectId=null;
+  });
+  async function setLocalProject(id){
+    clearTimeout(autosaveTimer);
+    currentProjectId=id;
+    await window.StackWorkspace.save(id||'');
+    window.dispatchEvent(new CustomEvent('stack-project',{detail:id}));
+  }
   async function saveLocal(name){
     const data=currentData();
-    if(currentProjectId){const saved=await api('/api/desktop/projects/'+currentProjectId,{method:'PUT',body:JSON.stringify({name:name||undefined,data})});return saved}
+    if(currentProjectId){const saving=currentProjectId;const saved=await api('/api/desktop/projects/'+currentProjectId,{method:'PUT',body:JSON.stringify({name:name||undefined,data})});
+      if(saving===currentProjectId)window.dispatchEvent(new CustomEvent('stack-saved',{detail:saving}));
+      return saved}
     const chosen=(name||document.getElementById('customerName')?.value||'').trim()||prompt('Name des lokalen Projekts:','Neues NutaFlow-Projekt');
     if(!chosen)throw new Error('Speichern abgebrochen.');
-    const saved=await api('/api/desktop/projects',{method:'POST',body:JSON.stringify({name:chosen,data})});currentProjectId=saved.id;return saved;
+    const saved=await api('/api/desktop/projects',{method:'POST',body:JSON.stringify({name:chosen,data})});await setLocalProject(saved.id);return saved;
   }
-  function scheduleAutosave(){if(!currentProjectId||autosaveBusy)return;clearTimeout(autosaveTimer);autosaveTimer=setTimeout(async()=>{autosaveBusy=true;try{await saveLocal()}catch(e){console.warn('NutaFlow Autosave:',e.message)}finally{autosaveBusy=false}},1800)}
+  function scheduleAutosave(event){
+    if(!currentProjectId||!event.isTrusted||event.target.closest('.stack-context,.stack-navigation,dialog,#nfProjectSelect'))return;clearTimeout(autosaveTimer);autosaveTimer=setTimeout(async()=>{autosaveBusy=true;try{await saveLocal()}catch(e){console.warn('NutaFlow Autosave:',e.message)}finally{autosaveBusy=false}},1800)}
   document.addEventListener('input',scheduleAutosave,true);document.addEventListener('change',scheduleAutosave,true);
 
   function downloadProject(data,name){
@@ -74,7 +91,8 @@
       }catch(error){status(info,error.message,false)}
     };
     body.querySelector('[data-import]').onchange=async event=>{const file=event.target.files&&event.target.files[0];if(!file)return;try{const raw=JSON.parse(await file.text());loadProject(raw);currentProjectId=null;const saved=await saveLocal((raw.customerName||file.name.replace(/\.json$/i,'')).trim());status(info,'Importiert und lokal gespeichert: '+saved.name,true);await fill()}catch(e){status(info,'Import fehlgeschlagen: '+e.message,false)}finally{event.target.value=''}};
-    async function fill(){const projects=await api('/api/desktop/projects');list.innerHTML='';if(!projects.length){list.innerHTML='<p class="nf-desktop-note">Noch keine lokalen Projekte.</p>';return}projects.forEach(project=>{const row=document.createElement('div');row.className='nf-project-row';row.innerHTML='<div><strong>'+escapeHtml(project.name)+'</strong><small>Erstellt: '+escapeHtml(dateText(project.created_at))+' · Geändert: '+escapeHtml(dateText(project.updated_at))+' · Zuletzt geöffnet: '+escapeHtml(dateText(project.last_opened_at))+'</small></div><div class="nf-desktop-actions"></div>';const actions=row.querySelector('.nf-desktop-actions');const open=button('Öffnen'),rename=button('Umbenennen'),copy=button('Duplizieren'),exportJson=button('JSON exportieren'),del=button('Löschen');open.onclick=async()=>{try{const full=await api('/api/desktop/projects/'+project.id);loadProject(full.data);currentProjectId=project.id;dlg.close();if(typeof setStatus==='function')setStatus('Lokales Projekt geladen: '+full.name,true)}catch(e){status(info,e.message,false)}};rename.onclick=async()=>{const name=prompt('Neuer Projektname:',project.name);if(!name)return;await api('/api/desktop/projects/'+project.id,{method:'PUT',body:JSON.stringify({name})});await fill()};copy.onclick=async()=>{await api('/api/desktop/projects/'+project.id+'/duplicate',{method:'POST',body:'{}'});await fill()};del.onclick=async()=>{if(!confirm('Projekt "'+project.name+'" wirklich löschen?'))return;await fetch('/api/desktop/projects/'+project.id,{method:'DELETE'});if(currentProjectId===project.id)currentProjectId=null;await fill()};exportJson.onclick=async()=>{
+    async function fill(){const projects=await api('/api/desktop/projects');list.innerHTML='';if(!projects.length){list.innerHTML='<p class="nf-desktop-note">Noch keine lokalen Projekte.</p>';return}projects.forEach(project=>{const row=document.createElement('div');row.className='nf-project-row';row.innerHTML='<div><strong>'+escapeHtml(project.name)+'</strong><small>Erstellt: '+escapeHtml(dateText(project.created_at))+' · Geändert: '+escapeHtml(dateText(project.updated_at))+' · Zuletzt geöffnet: '+escapeHtml(dateText(project.last_opened_at))+'</small></div><div class="nf-desktop-actions"></div>';const actions=row.querySelector('.nf-desktop-actions');const open=button('Öffnen'),rename=button('Umbenennen'),copy=button('Duplizieren'),exportJson=button('JSON exportieren'),del=button('Löschen');open.onclick=async()=>{try{const full=await api('/api/desktop/projects/'+project.id);if(window.stackBeforeSwitch && !await window.stackBeforeSwitch())return;
+      loadProject(full.data);await setLocalProject(project.id);dlg.close();if(typeof setStatus==='function')setStatus('Lokales Projekt geladen: '+full.name,true)}catch(e){status(info,e.message,false)}};rename.onclick=async()=>{const name=prompt('Neuer Projektname:',project.name);if(!name)return;await api('/api/desktop/projects/'+project.id,{method:'PUT',body:JSON.stringify({name})});await fill()};copy.onclick=async()=>{await api('/api/desktop/projects/'+project.id+'/duplicate',{method:'POST',body:'{}'});await fill()};del.onclick=async()=>{if(!confirm('Projekt "'+project.name+'" wirklich löschen?'))return;await fetch('/api/desktop/projects/'+project.id,{method:'DELETE'});if(currentProjectId===project.id){await setLocalProject(null);location.reload();return;}await fill()};exportJson.onclick=async()=>{
       try{
         const data=await api('/api/desktop/projects/'+project.id+'/export');
         downloadProject(data,project.name);

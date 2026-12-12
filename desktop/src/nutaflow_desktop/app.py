@@ -215,11 +215,121 @@ def create_app(
         )
         return response
 
+    workspace_path = language_path.with_name("workspace.json")
+
+    def read_workspace():
+        try:
+            return json.loads(workspace_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    @app.put("/api/desktop/workspace", status_code=204)
+    async def workspace(data: dict[str, Any], request: Request):
+        key = str(data.get("id", ""))
+        if key:
+            try:
+                request.app.state.project_store.get(key)
+            except KeyError:
+                raise HTTPException(404, "Unknown project")
+        state = read_workspace()
+        if "activity" in data:
+            from nutaflow_desktop.projects import utc_now
+            activity = data["activity"]
+            if not key or not isinstance(activity, str) or activity not in {
+                "home","diagram","hardware","rack","reconcile","foundation","options","rules",
+                "flowdiscovery","review","pcimport","doc","simulation","live"
+            }:
+                raise HTTPException(422, "Invalid activity")
+            state.setdefault("activities", {})[key] = {"page": activity, "time": utc_now()}
+        elif "theme" in data:
+            if data["theme"] not in ("light", "dark", "auto"):
+                raise HTTPException(422, "Invalid theme")
+            state["theme"] = data["theme"]
+        elif "export" in data:
+            if not key or not isinstance(data["export"], str) or len(data["export"]) > 64:
+                raise HTTPException(422, "Invalid export timestamp")
+            state.setdefault("exports", {})[key] = data["export"]
+        elif "templates" in data:
+            templates = data["templates"]
+            allowed = {"title", "resource", "field", "op", "value", "sort", "limit", "fields"}
+            if not key or not isinstance(templates, list) or len(templates) > 50 or any(
+                not isinstance(t, dict) or set(t) != allowed or
+                not isinstance(t["fields"], list) or len(t["fields"]) > 64 or
+                not all(isinstance(v, str) and len(v) <= 256 for v in
+                        [*t["fields"], *(t[f] for f in allowed - {"fields"})])
+                for t in templates
+            ):
+                raise HTTPException(422, "Invalid query templates")
+            state.setdefault("templates", {})[key] = templates
+        else:
+            state["project"] = key
+        write_workspace(state)
+
+    def write_workspace(state):
+        workspace_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = workspace_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state), encoding="utf-8")
+        tmp.replace(workspace_path)
+
+    def matrix_file(key):
+        from hashlib import sha256
+        return workspace_path.parent / ("matrix-" + sha256(key.encode()).hexdigest() + ".json")
+
+    @app.api_route("/api/desktop/matrix/{key}", methods=["GET", "PUT"])
+    async def matrix_history(key: str, request: Request):
+        try:
+            project = request.app.state.project_store.get(key)
+        except KeyError:
+            raise HTTPException(404, "Unknown project")
+        path = matrix_file(key)
+        if request.method == "GET":
+            return json.loads(path.read_text()) if path.exists() else {}
+        item = await request.json()
+        if not isinstance(item, dict) or not isinstance(item.get("environments"), list):
+            raise HTTPException(422, "Missing environments")
+        if len(json.dumps(item)) > 32_000_000:
+            raise HTTPException(413, "Matrix too large")
+        for entry in item["environments"]:
+            if not isinstance(entry, dict) or not isinstance(entry.get("rows"), list) or not all(
+                isinstance(row, dict) for row in entry["rows"]
+            ):
+                raise HTTPException(422, "Invalid matrix")
+        record = sanitize_project(item)
+        record["revision"] = project["updated_at"] if item.get("saved") else "draft"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(record), encoding="utf-8")
+        tmp.replace(path)
+        return {"revision": record["revision"]}
+
+    @app.get("/api/desktop/workspace")
+    async def active_workspace(request: Request):
+        state = read_workspace()
+        projects = request.app.state.project_store.list()
+        key = state.get("project")
+        active = next((p for p in projects if p["id"] == key), None)
+        environment = ""
+        source = "NutaFlow"
+        if active:
+            data = request.app.state.project_store.get(key)["data"]
+            source = data.get("inputSource") or "NutaFlow"
+            environment = next((e.get("name", "") for e in data.get("environments") or []
+                                if isinstance(e, dict) and e.get("id") == data.get("activeEnvId")), "")
+        for project in projects:
+            project["activity"] = state.get("activities", {}).get(project["id"])
+            history = matrix_file(project["id"])
+            if history.exists():
+                project["matrix"] = json.loads(history.read_text())["revision"]
+        return {"projects": projects, "active": active, "environment": environment, "source":source,
+                "theme": state.get("theme", "auto"), "exports": state.get("exports", {}),
+                "templates": state.get("templates", {}).get(key, []) if active else []}
+
     @app.get("/stack-language.js")
     async def stack_language_script(request: Request) -> Response:
         saved = language_path.read_text(encoding="utf-8").strip() if language_path.is_file() else None
         settings = json.dumps({"saved": saved if saved in language_codes else None})
         script = (request.app.state.assets_path / "stack-language.js").read_text(encoding="utf-8")
+        script += "\n;" + (request.app.state.assets_path / "workspace.js").read_text(encoding="utf-8")
         return Response(f"window.nutaStackDesktopLanguage = {settings};\n{script}",
                         media_type="application/javascript", headers={"Cache-Control": "no-store"})
 
@@ -566,6 +676,13 @@ def create_app(
     async def delete_project(project_id: str, request: Request) -> Response:
         if not request.app.state.project_store.delete(project_id):
             raise HTTPException(404, "Projekt nicht gefunden")
+        state = read_workspace()
+        matrix_file(project_id).unlink(missing_ok=True)
+        for field in ("templates", "exports", "activities"):
+            state.get(field, {}).pop(project_id, None)
+        if state.get("project") == project_id:
+            state.pop("project")
+        write_workspace(state)
         return Response(status_code=204)
 
     @app.delete("/nutaflow/api/projects/{project_id}", status_code=204)

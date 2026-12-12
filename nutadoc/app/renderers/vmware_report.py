@@ -848,19 +848,9 @@ def build_vmware_report(
         sections.append(section)
 
     if baseline is not None:
-        diff = compare_vmware_snapshots(baseline, snapshot)
-        status_label = {
-            "added": t("Nur im aktuellen Stand", "Only in the current state", "Solo en el estado actual"),
-            "removed": t("Nur im Ausgangsstand", "Only in the baseline", "Solo en el estado de partida"),
-            "changed": t("Geändert", "Changed", "Modificado"),
-        }
-        rows: list[list[str]] = []
-        for e in diff.entities:
-            who = f"{e.entity_type} / {e.label}"
-            if e.changes:
-                rows += [[who, c.field, _dash(c.before), _dash(c.after)] for c in e.changes]
-            else:
-                rows.append([who, status_label[e.status], "–" if e.status == "added" else t("Vorhanden", "Present", "Presente"), "–" if e.status == "removed" else t("Vorhanden", "Present", "Presente")])
+        from app.renderers.workspace import change_groups, selected_rows
+        diff, groups = change_groups(baseline, snapshot, options.drift_ignored_fields)
+        rows = list(selected_rows(groups, options.hidden_changes))
         sections.insert(1, Section("aenderungen", t("Änderungen seit Übergabe", "Changes since handover", "Cambios desde la entrega"), [
             Paragraph(t(f"Ausgangsstand: {diff.from_customer}, {diff.from_created_at}. Aktueller Stand: {diff.to_customer}, {diff.to_created_at}.", f"Baseline: {diff.from_customer}, {diff.from_created_at}. Current state: {diff.to_customer}, {diff.to_created_at}.", f"Estado de partida: {diff.from_customer}, {diff.from_created_at}. Estado actual: {diff.to_customer}, {diff.to_created_at}.")),
             Paragraph(t("Verglichen wird das Inventar beider Snapshots. Laufzeitwerte (Power-Status, Host-Zuordnung, Tools-Status, freier Speicher, Gast-IPs) werden nicht als Änderung gewertet. Ein nur einseitig erfasstes Objekt ist kein Nachweis einer Installation oder Löschung.", "The inventory of both snapshots is compared. Runtime values (power state, host placement, Tools state, free space, guest IPs) are not counted as changes. An object seen on one side only is no proof of installation or removal.", "Se compara el inventario de ambos snapshots. Los valores de ejecución (estado de energía, ubicación en host, estado de Tools, espacio libre, IP del invitado) no cuentan como cambios. Un objeto visto solo en un lado no prueba instalación ni eliminación.")),
