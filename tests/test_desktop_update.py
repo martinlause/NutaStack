@@ -76,6 +76,11 @@ class DesktopUpdateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.install(cache, "macOS-arm64", link="../../outside")
             self.assertEqual(list(cache.iterdir()), [])
-            self.install(cache, "macOS-arm64", link="MacOS/NutaStack")
+            actual = cache / "real-cache"
+            actual.mkdir()
+            alias = cache / "alias"
+            alias.symlink_to(actual, target_is_directory=True)
+            self.install(alias, "macOS-arm64", link="MacOS/NutaStack")
+            cache = actual
             link = cache / TAG / "NutaStack.app/Contents/relative-link"
             self.assertEqual(link.read_bytes(), b"app binary")

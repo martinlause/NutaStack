@@ -49,6 +49,7 @@ def download(client: httpx.Client, url: str, output, limit: int) -> None:
 
 def extract(archive: Path, destination: Path, target: str) -> None:
     """Extract the known bundle layout, including internal macOS framework links."""
+    destination = destination.resolve()
     bundle = executable(target).parts[0]
     links = []
     with zipfile.ZipFile(archive) as package:
@@ -167,7 +168,7 @@ def initialize(data_dir: Path) -> int | None:
         cache = data_dir / "desktop-updates" / hashlib.sha256(key).hexdigest() / target
         cache.mkdir(parents=True, exist_ok=True, mode=0o700)
         selected = newer_executable(cache, target)
-        if selected is not None:
+        if selected is not None and selected.resolve() != Path(sys.executable).resolve():
             # The replacement has its own PyInstaller dependency directory.
             env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
             if sys.platform == "win32":
