@@ -5,7 +5,9 @@ from urllib.error import HTTPError, URLError
 
 import asyncio
 import hmac
+import logging
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -13,9 +15,11 @@ import ai_extract
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 
 from nutaflow_desktop.ai_providers import ProviderConnection, ProviderError, call_provider, test_provider
 from nutaflow_desktop.config_store import AIConnection, ConfigStore, PrismProfile
+from nutaflow_desktop.desktop_update import DesktopUpdate
 from nutaflow_desktop.prism import PrismError, import_prism_central
 from nutaflow_desktop.projects import ProjectStore, sanitize_project
 
@@ -120,6 +124,8 @@ def create_app(
     nutadoc_app: Any | None = None,
     session_token: str = "development",
     allowed_hosts: set[str] | None = None,
+    desktop_update: DesktopUpdate | None = None,
+    request_update_restart: Callable[[Path], None] | None = None,
 ) -> FastAPI:
     app = FastAPI(title="NutaStack Desktop", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.config_store = config_store or ConfigStore()
@@ -235,12 +241,39 @@ def create_app(
     async def desktop_updates() -> Response:
         import httpx
 
-        from nutaflow_desktop.updates import check_update
+        from nutaflow_desktop.updates import CURRENT_TAG, check_update
 
         try:
-            return JSONResponse(await check_update(), headers={"Cache-Control": "no-store"})
+            if desktop_update is not None and request_update_restart is not None:
+                selected = desktop_update.ready()
+                if selected is not None:
+                    return JSONResponse({
+                        "status": "ready", "current": CURRENT_TAG,
+                        "latest": desktop_update.ready_version(selected), "can_install": True,
+                    }, headers={"Cache-Control": "no-store"})
+            result = await check_update()
+            result["can_install"] = bool(desktop_update and request_update_restart and result.get("signature_url"))
+            return JSONResponse(result, headers={"Cache-Control": "no-store"})
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
             raise HTTPException(502, "Update-Prüfung fehlgeschlagen. Prüfe die Verbindung zu GitHub und versuche es erneut.") from error
+
+    @app.post("/api/desktop/updates/install", status_code=202)
+    async def install_desktop_update() -> Response:
+        if desktop_update is None or request_update_restart is None:
+            raise HTTPException(409, "In-app installation is unavailable")
+        try:
+            selected = await asyncio.to_thread(desktop_update.prepare)
+        except Exception as error:
+            logging.getLogger(__name__).warning("Desktop update preparation failed (%s)", type(error).__name__)
+            raise HTTPException(502, "Update preparation failed") from error
+        if selected is None:
+            raise HTTPException(409, "No signed update is available")
+        return JSONResponse(
+            {"latest": desktop_update.ready_version(selected)},
+            status_code=202,
+            headers={"Cache-Control": "no-store"},
+            background=BackgroundTask(request_update_restart, selected),
+        )
 
     @app.get("/", response_class=HTMLResponse)
     async def index(request: Request) -> HTMLResponse:

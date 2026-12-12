@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import zipfile
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
@@ -123,20 +124,6 @@ def stage(client: httpx.Client, cache: Path, update: dict, key: bytes, target: s
                 raise
 
 
-def check_in_background(cache: Path, key: bytes, target: str) -> None:
-    from nutaflow_desktop.updates import LATEST
-
-    try:
-        with httpx.Client(timeout=8.0) as client:
-            response = client.get(LATEST, headers={"Accept": "application/vnd.github+json"})
-            response.raise_for_status()
-            update = find_update(response.json(), target)
-            if update["status"] == "available" and update["signature_url"]:
-                stage(client, cache, update, key, target)
-    except Exception as error:
-        LOG.warning("NutaStack update unavailable (%s)", type(error).__name__)
-
-
 def newer_executable(cache: Path, target: str) -> Path | None:
     selected = None
     current = version_key(CURRENT_TAG)
@@ -152,36 +139,80 @@ def newer_executable(cache: Path, target: str) -> Path | None:
     return selected
 
 
-def initialize(data_dir: Path) -> int | None:
-    import threading
 
-    target = platform_target()
-    if not target or not getattr(sys, "frozen", False):
-        return None
-    try:
-        configuration = Path(sys._MEIPASS) / "desktop-update-config.json"
-        if not configuration.is_file():
+class DesktopUpdate:
+    """Coordinate background and user-initiated downloads for this installation."""
+
+    def __init__(self, cache: Path, key: bytes, target: str) -> None:
+        self.cache = cache
+        self.key = key
+        self.target = target
+        self._download_lock = threading.Lock()
+
+    @classmethod
+    def from_installation(cls, data_dir: Path) -> DesktopUpdate | None:
+        target = platform_target()
+        if not target or not getattr(sys, "frozen", False):
             return None
-        key = base64.b64decode(json.loads(configuration.read_text())["public_key"], validate=True)
-        if len(key) != 32:
-            raise ValueError("Invalid update public key")
-        cache = data_dir / "desktop-updates" / hashlib.sha256(key).hexdigest() / target
-        cache.mkdir(parents=True, exist_ok=True, mode=0o700)
-        selected = newer_executable(cache, target)
-        if selected is not None and selected.resolve() != Path(sys.executable).resolve():
-            # The replacement has its own PyInstaller dependency directory.
-            env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
-            if sys.platform == "win32":
-                # Do not let the parent bootloader's DLL directory affect the new executable.
-                from ctypes import windll
+        try:
+            configuration = Path(sys._MEIPASS) / "desktop-update-config.json"
+            if not configuration.is_file():
+                return None
+            key = base64.b64decode(json.loads(configuration.read_text())["public_key"], validate=True)
+            if len(key) != 32:
+                raise ValueError("Invalid update public key")
+            cache = data_dir / "desktop-updates" / hashlib.sha256(key).hexdigest() / target
+            cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+            return cls(cache, key, target)
+        except (OSError, ValueError, KeyError) as error:
+            LOG.warning("Starting bundled NutaStack (%s)", type(error).__name__)
+            return None
 
-                windll.kernel32.SetDllDirectoryW(None)
-                try:
-                    return subprocess.run([str(selected), *sys.argv[1:]], env=env).returncode
-                finally:
-                    windll.kernel32.SetDllDirectoryW(sys._MEIPASS)
-            return subprocess.run([str(selected), *sys.argv[1:]], env=env).returncode
-        threading.Thread(target=check_in_background, args=(cache, key, target), daemon=True).start()
-    except (OSError, ValueError, KeyError) as error:
-        LOG.warning("Starting bundled NutaStack (%s)", type(error).__name__)
-    return None
+    def ready(self) -> Path | None:
+        selected = newer_executable(self.cache, self.target)
+        if selected is not None and selected.resolve() != Path(sys.executable).resolve():
+            return selected
+        return None
+
+    def ready_version(self, selected: Path) -> str:
+        return selected.relative_to(self.cache).parts[0]
+
+    def prepare(self) -> Path | None:
+        from nutaflow_desktop.updates import LATEST
+
+        with self._download_lock:
+            selected = self.ready()
+            if selected is not None:
+                return selected
+            with httpx.Client(timeout=8.0) as client:
+                response = client.get(LATEST, headers={"Accept": "application/vnd.github+json"})
+                response.raise_for_status()
+                update = find_update(response.json(), self.target)
+                if update["status"] == "available" and update["signature_url"]:
+                    stage(client, self.cache, update, self.key, self.target)
+            return self.ready()
+
+    def check_in_background(self) -> None:
+        try:
+            self.prepare()
+        except Exception as error:
+            LOG.warning("NutaStack update unavailable (%s)", type(error).__name__)
+
+
+def launch_update(selected: Path, *, wait: bool) -> int | None:
+    """Give the next build its own PyInstaller dependency directory."""
+    env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+    launch = subprocess.run if wait else subprocess.Popen
+    argv = [str(selected), *sys.argv[1:]]
+    if sys.platform == "win32":
+        # The parent bootloader's DLL directory must not affect the new executable.
+        from ctypes import windll
+
+        windll.kernel32.SetDllDirectoryW(None)
+        try:
+            process = launch(argv, env=env)
+        finally:
+            windll.kernel32.SetDllDirectoryW(sys._MEIPASS)
+    else:
+        process = launch(argv, env=env)
+    return process.returncode if wait else None

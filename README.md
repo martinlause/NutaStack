@@ -40,3 +40,5 @@ Der veröffentlichte GitHub-Release benötigt pro Plattform das ZIP sowie die gl
 Wenn macOS den Start blockiert, folge der [deutschen Anleitung mit Terminal-Befehl](docs/macos-de.md).
 
 If macOS blocks the app from opening, see the [English instructions with the Terminal command](docs/macos-en.md).
+
+Nach der Update-Prüfung lässt sich ein signiertes Update direkt über **Update installieren und neu starten** anwenden. NutaStack prüft das Paket, beendet die laufende App und startet die neue Version. Der bisherige Startpunkt führt beim nächsten Öffnen ebenfalls zur neuen Version.
