@@ -131,6 +131,9 @@ def create_app(
     app.state.nutapi_design_css = nutapi_design_css
     app.state.session_token = session_token
     app.state.allowed_hosts = allowed_hosts or {"testserver"}
+    language_path = app.state.config_store.data_dir / "language.txt"
+    language_codes = frozenset("de en fr es it pt nl pl cs sv da fi el ro hu uk tr ru zh hes".split())
+    language_script = '<script src="/stack-language.js"></script>'
     shared_lock = asyncio.Lock()
     shared: dict[str, Any] = {}
 
@@ -178,7 +181,7 @@ def create_app(
         style = """<style>.stack-navigation{position:fixed;bottom:12px;right:16px;z-index:900;
         padding:8px 12px;background:#101d2c;border:1px solid #587186;border-radius:8px}
         .stack-navigation a{color:#baf1ff;margin:0 6px;font:600 13px system-ui}</style>"""
-        return html.replace("</head>", style + "</head>", 1).replace("</body>", nav + "</body>", 1)
+        return html.replace("<head>", "<head>" + language_script, 1).replace("</head>", style + "</head>", 1).replace("</body>", nav + "</body>", 1)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
@@ -193,6 +196,30 @@ def create_app(
             "nutaflow_desktop", token, httponly=True, samesite="strict", secure=False, path="/", max_age=12 * 60 * 60
         )
         return response
+
+    @app.get("/stack-language.js")
+    async def stack_language_script(request: Request) -> Response:
+        saved = language_path.read_text(encoding="utf-8").strip() if language_path.is_file() else None
+        settings = json.dumps({"saved": saved if saved in language_codes else None})
+        script = (request.app.state.assets_path / "stack-language.js").read_text(encoding="utf-8")
+        return Response(f"window.nutaStackDesktopLanguage = {settings};\n{script}",
+                        media_type="application/javascript", headers={"Cache-Control": "no-store"})
+
+    @app.put("/api/desktop/language", status_code=204)
+    async def save_language(data: dict[str, str]) -> Response:
+        language = data.get("language")
+        if language not in language_codes:
+            raise HTTPException(422, "Unknown language")
+        language_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = language_path.with_suffix(".tmp")
+        temporary.write_text(language + "\n", encoding="utf-8")
+        temporary.replace(language_path)
+        return Response(status_code=204)
+
+    @app.get("/portal-language.js")
+    async def portal_language_script(request: Request) -> Response:
+        script = request.app.state.assets_path / "portal-language.js"
+        return Response(script.read_bytes(), media_type="application/javascript")
 
     @app.get("/updates.js")
     async def updates_script(request: Request) -> Response:

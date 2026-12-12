@@ -1,0 +1,72 @@
+/* One browser preference for the NutaStack tools. Desktop also saves it across local server ports. */
+(() => {
+  const key = 'nutastack_lang';
+  const catalog = [
+    ['de', 'Deutsch'], ['en', 'English'], ['fr', 'Français'], ['es', 'Español'],
+    ['it', 'Italiano'], ['pt', 'Português'], ['nl', 'Nederlands'], ['pl', 'Polski'],
+    ['cs', 'Čeština'], ['sv', 'Svenska'], ['da', 'Dansk'], ['fi', 'Suomi'],
+    ['el', 'Ελληνικά'], ['ro', 'Română'], ['hu', 'Magyar'], ['uk', 'Українська'],
+    ['tr', 'Türkçe'], ['ru', 'Русский'], ['zh', '中文'], ['hes', 'Hessisch'],
+  ];
+  const supported = new Set(catalog.map(([code]) => code));
+  const desktop = window.nutaStackDesktopLanguage;
+  let pending = Promise.resolve();
+  function stored() {
+    try {
+      return [key, 'nutaflow_lang', 'nutastack-lang', 'nutastack-language']
+        .map(name => localStorage.getItem(name)).find(code => supported.has(code));
+    } catch { return undefined; }
+  }
+  function cache(code) {
+    try { localStorage.setItem(key, code); } catch { /* Storage can be disabled. */ }
+  }
+  let current = stored() || (desktop && supported.has(desktop.saved) ? desktop.saved : 'de');
+  if (desktop) cache(current);
+
+  function notify(code) {
+    window.dispatchEvent(new CustomEvent('nutastack-language-change', { detail: code }));
+  }
+
+  function set(code) {
+    if (!supported.has(code)) return Promise.resolve(false);
+    current = code;
+    cache(code);
+    notify(code);
+    if (!desktop) return Promise.resolve(true);
+    function save() {
+      return fetch('/api/desktop/language', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ language: code }),
+        keepalive: true,
+      }).then(response => response.ok, () => false);
+    }
+    pending = pending.then(save);
+    return pending;
+  }
+
+  window.addEventListener('storage', event => {
+    if (event.key === key && supported.has(event.newValue) && current !== event.newValue) {
+      current = event.newValue;
+      notify(current);
+    }
+  });
+  window.NutaStackLanguage = { catalog, get: () => current, set };
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const select = document.querySelector('[data-stack-language]');
+    if (!select) return;
+    for (const [code, label] of catalog) {
+      const option = new Option(label, code);
+      option.lang = code === 'hes' ? 'de' : code;
+      select.add(option);
+    }
+    select.value = current;
+    window.addEventListener('nutastack-language-change', event => { select.value = event.detail; });
+    select.addEventListener('change', async () => {
+      const saved = await set(select.value);
+      const status = document.querySelector('[data-stack-language-status]');
+      if (status) status.textContent = saved ? '' : 'Sprache konnte nicht gespeichert werden. / Could not save language.';
+    });
+  });
+})();

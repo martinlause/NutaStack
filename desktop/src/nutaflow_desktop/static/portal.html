@@ -2,6 +2,8 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
+  <script src="/stack-language.js"></script>
+  <script defer src="/portal-language.js"></script>
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>NutaStack</title>
   <link rel="stylesheet" href="/stack.css">
@@ -10,13 +12,17 @@
   <div class="grid-bg" aria-hidden="true"></div>
   <header class="topbar">
     <a class="brand" href="/"><span class="mark">N</span><span>NUTASTACK</span></a>
-    <span class="preview">macOS Preview</span>
+    <label class="stack-language">
+      <span data-portal-label="language">Sprache</span>
+      <select data-stack-language></select>
+      <span data-stack-language-status role="status"></span>
+    </label>
   </header>
   <main>
     <section class="hero">
-      <p class="eyebrow">DEIN LOKALER NUTANIX-WERKZEUGKASTEN</p>
-      <h1>Ein Einstieg.<br><span>Drei Werkzeuge.</span></h1>
-      <p class="lead">NutaFlow und NutaDoc arbeiten mit denselben lokalen Projekten. NutAPI bietet eine Simulation und lesende Live-Abfragen an Prism Central.</p>
+      <p class="eyebrow" data-portal-label="eyebrow">DEIN LOKALER NUTANIX-WERKZEUGKASTEN</p>
+      <h1><span data-portal-label="title">Ein Einstieg.</span><br><span data-portal-label="titleAccent">Drei Werkzeuge.</span></h1>
+      <p class="lead" data-portal-label="intro">NutaFlow und NutaDoc arbeiten mit denselben lokalen Projekten. NutAPI bietet eine Simulation und lesende Live-Abfragen an Prism Central.</p>
     </section>
     <section aria-labelledby="prism-title">
       <h2 id="prism-title">Prism Central</h2>
@@ -26,8 +32,8 @@
         <label>Benutzername <input name="username" autocomplete="username"></label>
         <label>Passwort <input name="password" type="password" autocomplete="current-password"></label>
         <label><input name="tls" type="checkbox" checked> TLS prüfen</label>
-        <button>Verbinden und Daten einlesen</button>
-        <button type="button" id="prism-disconnect">Trennen</button>
+        <button data-portal-label="connect">Verbinden und Daten einlesen</button>
+        <button type="button" id="prism-disconnect" data-portal-label="disconnect">Trennen</button>
       </form>
       <p id="prism-status" role="status"></p>
     </section>
@@ -35,26 +41,26 @@
       <a class="tool primary" href="/nutaflow/">
         <span class="number">01</span><span class="status live">BEREIT</span>
         <h2>NutaFlow</h2><p>Firewall-Regeln, Projektbibliothek, Rack-Plan und KI-gestützte Datenübernahme.</p>
-        <span class="open">NutaFlow öffnen <b>→</b></span>
+        <span class="open"><span data-portal-label="flow">NutaFlow öffnen</span> <b>→</b></span>
       </a>
       <a class="tool" href="/nutadoc/">
         <span class="number">02</span><span class="status live">BEREIT</span>
         <h2>NutaDoc</h2><p>As-Built-Dokumentation aus Prism Central, vCenter, Dateiimport oder einem lokalen NutaFlow-Projekt.</p>
-        <span class="open">NutaDoc öffnen <b>→</b></span>
+        <span class="open"><span data-portal-label="doc">NutaDoc öffnen</span> <b>→</b></span>
       </a>
       <a class="tool addon" href="/nutapi/">
         <span class="number">ADD-ON</span><span class="status demo">SIMULATION</span>
         <h2>NutAPI</h2><p>API-Aufrufe simulieren oder Prism Central live abfragen.</p>
-        <span class="open">NutAPI öffnen <b>→</b></span>
+        <span class="open"><span data-portal-label="api">NutAPI öffnen</span> <b>→</b></span>
       </a>
     </section>
-    <footer><span>Alle Projektdaten bleiben lokal.</span><span id="build">NutaStack __NUTASTACK_BUILD__</span></footer>
+    <footer><span data-portal-label="local">Alle Projektdaten bleiben lokal.</span><span id="build">NutaStack __NUTASTACK_BUILD__</span></footer>
   <section aria-label="Software-Updates">
-    <button type="button" class="button secondary" id="update-check">Auf Updates prüfen</button>
+    <button type="button" class="button secondary" id="update-check" data-portal-label="updates">Auf Updates prüfen</button>
     <p id="update-status" role="status"></p>
     <p id="update-links"></p>
   </section>
-  <p><a href="/nutaflow/?settings=ai">Einstellungen · Externe KI</a></p><footer><a href="/license">MIT-Lizenz</a></footer></main>
+  <p><a href="/nutaflow/?settings=ai" data-portal-label="ai">Einstellungen · Externe KI</a></p><footer><a href="/license" data-portal-label="license">MIT-Lizenz</a></footer></main>
   <script defer src="/stack-prism.js"></script>
   <script defer src="/updates.js"></script>
 </body>

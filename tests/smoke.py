@@ -41,7 +41,15 @@ with TemporaryDirectory() as state:
             "CloudNativePG", 'id="releaseNotes"', "internes Sprachmodell in NKP",
         ))
         assert client.post("/nutapi/api/query", json={}).status_code == 403
+        assert client.put("/api/desktop/language", json={"language": "fr"}).status_code == 403
+        assert 'data-stack-language' in client.get("/").text
+        for route in ("/nutaflow/", "/nutadoc/", "/nutapi/", "/nutapi/live/"):
+            assert 'src="/stack-language.js"' in client.get(route).text, route
         client.get("/desktop/session?token=smoke", follow_redirects=False)
+        assert client.put("/api/desktop/language", json={"language": "wrong"}).status_code == 422
+        assert client.put("/api/desktop/language", json={"language": "fr"}).status_code == 204
+        assert (path / "language.txt").read_text(encoding="utf-8").strip() == "fr"
+        assert '"saved": "fr"' in client.get("/stack-language.js").text
         fixture = {"app": "NutaFlow", "customerName": "Test", "environments": [],
                    "foundationExport": {"ipmiPassword": "fixture"}}
         result = client.post("/api/desktop/projects", json={"name": "Test", "data": fixture})

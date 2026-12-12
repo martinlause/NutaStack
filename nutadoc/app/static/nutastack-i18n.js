@@ -34,7 +34,7 @@
   function available() { return CATALOG.filter(function (c) { return c[0] === 'de' || dicts[c[0]]; }); }
   /* Feste Sprache einer exportierten Datei: <html data-ns-lang="en"> gewinnt gegen die gespeicherte Wahl (kein Auswahlfeld noetig). */
   function fixed() { var v = document.documentElement && document.documentElement.getAttribute('data-ns-lang'); return v && codes().indexOf(v) >= 0 ? v : null; }
-  function read() { var f = fixed(); if (f) return f; try { var v = localStorage.getItem(KEY); return v && codes().indexOf(v) >= 0 ? v : 'de'; } catch (e) { return 'de'; } }
+  function read() { var f = fixed(); if (f) return f; try { var v = window.NutaStackLanguage?.get() || localStorage.getItem(KEY); return v && codes().indexOf(v) >= 0 ? v : 'de'; } catch (e) { return 'de'; } }
   function norm(s) { return s.replace(/\s+/g, ' ').trim(); }
   function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
@@ -153,7 +153,7 @@
       host = document.createElement('span'); host.id = 'nsLang'; sw.parentNode.insertBefore(host, sw.nextSibling);
     }
     if (fixed()) { host.style.display = 'none'; return; }
-    var opts = available();
+    var opts = window.NutaStackLanguage ? CATALOG : available();
     host.className = 'ns-lang';
     host.setAttribute('data-no-i18n', '');
     host.innerHTML = '<select id="nsLangSel" aria-label="Language" title="Language">' + opts.map(function (c) {
@@ -163,9 +163,11 @@
     host.style.display = opts.length > 1 ? '' : 'none';
   }
 
-  function setLang(code) {
+  function setLang(code, persist) {
+    if (fixed()) return;
+    if (persist !== false && window.NutaStackLanguage) { window.NutaStackLanguage.set(code); return; }
     lang = codes().indexOf(code) >= 0 ? code : 'de';
-    try { localStorage.setItem(KEY, lang); } catch (e) { }
+    try { if (persist !== false) localStorage.setItem(KEY, lang); } catch (e) { }
     var sel = document.getElementById('nsLangSel'); if (sel) sel.value = lang;
     apply(document.body);
     listeners.forEach(function (f) { try { f(lang); } catch (e) { } });
@@ -174,6 +176,12 @@
   function locale() { for (var i = 0; i < CATALOG.length; i++) if (CATALOG[i][0] === lang) return CATALOG[i][2]; return 'de-DE'; }
 
   lang = read();
+  window.addEventListener('nutastack-language-change', function (e) {
+    if (e.detail !== lang) setLang(e.detail, false);
+  });
+  window.addEventListener('storage', function (e) {
+    if (e.key === KEY && codes().indexOf(e.newValue) >= 0 && e.newValue !== lang) setLang(e.newValue, false);
+  });
   window.NutaStackI18n = {
     register: register, t: t, tIn: tIn, skip: function (sel) { skipSel.push(sel); }, lang: function () { return lang; }, setLang: setLang, locale: locale,
     onChange: function (f) { listeners.push(f); }, catalog: CATALOG, available: available,
