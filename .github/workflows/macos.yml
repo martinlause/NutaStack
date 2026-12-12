@@ -1,0 +1,58 @@
+name: macOS build
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            architecture: arm64
+            target: macOS-arm64
+          - runner: macos-15-intel
+            architecture: x86_64
+            target: macOS-x64
+    runs-on: ${{ matrix.runner }}
+    env:
+      NUTASTACK_UPDATE_PUBLIC_KEY: ${{ vars.NUTASTACK_UPDATE_PUBLIC_KEY }}
+      PYTHONPATH: desktop/src:live-source
+      MAC_ARCH: ${{ matrix.architecture }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[desktop]'
+      - run: test "$(uname -m)" = "$MAC_ARCH"
+      - run: python tests/smoke.py
+      - run: python tests/check_updates.py
+      - run: python -m unittest discover -s tests -p test_desktop_update.py
+      - run: python packaging/collect_licenses.py licenses/python
+      - run: python -m PyInstaller --noconfirm desktop/NutaFlow.spec
+      - name: Package release
+        run: |
+          codesign --verify --deep --strict dist/NutaStack.app
+          tag=$(python -c 'from nutaflow_desktop.updates import CURRENT_TAG; print(CURRENT_TAG[1:])')
+          archive="NutaStack-${tag}-${TARGET}.zip"
+          ditto -c -k --norsrc --keepParent dist/NutaStack.app "$archive"
+          staging=$(mktemp -d)
+          trap 'rm -rf "$staging"' EXIT
+          python -c 'import sys; from pathlib import Path; from nutaflow_desktop.desktop_update import extract; extract(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])' "$archive" "$staging" "$TARGET"
+          codesign --verify --deep --strict "$staging/NutaStack.app"
+          shasum -a 256 "$archive" > "$archive.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NutaStack-${{ matrix.target }}
+          path: |
+            NutaStack-*-macOS-*.zip
+            NutaStack-*-macOS-*.zip.sha256

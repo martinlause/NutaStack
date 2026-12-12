@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 import httpx
 
-CURRENT_TAG = "v0.2.1-desktop.3"
+CURRENT_TAG = "v0.2.1-desktop.4"
 REPOSITORY = "martinlause/NutaStack"
 RELEASES = f"https://github.com/{REPOSITORY}/releases"
 LATEST = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
@@ -19,17 +19,16 @@ def version_key(tag: str) -> tuple[int, ...]:
     return tuple(int(part or 0) for part in match.groups())
 
 
-async def check_update() -> dict[str, str | None]:
-    target = {
+def platform_target() -> str | None:
+    return {
         ("Darwin", "arm64"): "macOS-arm64",
+        ("Darwin", "x86_64"): "macOS-x64",
         ("Windows", "amd64"): "Windows-x64",
         ("Windows", "x86_64"): "Windows-x64",
     }.get((platform.system(), platform.machine().lower()))
-    async with httpx.AsyncClient(timeout=8.0) as client:
-        response = await client.get(LATEST, headers={"Accept": "application/vnd.github+json"})
-        response.raise_for_status()
-        release = response.json()
 
+
+def find_update(release: dict, target: str | None) -> dict[str, str | None]:
     tag = release["tag_name"]
     result = {
         "current": CURRENT_TAG,
@@ -37,6 +36,7 @@ async def check_update() -> dict[str, str | None]:
         "release_url": f"{RELEASES}/tag/{quote(tag, safe='')}",
         "download_url": None,
         "checksum_url": None,
+        "signature_url": None,
     }
     if version_key(tag) <= version_key(CURRENT_TAG):
         return {**result, "status": "current"}
@@ -56,5 +56,13 @@ async def check_update() -> dict[str, str | None]:
     for name in names:
         if name in urls and name + ".sha256" in urls:
             return {**result, "status": "available", "download_url": urls[name],
-                    "checksum_url": urls[name + ".sha256"]}
+                    "checksum_url": urls[name + ".sha256"],
+                    "signature_url": urls.get(name + ".sig")}
     return {**result, "status": "no_package"}
+
+
+async def check_update() -> dict[str, str | None]:
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        response = await client.get(LATEST, headers={"Accept": "application/vnd.github+json"})
+        response.raise_for_status()
+        return find_update(response.json(), platform_target())
