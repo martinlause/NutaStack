@@ -14,9 +14,10 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from nutaflow_desktop.desktop_update import DesktopUpdate, executable, launch_update, newer_executable, signature_message, stage
-from nutaflow_desktop.updates import CURRENT_TAG
+from nutaflow_desktop.updates import CURRENT_TAG, version_key
 
-TAG = "v0.2.1-desktop.10"
+MAJOR, MINOR, PATCH, BUILD = version_key(CURRENT_TAG)
+TAG = f"v{MAJOR}.{MINOR}.{PATCH}-desktop.{BUILD + 1}"
 DOWNLOAD = "https://example.com/update.zip"
 SIGNATURE = DOWNLOAD + ".sig"
 

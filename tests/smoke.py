@@ -7,6 +7,7 @@ from nutaflow_desktop.app import create_app
 from nutaflow_desktop.config_store import ConfigStore
 from nutaflow_desktop.launcher import load_nutadoc
 from nutaflow_desktop.projects import ProjectStore
+from nutaflow_desktop.updates import CURRENT_TAG
 
 root = Path(__file__).resolve().parents[1]
 with TemporaryDirectory() as state:
@@ -53,6 +54,7 @@ with TemporaryDirectory() as state:
                                ("/nutapi/live/", "/nutapi/")):
             page = client.get(route).text
             assert 'class="stack-navigation"' in page
+            assert f'<span class="stack-version-number">{CURRENT_TAG[1:]}</span>' in page
             assert f'href="{current}" aria-current="page"' in page
 
         for route in ("/nutaflow/", "/nutadoc/", "/nutapi/", "/nutapi/live/"):

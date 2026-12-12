@@ -54,6 +54,30 @@
   window.NutaStackLanguage = { catalog, get: () => current, set };
 
   document.addEventListener('DOMContentLoaded', () => {
+    const info = document.querySelector('.stack-version');
+    if (info) {
+      const summary = info.querySelector('summary');
+      function localizeInfo() {
+        const german = current === 'de' || current === 'hes';
+        const label = german ? 'Über NutaStack' : 'About NutaStack';
+        summary.setAttribute('aria-label', label);
+        summary.title = label;
+        info.querySelector('[data-stack-version-updates]').textContent = german ? 'Software-Updates' : 'Software updates';
+      }
+      localizeInfo();
+      window.addEventListener('nutastack-language-change', localizeInfo);
+      document.addEventListener('click', event => {
+        if (info.open && !info.contains(event.target)) info.open = false;
+      });
+      info.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && info.open) {
+          info.open = false;
+          summary.focus();
+        }
+      });
+      info.querySelector('[data-stack-version-updates]').addEventListener('click', () => { info.open = false; });
+    }
+
     const select = document.querySelector('[data-stack-language]');
     if (!select) return;
     for (const [code, label] of catalog) {
