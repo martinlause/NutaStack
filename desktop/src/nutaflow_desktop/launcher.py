@@ -13,6 +13,7 @@ from urllib.parse import quote
 
 from nutaflow_desktop.app import create_app
 from nutaflow_desktop.config_store import ConfigStore, default_data_dir, migrate_legacy_data
+from nutaflow_desktop.desktop_update import DesktopUpdate, launch_update
 from nutaflow_desktop.projects import ProjectStore
 
 
@@ -102,12 +103,13 @@ def run(*, browser: bool = False) -> None:
     import uvicorn
 
     data_dir = default_data_dir().with_name("NutaStack Live Preview")
-    if not browser:
-        from nutaflow_desktop.desktop_update import initialize
-
-        update_exit = initialize(data_dir)
-        if update_exit is not None:
-            raise SystemExit(update_exit)
+    updates = None if browser else DesktopUpdate.from_installation(data_dir)
+    try:
+        selected = updates.ready() if updates else None
+        if selected is not None:
+            raise SystemExit(launch_update(selected, wait=True))
+    except OSError as error:
+        print(f"NutaStack konnte das bereitgestellte Update nicht starten: {error}", file=sys.stderr)
 
     lock = InstanceLock(data_dir / "instance.lock")
     if not lock.acquire():
@@ -125,6 +127,19 @@ def run(*, browser: bool = False) -> None:
     token = secrets.token_urlsafe(32)
     listener, port = bound_loopback_socket()
     host = f"127.0.0.1:{port}"
+    window = None
+    restart_path: Path | None = None
+
+    def request_restart(selected: Path) -> None:
+        nonlocal restart_path
+        if window is not None and restart_path is None:
+            restart_path = selected
+            try:
+                window.destroy()
+            except Exception:
+                restart_path = None
+                raise
+
     application = create_app(
         config_store=ConfigStore(data_dir=data_dir / "shared"),
         project_store=ProjectStore(data_dir / "nutaflow" / "projects.sqlite3"),
@@ -137,6 +152,8 @@ def run(*, browser: bool = False) -> None:
         nutadoc_app=load_nutadoc(),
         session_token=token,
         allowed_hosts={host, f"localhost:{port}"},
+        desktop_update=updates,
+        request_update_restart=request_restart if updates else None,
     )
     server = uvicorn.Server(uvicorn.Config(application, log_level="warning", access_log=False))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, name="nutaflow-api", daemon=True)
@@ -162,7 +179,9 @@ def run(*, browser: bool = False) -> None:
         else:
             import webview
 
-            webview.create_window("NutaStack", start_url, width=1440, height=900, min_size=(1040, 680))
+            window = webview.create_window("NutaStack", start_url, width=1440, height=900, min_size=(1040, 680))
+            if updates:
+                threading.Thread(target=updates.check_in_background, name="nutastack-update", daemon=True).start()
             webview.settings["ALLOW_DOWNLOADS"] = True
             webview.start(debug=False, private_mode=False)
     except KeyboardInterrupt:
@@ -170,6 +189,8 @@ def run(*, browser: bool = False) -> None:
             raise
     finally:
         stop()
+    if restart_path is not None:
+        launch_update(restart_path, wait=False)
 
 
 if __name__ == "__main__":

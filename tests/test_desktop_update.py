@@ -6,13 +6,14 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from unittest.mock import Mock, patch
 from pathlib import Path
 
 import httpx
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from nutaflow_desktop.desktop_update import executable, newer_executable, signature_message, stage
+from nutaflow_desktop.desktop_update import DesktopUpdate, executable, launch_update, newer_executable, signature_message, stage
 from nutaflow_desktop.updates import CURRENT_TAG
 
 TAG = "v0.2.1-desktop.10"
@@ -84,3 +85,55 @@ class DesktopUpdateTests(unittest.TestCase):
             cache = actual
             link = cache / TAG / "NutaStack.app/Contents/relative-link"
             self.assertEqual(link.read_bytes(), b"app binary")
+
+
+class InAppUpdateTests(unittest.TestCase):
+    def test_install_requires_session_and_restarts_only_after_staging(self):
+        from fastapi.testclient import TestClient
+
+        from nutaflow_desktop.app import create_app
+        from nutaflow_desktop.config_store import ConfigStore
+        from nutaflow_desktop.projects import ProjectStore
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            manager = Mock(spec=DesktopUpdate)
+            callback = Mock()
+            manager.ready_version.return_value = TAG
+            manager.prepare.return_value = None
+            app = create_app(
+                config_store=ConfigStore(data_dir=path),
+                project_store=ProjectStore(path / "projects.sqlite3"),
+                session_token="update-test",
+                desktop_update=manager,
+                request_update_restart=callback,
+            )
+            with TestClient(app) as client:
+                route = "/api/desktop/updates/install"
+                self.assertEqual(client.post(route).status_code, 403)
+                client.get("/desktop/session?token=update-test")
+                self.assertEqual(client.post(route, headers={"Origin": "https://example.com"}).status_code, 403)
+                self.assertEqual(client.post(route).status_code, 409)
+                manager.prepare.side_effect = ValueError("unverified archive")
+                self.assertEqual(client.post(route).status_code, 502)
+                callback.assert_not_called()
+                staged = path / TAG / executable("macOS-arm64")
+                manager.prepare.side_effect = None
+                manager.prepare.return_value = staged
+                manager.ready.return_value = staged
+                ready = client.get("/api/desktop/updates")
+                self.assertEqual(ready.json()["status"], "ready")
+                self.assertEqual(ready.json()["latest"], TAG)
+                self.assertTrue(ready.json()["can_install"])
+                response = client.post(route, json={"download_url": "https://example.com/untrusted.zip"})
+                self.assertEqual(response.status_code, 202)
+                self.assertEqual(response.json(), {"latest": TAG})
+                manager.prepare.assert_called_with()
+                callback.assert_called_once_with(staged)
+
+    def test_launch_can_start_new_process_without_waiting(self):
+        target = Path("cached-app")
+        with patch("sys.platform", "darwin"), patch("nutaflow_desktop.desktop_update.subprocess.Popen") as launch:
+            self.assertIsNone(launch_update(target, wait=False))
+        self.assertEqual(launch.call_args.args[0][0], str(target))
+        self.assertEqual(launch.call_args.kwargs["env"]["PYINSTALLER_RESET_ENVIRONMENT"], "1")
