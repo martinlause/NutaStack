@@ -24,7 +24,7 @@ with TemporaryDirectory() as state:
         for route, expected in {
             "/": "MIT-Lizenz",
             "/license": "MIT License",
-            "/nutaflow/": "const APP_VERSION = '2.78.1';",
+            "/nutaflow/": "const APP_VERSION = '2.78.2';",
             "/nutaflow/nutaflow-logo-full.webp": "",
             "/nutadoc/": "NutaDoc",
             "/nutapi/": "Prism live abfragen",

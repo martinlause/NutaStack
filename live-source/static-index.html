@@ -1776,7 +1776,7 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
   window.addEventListener('error', (e)=>{ const s=document.getElementById('status'); if(s){ s.textContent='Fehler: '+(e.message||e.error); s.style.color='var(--err-text)'; } });
   </script>
   <script>
-  const APP_VERSION = '2.78.1';           // bei Regel-/Feature-Änderungen hochzählen — UND einen Eintrag in RELEASE_NOTES ergänzen
+  const APP_VERSION = '2.78.2';           // bei Regel-/Feature-Änderungen hochzählen — UND einen Eintrag in RELEASE_NOTES ergänzen
   const APP_BUILD   = '2026-12-12';
 
   // Kurzer Änderungs-Verlauf, neueste zuerst — wird im "❓ Technische Details"-Modal gerendert.
@@ -1786,6 +1786,7 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
   // Wiederöffnen eines älteren Projekts keine Benachrichtigung darüber (siehe showVersionNotice()
   // weiter unten). Reine UI-/Tooling-Änderungen brauchen kein `products`-Feld.
   const RELEASE_NOTES = [
+    { version:'2.78.2', date:'2026-12-12', changes:['VLAN-Felder in allen Netzwerkrollen. Gemeinsame und von PE / CVM übernommene VLANs sind sichtbar.'] },
     { version:'2.78.1', date:'2026-12-12', products:['ontap-external-nfs','foundation-central-appliance','foundation-central-appliance-v2'],
       changes:['Firewall-Regelquellen für NetApp ONTAP NFSv3 sowie Foundation Central Appliance 1.x und 2.x.'] },
   ];
@@ -2405,17 +2406,19 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
   const fieldValues = {};  // roleKey -> string
   const fieldAliases = {}; // roleKey -> string
   const fieldVlans = {};   // roleKey -> string
-  // Jede Rolle bekommt ein eigenes VLAN-Feld außer DSIP — DSIP erbt strukturell immer
-  // von PE (siehe vlanOf() unten) und würde ein eigenes Feld nie tatsächlich nutzen.
-  const VLAN_ROLES = Object.keys(ROLES).filter(k => k !== 'DSIP' && k !== 'ClusterVIP');
+  const CVM_VLAN_DEFAULT_ROLES = new Set(['DSIP', 'ClusterVIP']);
 
   function vlanShared(){ return $('#vlanShared').checked; }
-  // Effektives VLAN einer Rolle: AHV erbt bei gemeinsamem VLAN von PE, DSIP immer von PE
+  function ownVlan(key){ return String(fieldVlans[key] || '').trim(); }
   function vlanOf(key){
-    if (key==='AHV' && vlanShared()) return (fieldVlans.PE||'').trim();
-    if (key==='DSIP' || key==='ClusterVIP') return (fieldVlans.PE||'').trim();
-    return (fieldVlans[key]||'').trim();
+    if (key === 'AHV' && vlanShared()) return ownVlan('PE');
+    return ownVlan(key) || (CVM_VLAN_DEFAULT_ROLES.has(key) ? ownVlan('PE') : '');
   }
+  function vlanPlaceholder(key){
+    if (!CVM_VLAN_DEFAULT_ROLES.has(key)) return 'VLAN';
+    return ownVlan('PE') ? 'VLAN ' + ownVlan('PE').replace(/^VLAN\s+/i, '') : 'VLAN';
+  }
+
   function vlanDisp(v){ if(!v) return ''; return /^\d+$/.test(v) ? 'VLAN '+v : v; }
   // VLAN einer Seite (auch Unions wie "PE+DSIP"): eindeutige VLANs der Teile
   function vlanOfSide(sideKey){
@@ -2450,18 +2453,17 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
     if (syncFromDom) {
       wrap.querySelectorAll('textarea[data-role]').forEach(el => fieldValues[el.dataset.role] = el.value);
       wrap.querySelectorAll('input.alias[data-role]').forEach(el => fieldAliases[el.dataset.role] = el.value);
-      wrap.querySelectorAll('input.vlan[data-role]').forEach(el => fieldVlans[el.dataset.role] = el.value);
+      wrap.querySelectorAll('input.vlan[data-role]:not([readonly])').forEach(el => fieldVlans[el.dataset.role] = el.value);
     }
     wrap.innerHTML = '';
     for (const key of activeRoles()) {
       const role = ROLES[key];
       const div = document.createElement('div');
       div.className = 'field';
-      let vlanInput = '';
-      if (VLAN_ROLES.includes(key) && !(key==='AHV' && vlanShared())) {
-        const vlanLabel = (key==='PE' && vlanShared()) ? 'VLAN CVM/AHV' : 'VLAN';
-        vlanInput = `<input class="vlan" data-role="${key}" type="text" placeholder="${vlanLabel}" value="${esc(fieldVlans[key]||'')}" title="${vlanLabel} — erscheint im Diagramm und als Spalte im Export" />`;
-      }
+      const sharedAhv = key === 'AHV' && vlanShared();
+      const vlanTitle = sharedAhv ? 'VLAN aus PE / CVM' : CVM_VLAN_DEFAULT_ROLES.has(key)
+        ? 'VLAN der Rolle · leer übernimmt PE / CVM' : 'VLAN der Rolle';
+      const vlanInput = `<input class="vlan" data-role="${key}" type="text" placeholder="${esc(vlanPlaceholder(key))}" value="${esc(sharedAhv ? vlanOf(key) : ownVlan(key))}" title="${esc(vlanTitle)}" aria-label="VLAN: ${esc(role.label)}" ${sharedAhv ? 'readonly' : ''} />`;
       div.innerHTML = `
         <label class="fl" for="in-${key}">${esc(role.label)}
           <input class="alias" data-role="${key}" type="text" placeholder="Alias (Kundenname)" value="${esc(fieldAliases[key]||'')}" title="Anzeigename im Diagramm/Export, z.B. CL01-CVM" />
@@ -2479,7 +2481,19 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
       el.addEventListener('input', ()=>{ fieldAliases[el.dataset.role]=el.value; scheduleRefresh(); });
     });
     wrap.querySelectorAll('input.vlan[data-role]').forEach(el => {
-      el.addEventListener('input', ()=>{ fieldVlans[el.dataset.role]=el.value; scheduleRefresh(); });
+      el.addEventListener('input', ()=>{
+        if (el.readOnly) return;
+        fieldVlans[el.dataset.role] = el.value;
+        if (el.dataset.role === 'PE') {
+          const linkedAhv = wrap.querySelector('input.vlan[data-role="AHV"][readonly]');
+          if (linkedAhv) linkedAhv.value = vlanOf('AHV');
+          for (const role of CVM_VLAN_DEFAULT_ROLES) {
+            const field = wrap.querySelector(`input.vlan[data-role="${role}"]`);
+            if (field) field.placeholder = vlanPlaceholder(role);
+          }
+        }
+        scheduleRefresh();
+      });
     });
   }
 
@@ -6890,7 +6904,7 @@ function rackWorkbookGraphics(data){
       const rowHeights = rows.map(r => Math.max(...r.map(bl=>bl.h)));
       const blocksH = rowHeights.reduce((a,h)=>a+h+gap, 0);
 
-      const vAhv = (env.snapshot.vlans||{}).AHV || (env.snapshot.options&&env.snapshot.options.vlanShared ? (env.snapshot.vlans||{}).PE : '') || '';
+      const vAhv = (env.snapshot.vlans || {})[env.snapshot.options?.vlanShared ? 'PE' : 'AHV'] || '';
       const vCvm = (env.snapshot.vlans||{}).PE || '';
       const vIpmi = (env.snapshot.vlans||{}).IPMI || '';
       const infos = [
@@ -7808,7 +7822,7 @@ function removeEmptyDefaultEnvironment(project, products){
     const card = $('#sec-ai'); if (!card) return;
     let ctl = null;
     let cancelRequested = false;
-    const roleList = () => Object.keys(ROLES).map(k => ({ key:k, label:ROLES[k].label, kind: ROLES[k].kind === 'ipcidr' ? 'ipcidr' : 'host', vlan: VLAN_ROLES.includes(k) }));
+    const roleList = () => Object.keys(ROLES).map(k => ({ key:k, label:ROLES[k].label, kind: ROLES[k].kind === 'ipcidr' ? 'ipcidr' : 'host', vlan: true }));
     const prodList = () => PRODUCTS.map(p => ({ id:p.id, name:p.name }));
     const splitVals = v => String(v || '').split(',').map(x => x.trim()).filter(Boolean);
     const T = (x) => (typeof trText === 'function' ? trText(x) : x);
@@ -7843,7 +7857,7 @@ function removeEmptyDefaultEnvironment(project, products){
         h += '<div class="ai-sec">' + esc(T('Erkannte VLAN-IDs')) + '</div><table class="ai-table"><tbody>';
         res.vlans.forEach((it, n) => {
           const have = String(fieldVlans[it.key] || '').split(/[;,]/).map(x=>x.trim().replace(/^VLAN\s*/i,'')).includes(String(it.value));
-          const opts = Object.keys(ROLES).filter(k=>VLAN_ROLES.includes(k)).map(k => '<option value="' + esc(k) + '"' + (k === it.key ? ' selected' : '') + '>' + esc(ROLES[k].label) + '</option>').join('');
+          const opts = Object.keys(ROLES).map(k => '<option value="' + esc(k) + '"' + (k === it.key ? ' selected' : '') + '>' + esc(ROLES[k].label) + '</option>').join('');
           h += '<tr class="' + (have ? 'dup' : '') + '"><td><input type="checkbox" class="ai-vlan" data-n="' + n + '"' + (have ? '' : ' checked') + ' aria-label="VLAN ' + esc(it.value) + '"></td>' +
                '<td class="v">VLAN ' + esc(it.value) + (have ? '<span class="ai-badge">' + esc(T('schon eingetragen')) + '</span>' : '') + '</td>' +
                '<td><select class="ai-vlan-r" data-n="' + n + '" aria-label="VLAN-Rolle">' + opts + '</select></td></tr>';
@@ -7881,7 +7895,7 @@ function removeEmptyDefaultEnvironment(project, products){
         const res=entry.res;res.items=Array.isArray(res.items)?res.items:[];res.vlans=Array.isArray(res.vlans)?res.vlans:[];res.products=Array.isArray(res.products)?res.products:[];
         h+='<details class="ai-sheet-result" data-sheet-index="'+index+'" open><summary>'+esc(entry.name)+' <span class="ai-badge">'+(res.items.length+res.vlans.length)+' Werte · '+res.products.length+' Produkte</span></summary>';
         if(res.items.length){h+='<div class="ai-sec">'+esc(T('Gefundene Werte'))+'</div><table class="ai-table"><tbody>';res.items.forEach((it,n)=>{const opts=Object.keys(ROLES).map(k=>'<option value="'+esc(k)+'"'+(k===it.key?' selected':'')+'>'+esc(ROLES[k].label)+'</option>').join('');h+='<tr><td><input type="checkbox" class="ai-wb-item" data-n="'+n+'" checked aria-label="'+esc(it.value)+'"></td><td class="v">'+esc(it.value)+'</td><td><select class="ai-wb-role" data-n="'+n+'" aria-label="Feld">'+opts+'</select></td></tr>';});h+='</tbody></table>';}
-        if(res.vlans.length){h+='<div class="ai-sec">'+esc(T('Erkannte VLAN-IDs'))+'</div><table class="ai-table"><tbody>';res.vlans.forEach((it,n)=>{const opts=Object.keys(ROLES).filter(k=>VLAN_ROLES.includes(k)).map(k=>'<option value="'+esc(k)+'"'+(k===it.key?' selected':'')+'>'+esc(ROLES[k].label)+'</option>').join('');h+='<tr><td><input type="checkbox" class="ai-wb-vlan" data-n="'+n+'" checked aria-label="VLAN '+esc(it.value)+'"></td><td class="v">VLAN '+esc(it.value)+'</td><td><select class="ai-wb-vlan-role" data-n="'+n+'" aria-label="VLAN-Rolle">'+opts+'</select></td></tr>';});h+='</tbody></table>';}
+        if(res.vlans.length){h+='<div class="ai-sec">'+esc(T('Erkannte VLAN-IDs'))+'</div><table class="ai-table"><tbody>';res.vlans.forEach((it,n)=>{const opts=Object.keys(ROLES).map(k=>'<option value="'+esc(k)+'"'+(k===it.key?' selected':'')+'>'+esc(ROLES[k].label)+'</option>').join('');h+='<tr><td><input type="checkbox" class="ai-wb-vlan" data-n="'+n+'" checked aria-label="VLAN '+esc(it.value)+'"></td><td class="v">VLAN '+esc(it.value)+'</td><td><select class="ai-wb-vlan-role" data-n="'+n+'" aria-label="VLAN-Rolle">'+opts+'</select></td></tr>';});h+='</tbody></table>';}
         if(res.products.length){h+='<div class="ai-sec">'+esc(T('Erkannte Produkte'))+'</div>';res.products.forEach((p,n)=>{h+='<label class="ai-chip"><input type="checkbox" class="ai-wb-product" data-n="'+n+'" checked> '+esc(p.name)+'</label>';});}
         if(res.notes?.length)h+='<div class="ai-note" style="margin-top:8px;">'+res.notes.map(esc).join(' · ')+'</div>';
         if(res.usage)h+='<div class="ai-usage">⚡ '+fmtN(res.usage.prompt)+' Prompt + '+fmtN(res.usage.completion)+' Antwort Token in '+fmt1(res.usage.secs)+' s'+(res.usage.estimated?' — geschätzt':'')+'</div>';
