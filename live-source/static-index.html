@@ -4297,6 +4297,7 @@ ${cssText}
       if (obj.productsOn) for (const p of PRODUCTS) if (p.id in obj.productsOn) state.productsOn[p.id] = !!obj.productsOn[p.id];
       Object.assign(fieldValues, obj.values||{});
       Object.assign(fieldAliases, obj.aliases||{});
+      for (const role of Object.keys(fieldVlans)) delete fieldVlans[role];
       Object.assign(fieldVlans, obj.vlans||{});
       if (obj.foundation && obj.foundation.nodes) foundationData = obj.foundation;
       environments = [{ id: newEnvId(), name: 'Umgebung 1', snapshot: currentEnvSnapshot() }];
