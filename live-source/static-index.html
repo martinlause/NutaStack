@@ -9054,7 +9054,7 @@ NKP / Kubernetes\tspäter\tnoch keine Details` }
   const I18N_CODES = I18N_LANGS.map(x => x[0]);
   const I18N_LOCALES = {"zh": "zh-CN", "fr": "fr-FR", "es": "es-ES", "it": "it-IT", "pt": "pt-PT", "nl": "nl-NL", "pl": "pl-PL", "cs": "cs-CZ", "sv": "sv-SE", "da": "da-DK", "fi": "fi-FI", "el": "el-GR", "ro": "ro-RO", "hu": "hu-HU", "tr": "tr-TR", "ru": "ru-RU", "uk": "uk-UA"};
   let LANG = 'de';
-  try { const l = localStorage.getItem('nutaflow_lang'); LANG = (l && I18N_CODES.indexOf(l) >= 0) ? l : 'de'; } catch(e){}
+  try { const l = window.NutaStackLanguage?.get() || localStorage.getItem('nutastack_lang') || localStorage.getItem('nutaflow_lang'); LANG = (l && I18N_CODES.indexOf(l) >= 0) ? l : 'de'; } catch(e){}
 
   const I18N_KEYS_SORTED = Object.keys(I18N_EN).sort((a,b) => b.length - a.length);
   const I18N_RE = I18N_KEYS_SORTED.length
@@ -9129,9 +9129,12 @@ NKP / Kubernetes\tspäter\tnoch keine Details` }
     if (!btn.options.length) I18N_LANGS.forEach(l => { const o = document.createElement('option'); o.value = l[0]; o.textContent = l[1]; btn.appendChild(o); });
     btn.value = LANG;
   }
-  function i18nSetLang(next){
+  function i18nSetLang(next, persist = true){
     LANG = I18N_CODES.indexOf(next) >= 0 ? next : 'de';
-    try { localStorage.setItem('nutaflow_lang', LANG); } catch(e){}
+    if (persist) {
+      if (window.NutaStackLanguage) window.NutaStackLanguage.set(LANG);
+      else try { localStorage.setItem('nutastack_lang', LANG); } catch(e){}
+    }
     document.documentElement.lang = i18nHtmlLang();
     i18nUpdateButton();
     i18nApply(document.body);
@@ -9156,6 +9159,12 @@ NKP / Kubernetes\tspäter\tnoch keine Details` }
   refreshAll();
 
   document.getElementById('btnLangToggle').addEventListener('change', e => i18nSetLang(e.target.value));
+  window.addEventListener('nutastack-language-change', e => {
+    if (e.detail !== LANG) i18nSetLang(e.detail, false);
+  });
+  window.addEventListener('storage', e => {
+    if (e.key === 'nutastack_lang' && e.newValue && e.newValue !== LANG) i18nSetLang(e.newValue, false);
+  });
   document.documentElement.lang = i18nHtmlLang();
   i18nApply(document.body);
   i18nUpdateButton();
@@ -9191,7 +9200,7 @@ NKP / Kubernetes\tspäter\tnoch keine Details` }
   'use strict';
   var KEY = 'nutaflow_season';
   var LANGS = { de: 1, en: 1, zh: 1 };
-  function lang() { try { var l = localStorage.getItem('nutaflow_lang'); return LANGS[l] ? l : (l ? 'en' : 'de'); } catch (e) { return 'de'; } }
+  function lang() { try { var l = window.NutaStackLanguage?.get() || localStorage.getItem('nutastack_lang') || localStorage.getItem('nutaflow_lang'); return LANGS[l] ? l : (l ? 'en' : 'de'); } catch (e) { return 'de'; } }
   function pick(o) { return o[lang()] || o.en; }
 
   function easter(y) {
