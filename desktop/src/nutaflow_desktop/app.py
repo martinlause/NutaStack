@@ -216,6 +216,11 @@ def create_app(
         temporary.replace(language_path)
         return Response(status_code=204)
 
+    @app.get("/nutapi-language.js")
+    async def nutapi_language_script(request: Request) -> Response:
+        script = request.app.state.assets_path / "nutapi-language.js"
+        return Response(script.read_bytes(), media_type="application/javascript")
+
     @app.get("/portal-language.js")
     async def portal_language_script(request: Request) -> Response:
         script = request.app.state.assets_path / "portal-language.js"
@@ -347,6 +352,10 @@ def create_app(
             '<a href="/">← Zurück zu NutaStack</a>',
         )
         html = html.replace("</main>", '<p><a href="/nutapi/live/">Prism live abfragen</a></p></main>', 1)
+        for label in ("build", "resource", "request", "copy", "results"):
+            html = html.replace(f'data-i18n="{label}"', f'data-i18n="{label}" data-nutapi-locale="{label}"', 1)
+        html = html.replace('>← Zurück zu NutaStack</a>', '><span data-nutapi-locale="home">← Zurück zu NutaStack</span></a>')
+        html = html.replace("</head>", '<script defer src="/nutapi-language.js"></script></head>', 1)
         return HTMLResponse(add_navigation(html, "nutapi"), headers={"Cache-Control": "no-store"})
 
     @app.get("/nutapi/style.css")
@@ -364,6 +373,10 @@ def create_app(
         if nutapi_live_path is None:
             raise HTTPException(404)
         html = (nutapi_live_path / "index.html").read_text(encoding="utf-8")
+        for text, label in (("Abfrage zusammenstellen", "build"), ("Was möchtest du abfragen?", "resource"),
+                            ("Der API-Aufruf", "request"), ("Ergebnis", "results")):
+            html = html.replace(f">{text}<", f'><span data-nutapi-locale="{label}">{text}</span><', 1)
+        html = html.replace("</head>", '<script defer src="/nutapi-language.js"></script></head>', 1)
         return HTMLResponse(add_navigation(html, "nutapi"), headers={"Cache-Control": "no-store"})
 
     @app.get("/nutapi/live/{filename}")
