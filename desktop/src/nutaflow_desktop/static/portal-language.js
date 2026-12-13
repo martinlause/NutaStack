@@ -50,7 +50,7 @@
     const languageLabel = labels[code][0];
     for (const [element, text] of original) {
       const key = element.dataset.portalLabel;
-      element.textContent = key === 'language' ? languageLabel : (code === 'de' || code === 'hes' ? text : english[key] ?? text);
+      element.textContent = key === 'language' ? languageLabel : window.suiteText(text,english[key] ?? text,code);
     }
   }
   render(window.NutaStackLanguage.get());

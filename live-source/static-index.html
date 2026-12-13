@@ -5835,6 +5835,7 @@ ${cssText}
     const complete=nodes.filter(n=>n.name&&n.ahv&&n.cvm).length;
     const required=['fmClusterName','fmCvmGw','fmCvmMask','fmHvGw','fmHvMask'].filter(id=>($('#'+id)?.value||'').trim()).length;
     $('#fmProgress').textContent=`Basisdaten ${required}/5 · Nodes mit Hostname, AHV- und CVM-IP ${complete}/${nodes.length} · vor Export validieren`;
+    if(document.documentElement.dataset.suite)i18nTranslateTextNode($("#fmProgress").firstChild);
   }
 
   // ============================================================================
@@ -9620,10 +9621,155 @@ NKP / Kubernetes\tspäter\tnoch keine Details` }
   const I18N_SKIP_TAGS = new Set(['TEXTAREA','SCRIPT','STYLE']);
   const I18N_ATTRS = ['title','placeholder','aria-label'];
 
+  // Match complete technical labels before the legacy fragment translator.
+  // Keep the numeric language-pack offsets independent of these additional keys.
+  const flowLabels = {
+    "Rack & Verkabelung": "Rack & cabling",
+    "Prüfen & Exportieren": "Review & export",
+    "Foundation-Editor": "Foundation editor",
+    "Firewall-Regelpaket (Excel)": "Firewall rule package (Excel)",
+    "Firewall-Übergabe (Excel)": "Firewall rule package (Excel)",
+    "HTML exportieren": "Export HTML",
+    "Markdown exportieren": "Export Markdown",
+    "Excel exportieren": "Export Excel",
+    "NetApp ONTAP (externer NFSv3-Storage)": "NetApp ONTAP (external NFSv3 storage)",
+    "NetApp ONTAP · Storage-Netz und Firewall": "NetApp ONTAP · Storage network and firewall",
+    "AHV-Storage-IP-Adressen und ONTAP NFS Data LIFs gehören in ein dediziertes, ungeroutetes Storage-VLAN. Wenn beide im selben VLAN liegen, läuft NFS normalerweise lokal am zentralen Firewall-Übergang vorbei. Die ONTAP-Export-Policy auf die AHV-Storage-IP-Adressen begrenzen.": "Use a dedicated, non-routed storage VLAN for the AHV storage IP addresses and ONTAP NFS data LIFs. On the same VLAN, NFS traffic normally stays local and does not traverse the central firewall. Restrict the ONTAP export policy to the AHV storage IP addresses.",
+    "Die Management-LIF nutzt einen getrennten Pfad für HTTPS und die ONTAP REST API. NFSv3-RPC-Ports und Protokolle an der SVM prüfen. Zusätzliche Standardports für Locking, Status und Quotas sind 4045, 4046 und 4049, sofern der Workflow sie benötigt.": "The management LIF uses a separate path for HTTPS and the ONTAP REST API. Check the NFSv3 RPC ports and protocols on the SVM. The additional default ports for locking, status and quotas are 4045, 4046 and 4049 if required by the workflow.",
+    "NetApp Netzwerkvorgaben": "NetApp network requirements",
+    "Backup-Integration": "Backup integration",
+    "Keine Backup-Integration": "No backup integration",
+    "Backup-spezifische Firewall-Regeln ergänzen — pro Umgebung getrennt konfigurierbar": "Add backup firewall rules separately for each environment",
+    "Hersteller": "Vendor",
+    "Diese Einstellungen gelten für die aktive Umgebung.": "These settings apply to the active environment.",
+    "Firewall-Hersteller & Exportprofil": "Firewall vendor & export profile",
+    "Regeln werden deaktiviert erzeugt. Zonen, Policy und Reihenfolge vor dem Aktivieren prüfen.": "Rules are created in a disabled state. Review the zones, policy and order before enabling them.",
+    "Alle Quellen": "All sources",
+    "Alle Ziele": "All destinations",
+    "Alle Protokolle": "All protocols",
+    "Ausgewählte Regel in 3D": "Selected rule in 3D",
+    "Filter zurücksetzen": "Reset filters",
+    "Gefilterte Regeln als CSV": "Export filtered rules as CSV",
+    "Keine Regeln für diese Filter. Prüfe Produkte und Eingaben oder setze die Filter zurück.": "No rules match these filters. Check products and inputs or reset the filters.",
+    "Ein gemeinsamer Kontrollpunkt für Foundation-Daten, Rackbelegung, Anschlüsse und Firewall-Matrix. Jeder Befund führt direkt zur passenden Arbeitsansicht.": "Check Foundation data, rack layout, connections and the firewall matrix. Open any finding to go to the corresponding view.",
+    "Prüfung aktualisieren": "Run checks again",
+    "Projekt speichern": "Save project",
+    "Fehler": "Errors",
+    "Hinweise": "Notes",
+    "Firewall-Regeln": "Firewall rules",
+    "Foundation-Daten unvollständig": "Incomplete Foundation data",
+    "Öffnen": "Open",
+    "Foundation-Daten prüfen": "Check Foundation data",
+    "RF2 empfiehlt üblicherweise mindestens 3 Nodes.": "At least three nodes are normally recommended for RF2.",
+    "AOS-Paket noch nicht ausgewählt — vor dem Imaging in Foundation ergänzen.": "Select an AOS package in Foundation before imaging.",
+    "Hypervisor-Image noch nicht ausgewählt — vor dem Imaging in Foundation ergänzen.": "Select a hypervisor image in Foundation before imaging.",
+    "Keine Firewall-Matrix erzeugt": "No firewall matrix generated",
+    "Produkte und Netzwerk-Werte ergänzen, bevor ein Export erstellt wird.": "Add products and network settings before exporting.",
+    "Keine offenen Befunde.": "No outstanding findings.",
+    "Foundation-Daten, Rackbelegung und aktuelle Firewall-Matrix wurden geprüft. Vor der Weitergabe Projekt speichern und die Ausgabe wählen.": "Foundation data, rack layout and firewall matrix checked. Save your project and choose an output format before sharing.",
+    "2D-Ansicht": "2D view",
+    "3D-Ansicht": "3D view",
+    "Überblick nach Rollen": "Overview by role",
+    "Details mit Ports & IPs": "Port and IP details",
+    "Überblick nach VLAN": "Overview by VLAN",
+    "Platziere Chassis und Switches, prüfe Anschlüsse und erstelle ein weitergebbares Einbau-Handout. Rackansicht und Verkabelung bleiben im Handout synchron.": "Position chassis and switches, check connections and create an installation guide. The rack layout and cabling stay in sync.",
+    "Rackplan öffnen": "Open rack plan",
+    "Planung": "Planning",
+    "Die Einstellungen gelten beim Öffnen für den aktuellen Plan. Die Belegung wird automatisch vorgeschlagen und kann anschließend im Rackplan geändert werden.": "These settings apply when you open the current plan. You can adjust the suggested layout in the rack planner.",
+    "Umfang": "Scope",
+    "Aktive Umgebung": "Active environment",
+    "Daten-Uplinks": "Data uplinks",
+    "PDU-Anschlüsse vorbereiten": "Prepare PDU connections",
+    "Foundation-Daten bearbeiten": "Edit Foundation data",
+    "Alle Umgebungen und ihre Nodes auf einer Karte. Suche einen Host oder eine IP, um passende Einträge hervorzuheben.": "All environments and nodes on one map. Search for a host or IP address to highlight matches.",
+    "Suche löschen": "Clear search",
+    "An Breite anpassen": "Fit to width",
+    "Cluster-, Netzwerk- und Node-Daten planen und prüfen": "Plan and check cluster, network and node data",
+    "Umgebung für Foundation": "Foundation environment",
+    "Trage Cluster, Netzwerke und Nodes ein. Für bereits konfigurierte IPMIs nach dem Foundation-Import bei Bedarf „convert to manual node“ und „All non-discovering nodes“ wählen. Passwörter werden in die Datei aufgenommen.": "Enter clusters, networks and nodes. For preconfigured IPMIs, select “convert to manual node” and “All non-discovering nodes” after importing into Foundation if required. The file includes passwords.",
+    "Rackplanung & Einbau-Handout": "Rack planning & installation guide",
+    "Foundation-Konfiguration exportieren": "Export Foundation configuration",
+    "← Zurück": "← Back",
+    "Weiter →": "Next →",
+    "Ist-Zustand der Mikrosegmentierung (Flow Network Security) aus Prism Central — zeigt, was konfiguriert ist, nicht was tatsächlich fließt": "Microsegmentation settings from Prism Central (Flow Network Security). This view shows the configuration, not measured traffic.",
+    "Lade einen Flow-Export, wähle eine Policy und prüfe ihre Regeln. Das Diagramm und die Regel-Matrix zeigen konfigurierte Policies.": "Load a Flow export, choose a policy and check its rules. The diagram and matrix show configured policies.",
+    "Die Datei kommt vom separaten Collector-Skript (": "The separate collector script (",
+    "), das Policies/Categories/Address-/Service-Groups direkt aus Prism Central zieht (Details siehe Projekt-Doku) — läuft unabhängig von diesem Tool und speichert keine Zugangsdaten. Diese Seite liest ausschließlich das": ") retrieves policies, categories, address groups and service groups from Prism Central. It runs independently and does not store credentials. See the project documentation for details. This page only accepts the",
+    "-Envelope; ein klassisches Foundation-JSON gehört in den \"🏗️ Foundation\"-Import.": " format. Use “🏗️ Foundation” to import a standard Foundation JSON file.",
+    "Wichtig:": "Important:",
+    "Flow Network Security regelt ausschließlich Traffic zwischen User-VMs auf AHV. CVM-/AHV-Management-Traffic (die klassische NutaFlow-Firewall-Matrix) wird davon": "Flow Network Security only controls traffic between user VMs on AHV. It does",
+    "nicht": "not",
+    "gesteuert — beide Datensätze ergänzen sich, überschneiden sich aber nicht.": "control CVM/AHV management traffic covered by the NutaFlow firewall matrix. The datasets are complementary.",
+    "Flow-Export laden (JSON)…": "Load Flow export (JSON)…",
+    "Noch kein Flow-Export geladen.": "No Flow export loaded.",
+    "Konfigurierte Policies": "Configured policies",
+    "Policy-Karte": "Policy map",
+    "Regeln": "Rules",
+    "Bestandscluster direkt aus Prism Central auslesen (IPs, DNS, NTP, Nodes) statt manuell einzutippen": "Read existing cluster data (IPs, DNS, NTP and nodes) directly from Prism Central.",
+    "Wähle einen Weg: einen vorhandenen Collector-Export laden oder Prism Central direkt auslesen. Prüfe die Vorschau, bevor du Daten übernimmst.": "Load a collector export or query Prism Central directly. Review the preview before importing.",
+    "1 · Datei importieren": "1 · Import file",
+    "Für getrennte Kundennetze: JSON von nutadoc-collect oder NutaFlow-Collector lokal auswählen. Der NutaFlow-Collector kann zusätzlich Flow-Policies enthalten.": "For isolated customer networks, select a local JSON file from nutadoc-collect or NutaFlow Collector. The latter can include Flow policies.",
+    "JSON-Datei wählen": "Choose JSON file",
+    "Noch keine Datei ausgewählt.": "No file selected.",
+    "2 · Direkt verbinden": "2 · Connect directly",
+    "Gespeichertes Profil wählen oder einmalig mit anderen Zugangsdaten verbinden.": "Choose a saved profile or connect once with different credentials.",
+    "Für erreichbare Prism-Central-Instanzen. Zugangsdaten werden nur für diesen Abruf verwendet und nicht gespeichert.": "For accessible Prism Central instances. Credentials are only used for this request and are not saved.",
+    "Gespeichertes Profil": "Saved profile",
+    "Einmalige Verbindung": "One-time connection",
+    "TLS-Zertifikat prüfen": "Verify TLS certificate",
+    "Verbindung speichern": "Save connection",
+    "Profil löschen": "Delete profile",
+    "Prism Central IP oder Hostname": "Prism Central IP or hostname",
+    "Bei Scale-Out mehrere Adressen mit Komma trennen.": "For scale-out clusters, separate addresses with commas.",
+    "Benutzername": "Username",
+    "Passwort": "Password",
+    "Flow-Policies mitlesen": "Include Flow policies",
+    "Passwort anzeigen": "Show password",
+    "Verbinden & auslesen": "Connect and collect",
+    "Verbindung auch für NutaDoc vorbereiten": "Prepare connection for NutaDoc",
+    "Die Verbindung läuft über den NutaFlow-Server. Self-signed-Zertifikate werden akzeptiert; nutze die Verbindung nur zu einer vertrauenswürdigen Instanz.": "The connection uses the NutaFlow server. Self-signed certificates are accepted. Only connect to a trusted instance.",
+    "Aktuelles Projekt lokal speichern": "Save current project locally",
+    "Aktuelles Projekt als JSON exportieren": "Export current project as JSON",
+    "JSON importieren": "Import JSON",
+    "Lokale Projekte enthalten den vollständigen Arbeitsstand einschließlich Rack-Plan. Passwörter und API-Schlüssel werden entfernt.": "Local projects include the entire workspace and rack plan. Passwords and API keys are removed.",
+    "Noch keine lokalen Projekte.": "No local projects yet.",
+    "Schließen": "Close",
+    "Umbenennen": "Rename",
+    "Duplizieren": "Duplicate",
+    "Löschen": "Delete",
+    "Laden": "Load",
+    "Eigenes KI-Modell anbinden": "Connect your AI model",
+    "Anbieter": "Provider",
+    "OpenAI-kompatibel (OpenAI oder kompatible API)": "OpenAI compatible (OpenAI or compatible API)",
+    "Basis-URL": "Base URL",
+    "Modell": "Model",
+    "API-Schlüssel (leer = gespeicherten verwenden)": "API key (leave blank to use saved key)",
+    "Konfiguration und Schlüssel lokal speichern": "Save configuration and key locally",
+    "Verbindung testen": "Test connection",
+    "KI speichern": "Save AI settings",
+    "Konfiguration entfernen": "Remove configuration",
+    "API-Schlüssel liegen ausschließlich im Betriebssystem-Schlüsselbund und werden nie in Projekt-JSON-Dateien exportiert. Die eigentliche Übernahme erfolgt im Bereich „Aus Text übernehmen“.": "API keys are kept in the system keychain and never included in project JSON files. Use the text import section to import data."
+};
+  function flowLabel(s) {
+    if(!s || LANG==='de'||LANG==='hes')return s;
+    const key=s.trim().replace(/\s+/g,' ');
+    const en=flowLabels[key] || ({'Lokale Projekte':'Local projects','KI anbinden':'Connect AI',
+      'Prüfen & weitergeben':'Review & export'})[key];
+    if(typeof en==='string'){
+      const localized=window.suiteText?.(key,en,LANG) || en;
+      if(localized!==en || LANG==='en' || !i18nDictFor(LANG)[key])return s.replace(s.trim(),()=>localized);
+    }
+    const rows=key.match(/^(\d+) von (\d+) Regeln · (\d+) sichtbar$/);
+    if(rows)return rows[1]+' of '+rows[2]+' rules · '+rows[3]+' visible';
+    const progress=key.match(/^Basisdaten (\d+\/5) · Nodes mit Hostname, AHV- und CVM-IP (\d+\/\d+) · vor Export validieren$/);
+    if(progress)return 'Basic settings '+progress[1]+' · Nodes with hostname and AHV/CVM IP addresses '+progress[2]+' · Validate before export';
+    return trText(s);
+  }
+
   function i18nTranslateTextNode(node){
     const current = node.nodeValue;
     if (current !== node.__i18nLastOut) node.__i18nOrig = current;
-    const next = trText(node.__i18nOrig);
+    const next = flowLabel(node.__i18nOrig);
     if (next !== current) node.nodeValue = next;
     node.__i18nLastOut = next;
   }
@@ -9632,7 +9778,7 @@ NKP / Kubernetes\tspäter\tnoch keine Details` }
     const okey = '__i18nOrig_' + attr, lkey = '__i18nLastOut_' + attr;
     const current = el.getAttribute(attr);
     if (current !== el[lkey]) el[okey] = current;
-    const next = trText(el[okey]);
+    const next = flowLabel(el[okey]);
     if (next !== current) el.setAttribute(attr, next);
     el[lkey] = next;
   }
@@ -9640,7 +9786,7 @@ NKP / Kubernetes\tspäter\tnoch keine Details` }
   function i18nApply(root){
     const walker = document.createTreeWalker(root || document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
       acceptNode(node){
-        if (node.nodeType === 1 && (I18N_SKIP_TAGS.has(node.tagName) || node.id === 'btnLangToggle')) return NodeFilter.FILTER_REJECT;
+        if (node.nodeType === 1 && (I18N_SKIP_TAGS.has(node.tagName) || node.id === 'btnLangToggle' || node.matches('[data-no-i18n],.stack-recent,.nf-project-row strong,#envTabs input'))) return NodeFilter.FILTER_REJECT;
         return NodeFilter.FILTER_ACCEPT;
       }
     });

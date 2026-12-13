@@ -17,7 +17,7 @@ function showStatus(connection) {
   const labels = de ? {ready: 'Verbunden. Ergebnisse stehen in den Werkzeugen bereit oder werden noch gesammelt.',
     loading: 'Prism-Daten werden eingelesen …', failed: 'Verbindung fehlgeschlagen.'} :
     {ready:'Connected', loading:'Loading Prism data …', failed:'Connection failed.'};
-  statusLine.textContent = labels[connection?.status] || (de?'Nicht verbunden':'Disconnected');
+  statusLine.textContent = labels[connection?.status] || window.suiteText('Nicht verbunden','Disconnected');
   if (connection?.errors?.length) statusLine.textContent += (de?' Fehlgeschlagen: ':' Failed: ') + connection.errors.join(', ');
 }
 

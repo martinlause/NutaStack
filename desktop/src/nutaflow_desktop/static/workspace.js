@@ -6,7 +6,7 @@
     if (text != null) node.textContent = text;
     return node;
   };
-  const t = (de,en) => ['de','hes'].includes(window.NutaStackLanguage?.get()) ? de : en;
+  const t = window.suiteText;
   const icons = {
     NutaStack:'M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5',
     NutaFlow:'M3 3h7v7H3z M14 14h7v7h-7z M10 6h5a3 3 0 0 1 3 3v5 M6 10v5a3 3 0 0 0 3 3h5',
@@ -75,10 +75,11 @@
       picker.setAttribute('aria-label',t('Projekt','Project'));
       picker.options[0].text=t('Kein Projekt','No project');
       mode.setAttribute('aria-label',t('Darstellung','Appearance'));
+      mode.options[0].text=t('System','System');
       mode.options[1].text=t('Dunkel','Dark');
       mode.options[2].text=t('Hell','Light');
       for(const node of document.querySelectorAll('[data-suite-de]')){
-        node.textContent=t(node.dataset.suiteDe,node.dataset.suiteEn);
+        node.textContent=(node.dataset.prefix||'')+t(node.dataset.suiteDe,node.dataset.suiteEn);
       }
     }
     translate();
@@ -171,7 +172,7 @@
     if(byId('simulate') || byId('all-pages')){
       const switching=el('div');
       switching.className='suite-query-mode';
-      const simulation=el('a','Simulation');
+      const simulation=label('a','Simulation','Simulation');
       simulation.href='/nutapi/';
       const live=label('a','Live · Nur lesen','Live · Read only');
       live.href='/nutapi/live/';
@@ -242,7 +243,11 @@
           const previous=stamp==='draft'?t('Entwurf','Draft'):new Date(stamp).toLocaleString();
           details.append(el('p',label+' ← NutaFlow · '+previous));
           if(stale(p,stamp)){
-            const action=el('button',label+' · '+t('Änderungen prüfen','Review changes'));
+            const action=el('button');
+            action.dataset.prefix=label+' · ';
+            action.dataset.suiteDe='Änderungen prüfen';
+            action.dataset.suiteEn='Review changes';
+            action.textContent=action.dataset.prefix+t(action.dataset.suiteDe,action.dataset.suiteEn);
             action.onclick=()=>open('rules');row.append(action);
           }
         }

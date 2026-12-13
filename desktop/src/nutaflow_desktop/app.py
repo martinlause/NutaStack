@@ -329,6 +329,7 @@ def create_app(
         saved = language_path.read_text(encoding="utf-8").strip() if language_path.is_file() else None
         settings = json.dumps({"saved": saved if saved in language_codes else None})
         script = (request.app.state.assets_path / "stack-language.js").read_text(encoding="utf-8")
+        script += "\n;" + (request.app.state.assets_path / "suite-text.js").read_text(encoding="utf-8")
         script += "\n;" + (request.app.state.assets_path / "workspace.js").read_text(encoding="utf-8")
         return Response(f"window.nutaStackDesktopLanguage = {settings};\n{script}",
                         media_type="application/javascript", headers={"Cache-Control": "no-store"})

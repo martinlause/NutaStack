@@ -58,11 +58,10 @@
     if (info) {
       const summary = info.querySelector('summary');
       function localizeInfo() {
-        const german = current === 'de' || current === 'hes';
-        const label = german ? 'Über NutaStack' : 'About NutaStack';
+        const label = window.suiteText('Über NutaStack','About NutaStack');
         summary.setAttribute('aria-label', label);
         summary.title = label;
-        info.querySelector('[data-stack-version-updates]').textContent = german ? 'Software-Updates' : 'Software updates';
+        info.querySelector('[data-stack-version-updates]').textContent = window.suiteText('Software-Updates','Software updates');
       }
       localizeInfo();
       window.addEventListener('nutastack-language-change', localizeInfo);

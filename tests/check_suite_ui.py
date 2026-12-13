@@ -48,6 +48,14 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(base+"/") else route.abort())
     page.goto(base+"/desktop/session?token=browser-check")
     page.wait_for_selector(".suite-project")
+    locales = page.evaluate("window.NutaStackLanguage.catalog.map(item=>item[0])")
+    assert len(locales)==20
+    for code in locales:
+        page.select_option(".suite-language", code)
+        expect(page.locator("html")).to_have_attribute("lang", "de" if code=="hes" else code)
+        assert page.locator("h1").inner_text()==page.evaluate("suiteText('Arbeitsbereich','Workspace')")
+        assert page.locator("#update-check").inner_text()==page.evaluate("suiteText('Auf Updates prüfen','Check for updates')")
+    page.select_option(".suite-language","de")
     page.locator("#prism-title").click()
     expect(page.locator("#shared-prism")).to_be_visible()
     for name in ["Alpha","Beta"]:
@@ -73,6 +81,11 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
             page.locator(".stack-version summary").blur()
             page.screenshot(path=shots/f'suite-{width}-{slug.replace("/","-") or "home"}.png')
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),(slug,width)
+            if slug=="nutaflow":
+                expect(page.locator("#btnFirewallHandoff")).to_have_text(
+                    "Firewall rule package (Excel)" if language=="en" else "Firewall-Regelpaket (Excel)")
+                page.locator('#sideNav [data-page="foundation"]').evaluate('button=>button.click()')
+                expect(page.locator("#fmProgress")).to_contain_text("Basic settings" if language=="en" else "Basisdaten")
             if slug=="nutadoc":
                 with page.expect_file_chooser() as picker:
                     page.locator(".suite-entry section").last.locator("button").first.click()

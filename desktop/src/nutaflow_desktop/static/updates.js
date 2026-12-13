@@ -60,7 +60,7 @@ function renderUpdate() {
     checkButton.disabled = busy;
     installButton.disabled = busy;
     installButton.hidden = !result?.can_install;
-    installButton.textContent = result?.status === 'ready' ? text.restart : text.install;
+    installButton.textContent = result?.status === 'ready' ? text.restart : window.suiteText(updateCopy.de.install,updateCopy.en.install);
     updateLinks.replaceChildren();
     if (updateCopy.de[phase] && typeof text[phase] === 'string') {
         updateStatus.textContent = text[phase];
