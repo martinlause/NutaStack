@@ -12,6 +12,7 @@
     NutaFlow:'M3 3h7v7H3z M14 14h7v7h-7z M10 6h5a3 3 0 0 1 3 3v5 M6 10v5a3 3 0 0 0 3 3h5',
     NutaDoc:'M5 2h9l5 5v15H5z M14 2v6h5 M9 12h6 M9 16h4',
     NutaView:'M3 4h18v16H3z M3 9h18 M3 14h18 M10 9v11',
+    NutaLLM:'M4 4h16v12H9l-5 5z M8 8h8 M8 12h5',
     NutAPI:'M7 6l-6 6 6 6 M17 6l6 6-6 6 M14 3l-4 18'
   };
   function icon(name){
@@ -36,6 +37,7 @@
     const tools={NutaStack:nkp?'/nutastack/':'/',NutaFlow:'/nutaflow/',NutaDoc:'/nutadoc/'};
     if(nkp)tools.NutaView='/nutaview/';
     tools.NutAPI='/nutapi/';
+    if(!nkp)tools.NutaLLM='/nutallm/';
     const current=Object.keys(tools).find(name=>name!=='NutaStack' && location.pathname.startsWith(tools[name]))||'NutaStack';
     document.documentElement.dataset.suite=current;
     const links=el('div');

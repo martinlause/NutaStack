@@ -45,10 +45,10 @@ async def call_provider(
     timeout = httpx.Timeout(120, connect=15)
     async with httpx.AsyncClient(verify=connection.verify_tls, timeout=timeout, transport=transport) as client:
         try:
-            if provider in {"openai", "openai-compatible", "nutallm"}:
+            if provider in {"openai", "openai-compatible", "nutallm", "ollama"}:
                 base = connection.base_url.rstrip("/")
                 endpoint = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
-                headers = {"Authorization": f"Bearer {connection.api_key}"} if connection.api_key else {}
+                headers = {"Authorization": f"Bearer {connection.api_key}"} if connection.api_key and provider != "ollama" else {}
                 payload: dict[str, Any] = {
                     "model": connection.model,
                     "messages": messages,

@@ -37,9 +37,9 @@ if public_key and not browser:
     datas.append((str(config), "."))
 
 binaries = []
-hiddenimports = ["ai_extract", "app.main"]
+hiddenimports = ["ai_extract", "app.main", "nutallm.main"]
 packages = (
-    "keyring", "jinja2", "docx", "PIL", "resvg_py",
+    "nutallm", "keyring", "jinja2", "docx", "PIL", "resvg_py",
     "asyncssh", "pyVmomi", "structlog", "pydantic_settings", "reportlab",
 )
 for package in packages + (() if browser else ("webview",)):
@@ -81,6 +81,6 @@ if compat.is_darwin and not browser:
         info_plist={
             "NSHighResolutionCapable": True,
             "LSMinimumSystemVersion": "13.0",
-            "CFBundleShortVersionString": "0.4.0",
+            "CFBundleShortVersionString": "0.5.0",
         },
     )

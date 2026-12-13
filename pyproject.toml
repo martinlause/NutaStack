@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nutastack-desktop"
-version = "0.4.0"
+version = "0.5.0"
 license = "MIT"
 description = "NutaStack desktop application with NutaFlow, NutaDoc and NutAPI"
 requires-python = ">=3.12"
@@ -42,7 +42,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["desktop/src/nutaflow_desktop"]
+packages = ["desktop/src/nutaflow_desktop", "desktop/src/nutallm"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

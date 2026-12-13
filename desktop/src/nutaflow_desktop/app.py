@@ -152,12 +152,22 @@ def create_app(
         if origin and origin not in {f"http://{host}", f"https://{host}"}:
             return Response("Forbidden origin", status_code=403)
         public = request.url.path in {"/healthz", "/desktop/session", "/", "/desktop.js", "/desktop.css", "/stack.css"}
-        protected_api = request.url.path.startswith(("/api/", "/nutaflow/api/", "/nutadoc/api/", "/nutapi/api/"))
+        protected_api = request.url.path.startswith(("/api/", "/nutaflow/api/", "/nutadoc/api/", "/nutapi/api/", "/nutallm/"))
         if protected_api and not public:
             cookie = request.cookies.get("nutaflow_desktop")
             if not cookie or not hmac.compare_digest(cookie, request.app.state.session_token):
                 return Response("Forbidden", status_code=403)
+        if request.url.path.startswith('/nutallm/'):
+            request.scope['headers'] = [(k,v) for k,v in request.scope['headers'] if k.lower()!=b'x-forwarded-user'] + [(b'x-forwarded-user',b'desktop')]
         response = await call_next(request)
+        if request.url.path.rstrip('/') == '/nutallm' and 'text/html' in response.headers.get('content-type',''):
+            body = b''.join([chunk async for chunk in response.body_iterator]).decode()
+            body = body.replace('<script src="static/nutastack-switch.js?v=20261013"></script>','')
+            body = body.replace('</head>','<script defer src="/nutallm-desktop.js"></script></head>')
+            headers=dict(response.headers)
+            headers.pop('content-length',None)
+            return HTMLResponse(add_navigation(body,'nutallm'),headers=headers)
+
         if request.url.path.rstrip("/") == "/nutadoc" and "text/html" in response.headers.get("content-type", ""):
             chunks = [chunk async for chunk in response.body_iterator]
             body = b"".join(chunks).decode("utf-8")
@@ -180,6 +190,7 @@ def create_app(
             ("nutaflow", "/nutaflow/", "NutaFlow"),
             ("nutadoc", "/nutadoc/", "NutaDoc"),
             ("nutapi", "/nutapi/", "NutAPI"),
+            ("nutallm", "/nutallm/", "NutaLLM"),
         )
         links = []
         for key, url, label in items:
@@ -200,6 +211,10 @@ def create_app(
         shell = '<link rel="stylesheet" href="/stack-shell.css">'
         html = html.replace("<head>", "<head>" + language_script, 1).replace("</head>", shell + "</head>", 1)
         return re.sub(r"<body(?:\s[^>]*)?>", lambda match: match[0] + nav, html, count=1)
+
+    @app.get('/nutallm-desktop.js')
+    async def llm_desktop_script():
+        return Response((app.state.assets_path/'nutallm-desktop.js').read_text(), media_type='application/javascript')
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
@@ -512,7 +527,7 @@ def create_app(
         html = html.replace('href="../#project-nutapi"', 'href="/"')
         html = html.replace(
             '<a href="../api-bible/" data-i18n="docs">Mehr in der API Bible →</a>',
-            '<a href="/">← Zurück zu NutaStack</a>',
+            '<a href="https://nutastack.de/api-bible/" target="_blank" rel="noopener noreferrer" data-i18n="docs">Mehr in der API Bible →</a>',
         )
         html = html.replace("</main>", '<p><a href="/nutapi/live/">Prism live abfragen</a></p></main>', 1)
         for label in ("build", "resource", "request", "copy", "results"):
@@ -959,4 +974,14 @@ def create_app(
     if nutadoc_app is not None:
         app.mount("/nutadoc", nutadoc_app, name="nutadoc")
 
+    from nutaflow_desktop.llm_bridge import create_desktop_llm
+    llm_app = create_desktop_llm(app.state.config_store)
+    app.mount('/nutallm', llm_app)
+    original_lifespan = app.router.lifespan_context
+    from contextlib import asynccontextmanager
+    @asynccontextmanager
+    async def lifespan(application):
+        async with original_lifespan(application), llm_app.router.lifespan_context(llm_app):
+            yield
+    app.router.lifespan_context = lifespan
     return app

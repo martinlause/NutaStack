@@ -56,6 +56,20 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
         assert page.locator("h1").inner_text()==page.evaluate("suiteText('Arbeitsbereich','Workspace')")
         assert page.locator("#update-check").inner_text()==page.evaluate("suiteText('Auf Updates prüfen','Check for updates')")
     page.select_option(".suite-language","de")
+    page.goto(base+"/nutallm/")
+    expect(page.locator(".stack-links a[href='/nutallm/']")).to_have_attribute("aria-current","page")
+    page.wait_for_timeout(1200)
+    assert not errors,errors
+    expect(page.locator("#meta")).to_contain_text("desktop")
+    page.screenshot(path="/private/tmp/stack040/llm.png")
+    for code in ['en','de']:
+        page.select_option('.suite-language',code)
+        expect(page.locator('html')).to_have_attribute('lang',code)
+    page.get_by_role('link',name='KI-Anbindung / Ollama',exact=True).click()
+    page.wait_for_selector('#nfAiProvider')
+    page.select_option('#nfAiProvider','ollama')
+    expect(page.locator('#nfAiUrl')).to_have_value('http://127.0.0.1:11434/v1')
+    page.goto(base+'/')
     page.locator("#prism-title").click()
     expect(page.locator("#shared-prism")).to_be_visible()
     for name in ["Alpha","Beta"]:

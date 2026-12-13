@@ -42,3 +42,16 @@ Wenn macOS den Start blockiert, folge der [deutschen Anleitung mit Terminal-Befe
 If macOS blocks the app from opening, see the [English instructions with the Terminal command](docs/macos-en.md).
 
 Nach der Update-Prüfung lässt sich ein signiertes Update direkt über **Update installieren und neu starten** anwenden. NutaStack prüft das Paket, beendet die laufende App und startet die neue Version. Der bisherige Startpunkt führt beim nächsten Öffnen ebenfalls zur neuen Version.
+
+
+## NutaLLM in der Standalone-App / NutaLLM in the standalone app
+
+NutaLLM läuft lokal in NutaStack und verwendet die gemeinsame KI-Anbindung. Unter NutaLLM die Schaltfläche „KI-Anbindung / Ollama“ öffnen. Anbieter, Basis-URL und Modell auswählen, Verbindung testen und speichern. Für Ollama die lokale Anwendung separat installieren und starten, das gewünschte Modell herunterladen und „Ollama (lokal)“ auswählen. Die Standardadresse ist http://127.0.0.1:11434/v1. Der Modellname muss einem installierten Modell entsprechen. Ein Modell wird nicht mit NutaStack ausgeliefert. OpenAI-kompatible Modelle müssen Werkzeugaufrufe unterstützen, um die Diagnosewerkzeuge im Chat zu nutzen.
+
+Gespräche liegen lokal im NutaStack-Datenordner. Die ausgewählte KI erhält die Chatnachrichten und die für die Anfrage benötigten Werkzeugergebnisse. Bei einer externen KI verlassen diese Daten den Rechner. Im Desktop-Release sind Diagnose und lesende Abfragen aktiviert. Schreibende Aktionen sind deaktiviert. Ohne zusätzliche Wissensquelle steht keine vollständige NutaVault-KB zur Verfügung.
+
+NutaLLM runs locally inside NutaStack and uses the shared AI connection. Open “AI connection / Ollama” in NutaLLM, choose the provider, base URL and model, test and save. For Ollama, separately install and start Ollama and download your model. Choose “Ollama (local)” with http://127.0.0.1:11434/v1 and the exact installed model name. NutaStack does not bundle model weights. OpenAI-compatible models need tool calling support to use the diagnostic tools in chat.
+
+Conversations are stored in the local NutaStack data folder. The selected model receives chat messages and relevant tool results. With a remote provider, this data leaves your computer. This desktop release enables diagnostic and read-only queries. Write actions are disabled. The full NutaVault knowledge base requires a separate knowledge source.
+
+NutAPI links directly to the German and English documentation at https://nutastack.de/api-bible/ in both the simulator and live view.
