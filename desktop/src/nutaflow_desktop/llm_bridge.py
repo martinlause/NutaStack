@@ -42,4 +42,21 @@ def create_desktop_llm(store):
         auth_mode='forwardauth', app_prefix='', db_path=str(store.data_dir/'nutallm.sqlite3'),
         llm_base_url='http://127.0.0.1:11434/v1', llm_model='NutaStack KI-Anbindung',
         actions_enabled=False, mcp_token=SecretStr(''), prism_host='', nutavault_url='')
-    return create_app(settings=settings,llm=SharedModel(store))
+    app = create_app(settings=settings,llm=SharedModel(store))
+    @app.middleware('http')
+    async def current_model(request, call_next):
+        if request.url.path.endswith('/api/me'):
+            saved = store.load().ai
+            settings.llm_model = saved.model or 'KI-Anbindung einrichten'
+            settings.model_info = {
+                'name': settings.llm_model,
+                'summary': 'NutaLLM verwendet die gemeinsame KI-Anbindung von NutaStack.',
+                'facts': [['Anbieter',saved.provider],['Modell',saved.model or 'Nicht eingerichtet'],
+                          ['Gespräche','Lokal im NutaStack-Datenordner']],
+                'strengths': ['Chat und lesende Diagnosewerkzeuge über das ausgewählte Modell'],
+                'limits': ['Das Modell muss Werkzeugaufrufe unterstützen.',
+                           'Bei externen Anbietern werden Nachrichten und Werkzeugergebnisse an diesen Anbieter übertragen.',
+                           'Die vollständige NutaVault-Wissensbasis ist nicht enthalten.'],
+                'assessment': ''}
+        return await call_next(request)
+    return app

@@ -36,7 +36,7 @@ jobs:
       - run: test "$(uname -m)" = "$MAC_ARCH"
       - run: python tests/smoke.py
       - run: python tests/check_updates.py
-      - run: python -m unittest discover -s tests -p test_desktop_update.py
+      - run: python -m unittest discover -s tests -p 'test*.py'
       - run: python packaging/collect_licenses.py licenses/python
       - run: python -m PyInstaller --noconfirm desktop/NutaFlow.spec
       - name: Package release
