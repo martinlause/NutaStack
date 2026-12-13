@@ -8,6 +8,7 @@ import threading, time
 import uvicorn
 from playwright.sync_api import sync_playwright, expect
 from nutaflow_desktop.app import create_app
+from nutaflow_desktop.updates import CURRENT_TAG
 from nutaflow_desktop.config_store import ConfigStore
 from nutaflow_desktop.launcher import bound_loopback_socket, load_nutadoc
 from nutaflow_desktop.projects import ProjectStore
@@ -99,6 +100,72 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     assert page.locator('#nfAI').count()==0
     page.goto(base+'/')
     page.select_option('.suite-language','de')
+    page.goto(base+'/nutaflow/')
+    assert page.locator('#btnMetaMenu').count()==0
+    assert page.locator('#metaMenu').count()==0
+    for path in ['/nutaflow/','/nutallm/','/nutadoc/','/nutapi/']:
+        page.goto(base+path)
+        expect(page.locator('.stack-more summary')).to_be_visible()
+        page.locator('.stack-more summary').click()
+        expect(page.locator('#btnSeason')).to_be_visible()
+        expect(page.locator('#btnHelp')).to_be_visible()
+        page.locator('.stack-more summary').click()
+    page.goto(base+'/')
+    page.set_viewport_size(dict(width=390,height=890))
+    page.locator('.stack-more summary').click()
+    box=page.locator('.stack-more-menu').bounding_box()
+    assert box['x']>=0 and box['x']+box['width']<=390
+    page.screenshot(path=shots/'shared-menu-mobile.png')
+    page.locator('.stack-more summary').click()
+    page.set_viewport_size(dict(width=1366,height=890))
+    page.goto(base+'/nutaflow/')
+    page.locator('.stack-more summary').click()
+    page.locator('#btnGame').click()
+    page.wait_for_url(base+'/#minigames')
+    expect(page.locator('#gameModal')).to_be_visible()
+    assert page.evaluate('Object.keys(StackGames).sort()')==['2048','dino','snake','tetris']
+    assert page.locator('[data-game]').count()==4
+    page.evaluate("localStorage.setItem('nutaflow_doom_unlocked','1')")
+    page.keyboard.type('idkfa')
+    assert page.locator('[data-game]').count()==4
+    for game,element in [('tetris','#tcv'),('2048','.g2048-grid'),('snake','#scv'),('dino','#dnc')]:
+        page.locator('[data-game="'+game+'"]').click()
+        expect(page.locator(element)).to_be_visible()
+        page.keyboard.press('ArrowLeft')
+        page.keyboard.press('Space')
+        page.wait_for_timeout(80)
+        page.locator('#gameBack').click()
+        assert page.locator('[data-game]').count()==4
+    page.select_option('.suite-language','en')
+    page.locator('[data-game="tetris"]').click()
+    expect(page.locator('#gameMount .hint').first).to_contain_text('move')
+    page.locator('#gameBack').click()
+    page.select_option('.suite-language','de')
+    page.screenshot(path=shots/'shared-games.png')
+    page.locator('#gameClose').click()
+    expect(page.locator('#gameModal')).not_to_be_visible()
+    page.locator('.stack-more summary').click()
+    page.locator('#btnHelp').click()
+    expect(page.locator('#stack-technical-details')).to_be_visible()
+    expect(page.locator('#stack-technical-version')).to_contain_text(CURRENT_TAG.removeprefix('v'))
+    page.keyboard.press('Escape')
+    expect(page.locator('#stack-technical-details')).not_to_be_visible()
+    page.locator('.stack-more summary').click()
+    page.locator('#btnSeason').click()
+    assert page.evaluate('localStorage.getItem("nutastack_season")')=='on'
+    page.goto(base+'/nutallm/')
+    assert page.evaluate('localStorage.getItem("nutastack_season")')=='on'
+    page.locator('.stack-more summary').click()
+    expect(page.locator('#btnSeason')).to_contain_text('an')
+    page.locator('#btnSeason').click()
+    assert page.evaluate('localStorage.getItem("nutastack_season")')=='off'
+    page.locator('.stack-more summary').click()
+    page.locator('#stack-workflow-lab').click()
+    page.wait_for_url(base+'/nutaflow/#workflow-lab')
+    expect(page.locator('#nfWorkflowLab')).to_be_visible()
+    page.keyboard.press('Escape')
+    page.goto(base+'/')
+    print('Shared extras, four games, season setting, technical details and workflow link OK',flush=True)
     page.locator("#prism-title").click()
     expect(page.locator("#shared-prism")).to_be_visible()
     for name in ["Alpha","Beta"]:
@@ -151,9 +218,9 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     page.select_option("#operator","eq")
     page.fill("#name","web")
     page.on("dialog",lambda d:d.accept("Test") if d.type=="prompt" else d.accept())
-    page.locator(".stack-context button").first.click()
+    page.locator("main .stack-context button").first.click()
     expect(page.locator("main .stack-context select option")).to_have_count(2)
-    page.locator(".stack-context button").last.click()
+    page.locator("main .stack-context button").last.click()
     page.wait_for_url(base+"/nutapi/live/")
     expect(page.locator("#filters .value")).to_have_value("web")
     expect(page.locator("#url")).to_have_value("")

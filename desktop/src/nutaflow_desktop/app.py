@@ -208,7 +208,7 @@ def create_app(
           </div>
         </details>'''
         nav = '<nav class="stack-navigation" aria-label="NutaStack">' + "".join(links) + information + "</nav>"
-        shell = '<link rel="stylesheet" href="/stack-shell.css">'
+        shell = '<link rel="stylesheet" href="/stack-shell.css"><link rel="stylesheet" href="/stack-extras.css"><script defer src="/stack-extras.js"></script><script defer src="/stack-season.js"></script>'
         html = html.replace("<head>", "<head>" + language_script, 1).replace("</head>", shell + "</head>", 1)
         return re.sub(r"<body(?:\s[^>]*)?>", lambda match: match[0] + nav, html, count=1)
 
@@ -219,6 +219,16 @@ def create_app(
     @app.get('/ai-settings.js')
     async def global_ai_script(request: Request) -> Response:
         return Response((request.app.state.assets_path/'ai-settings.js').read_text(), media_type='application/javascript')
+
+    @app.get('/stack-extras.css')
+    @app.get('/stack-extras.js')
+    @app.get('/stack-season.js')
+    @app.get('/stack-games-core.js')
+    @app.get('/stack-games.js')
+    async def shared_extras_asset(request: Request) -> Response:
+        name=request.url.path.removeprefix('/')
+        kind='text/css' if name.endswith('.css') else 'application/javascript'
+        return Response((request.app.state.assets_path/name).read_text(), media_type=kind)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

@@ -38,8 +38,9 @@ with TemporaryDirectory() as state:
         for product in ("ontap-external-nfs", "foundation-central-appliance", "foundation-central-appliance-v2"):
             assert f"id:'{product}'" in flow
 
-        assert 'id="helpTitle">Technische Details' in flow
-        assert "lokalen SQLite-Datenbank" in flow
+        assert '/stack-extras.js' in flow
+        assert 'id="helpModal"' not in flow
+        assert 'lokalen SQLite-Datenbanken' in client.get('/stack-extras.js').text
         assert all(term not in flow for term in (
             "nkp-mla-2", "kommander-forwardauth", "cncf-distribution-registry",
             "CloudNativePG", 'id="releaseNotes"', "internes Sprachmodell in NKP",

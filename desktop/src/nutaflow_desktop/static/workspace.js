@@ -177,6 +177,7 @@
     mode.className='suite-mode';
     bar.append(mode);
     preferences(bar,mode,picker,info);
+    window.dispatchEvent(new CustomEvent('nutastack-shell-ready'));
     if(byId('simulate') || byId('all-pages')){
       const switching=el('div');
       switching.className='suite-query-mode';
@@ -195,12 +196,6 @@
       // The separate transfer button carries the query, these links switch modes only.
       document.querySelector('#query > p > a[href="/nutapi/"]')?.parentElement.remove();
     }
-    const lab=document.querySelector('header .nf-lab-trigger');
-    if(lab && byId('metaMenu')){
-      lab.className='menu-item';
-      byId('metaMenu').append(lab);
-    }
-
     const activity=page=>{if(id)save(id,undefined,{activity:page}).catch(err=>info.textContent=err.message);};
     if(byId('simulate'))activity('simulation');
     if(byId('all-pages'))activity('live');

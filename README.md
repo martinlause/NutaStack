@@ -55,3 +55,10 @@ NutaLLM runs locally inside NutaStack and uses the shared AI connection. Open �
 Conversations are stored in the local NutaStack data folder. The selected model receives chat messages and relevant tool results. With a remote provider, this data leaves your computer. Diagnostics and read-only queries are available directly. Changes require explicit approval in chat. The full NutaVault knowledge base requires a separate knowledge source.
 
 NutAPI links directly to the German and English documentation at https://nutastack.de/api-bible/ in both the simulator and live view.
+
+
+## Gemeinsames Menü / Shared menu
+
+Minigames, Saison-Effekte und technische Details stehen im Drei-Punkte-Menü der gemeinsamen NutaStack-Navigation. Die Spiele öffnen im NutaStack-Arbeitsbereich. Tetris, 2048, Snake und Dino laufen lokal. Doom und seine versteckte Freischaltung sind in den Standalone-Paketen nicht enthalten. Das Workflow-Lab öffnet über dasselbe Menü die aktuelle NutaFlow-Projektansicht.
+
+Minigames, seasonal effects and technical details are available from the three-dot menu in the shared NutaStack navigation. Games open in the NutaStack workspace. Tetris, 2048, Snake and Dino run locally. Standalone packages do not contain Doom or its hidden unlock. The same menu opens the workflow lab in the current NutaFlow project view.
