@@ -39,7 +39,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_desktop_session_and_local_conversation(self):
         with TemporaryDirectory() as d:
-            store=ConfigStore(data_dir=Path(d),secrets=Secrets())
+            store=ConfigStore(data_dir=Path(d)/'new'/'shared',secrets=Secrets())
             app=create_app(config_store=store,project_store=ProjectStore(Path(d)/'projects.db'))
             with TestClient(app) as c:
                 self.assertEqual(c.get('/nutallm/api/me',headers={'x-forwarded-user':'forged'}).status_code,403)
@@ -53,7 +53,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(r.status_code,200)
                 self.assertIn('Configure the AI connection',r.text)
                 self.assertEqual(c.post('/nutallm/api/chat',json={'message':'hello'},headers={'origin':'https://external.example'}).status_code,403)
-                self.assertTrue((Path(d)/'nutallm.sqlite3').exists())
+                self.assertTrue((Path(d)/'new/shared/nutallm.sqlite3').exists())
                 cfg=store.load();cfg.ai=AIConnection(provider='ollama',base_url='http://127.0.0.1:11434/v1',model='test');store.save(cfg)
                 def answer(request):
                     event={'choices':[{'delta':{'content':'Local answer'},'finish_reason':None}]}

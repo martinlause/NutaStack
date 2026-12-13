@@ -38,6 +38,7 @@ class SharedModel:
 
 
 def create_desktop_llm(store):
+    store.data_dir.mkdir(parents=True, exist_ok=True)
     settings = Settings(_env_file=None, _env_prefix='NUTASTACK_LLM_UNUSED_',
         auth_mode='forwardauth', app_prefix='', db_path=str(store.data_dir/'nutallm.sqlite3'),
         llm_base_url='http://127.0.0.1:11434/v1', llm_model='NutaStack KI-Anbindung',
