@@ -214,11 +214,11 @@ def create_app(
 
     @app.get('/nutallm-desktop.js')
     async def llm_desktop_script():
-        return Response((app.state.assets_path/'nutallm-desktop.js').read_text(), media_type='application/javascript')
+        return Response((app.state.assets_path/'nutallm-desktop.js').read_text(encoding='utf-8'), media_type='application/javascript')
 
     @app.get('/ai-settings.js')
     async def global_ai_script(request: Request) -> Response:
-        return Response((request.app.state.assets_path/'ai-settings.js').read_text(), media_type='application/javascript')
+        return Response((request.app.state.assets_path/'ai-settings.js').read_text(encoding='utf-8'), media_type='application/javascript')
 
     @app.get('/stack-extras.css')
     @app.get('/stack-extras.js')
@@ -228,7 +228,7 @@ def create_app(
     async def shared_extras_asset(request: Request) -> Response:
         name=request.url.path.removeprefix('/')
         kind='text/css' if name.endswith('.css') else 'application/javascript'
-        return Response((request.app.state.assets_path/name).read_text(), media_type=kind)
+        return Response((request.app.state.assets_path/name).read_text(encoding='utf-8'), media_type=kind)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
