@@ -14,11 +14,16 @@ window.addEventListener('nutastack-language-change',()=>showStatus(currentConnec
 function showStatus(connection) {
   currentConnection=connection;
   const de=['de','hes'].includes(window.NutaStackLanguage.get());
-  const labels = de ? {ready: 'Verbunden. Ergebnisse stehen in den Werkzeugen bereit oder werden noch gesammelt.',
+  const labels = de ? {ready: 'Verbunden',
     loading: 'Prism-Daten werden eingelesen …', failed: 'Verbindung fehlgeschlagen.'} :
     {ready:'Connected', loading:'Loading Prism data …', failed:'Connection failed.'};
   statusLine.textContent = labels[connection?.status] || window.suiteText('Nicht verbunden','Disconnected');
   if (connection?.errors?.length) statusLine.textContent += (de?' Fehlgeschlagen: ':' Failed: ') + connection.errors.join(', ');
+  statusLine.dataset.state = {ready: connection?.errors?.length ? 'error' : 'ok', loading: 'busy', failed: 'error'}[connection?.status] || 'missing';
+}
+function showError(error) {
+  statusLine.textContent = error.message;
+  statusLine.dataset.state = 'error';
 }
 
 prismRequest('/api/desktop/prism/profiles').then(profiles => {
@@ -28,8 +33,8 @@ prismRequest('/api/desktop/prism/profiles').then(profiles => {
     fields.host.disabled = fields.username.disabled = fields.tls.disabled = Boolean(selected);
     fields.password.value = '';
   };
-}).catch(error => { statusLine.textContent = error.message; });
-prismRequest(endpoint).then(showStatus).catch(error => { statusLine.textContent = error.message; });
+}).catch(showError);
+prismRequest(endpoint).then(showStatus).catch(showError);
 
 form.onsubmit = async event => {
   event.preventDefault();
@@ -44,7 +49,7 @@ form.onsubmit = async event => {
     fields.password.value = '';
     showStatus(await request);
   } catch (error) {
-    statusLine.textContent = error.message;
+    showError(error);
   } finally {
     button.disabled = false;
   }
@@ -52,5 +57,5 @@ form.onsubmit = async event => {
 
 document.getElementById('prism-disconnect').onclick = async () => {
   try { showStatus(await prismRequest(endpoint, {method: 'DELETE'})); }
-  catch (error) { statusLine.textContent = error.message; }
+  catch (error) { showError(error); }
 };
