@@ -41,7 +41,7 @@ def create_desktop_llm(store):
     settings = Settings(_env_file=None, _env_prefix='NUTASTACK_LLM_UNUSED_',
         auth_mode='forwardauth', app_prefix='', db_path=str(store.data_dir/'nutallm.sqlite3'),
         llm_base_url='http://127.0.0.1:11434/v1', llm_model='NutaStack KI-Anbindung',
-        actions_enabled=False, mcp_token=SecretStr(''), prism_host='', nutavault_url='')
+        actions_enabled=True, mcp_token=SecretStr(''), prism_host='', nutavault_url='')
     app = create_app(settings=settings,llm=SharedModel(store))
     @app.middleware('http')
     async def current_model(request, call_next):

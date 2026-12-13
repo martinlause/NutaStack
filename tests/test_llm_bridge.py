@@ -46,7 +46,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                 c.get('/desktop/session?token=development')
                 me=c.get('/nutallm/api/me').json()
                 self.assertEqual(me['user'],'desktop')
-                self.assertFalse(me['actions_enabled'])
+                self.assertTrue(me['actions_enabled'])
                 self.assertNotIn('DemoLab',json.dumps(me))
                 self.assertEqual(me['model'],'KI-Anbindung einrichten')
                 r=c.post('/nutallm/api/chat',json={'message':'Hello'})
