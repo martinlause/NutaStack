@@ -152,7 +152,7 @@ class LLMClient:
         headers = (
             {"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION}
             if s.llm_provider == "anthropic"
-            else {"Authorization": f"Bearer {key}"}
+            else ({"Authorization": f"Bearer {key}"} if key else {})
         )
         return httpx.AsyncClient(
             base_url=s.llm_base_url.rstrip("/"),

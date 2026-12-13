@@ -35,7 +35,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(next(x['text'] for x in result if x['type']=='content'),'ready')
                 self.assertEqual(str(requests[-1].url),url+'/chat/completions')
                 self.assertEqual(json.loads(requests[-1].content)['model'],model)
-                if provider=='ollama': self.assertNotIn('test-secret',requests[-1].headers.get('authorization',''))
+                if provider=='ollama': self.assertNotIn('authorization',requests[-1].headers)
 
     async def test_desktop_session_and_local_conversation(self):
         with TemporaryDirectory() as d:
