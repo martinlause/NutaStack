@@ -4,6 +4,7 @@ import json
 import re
 import sqlite3
 import uuid
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -42,7 +43,7 @@ class ProjectStore:
         return connection
 
     def _initialize(self) -> None:
-        with self.connect() as connection:
+        with closing(self.connect()) as connection, connection:
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS projects (
@@ -58,7 +59,7 @@ class ProjectStore:
             connection.execute("CREATE INDEX IF NOT EXISTS projects_updated_idx ON projects(updated_at DESC)")
 
     def list(self) -> list[dict[str, Any]]:
-        with self.connect() as connection:
+        with closing(self.connect()) as connection, connection:
             rows = connection.execute(
                 "SELECT id, name, created_at, updated_at, last_opened_at FROM projects ORDER BY updated_at DESC"
             ).fetchall()
@@ -68,7 +69,7 @@ class ProjectStore:
         project_id = str(uuid.uuid4())
         now = utc_now()
         clean = sanitize_project(data)
-        with self.connect() as connection:
+        with closing(self.connect()) as connection, connection:
             connection.execute(
                 "INSERT INTO projects(id, name, data, created_at, updated_at, last_opened_at) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
@@ -84,7 +85,7 @@ class ProjectStore:
         return self.get(project_id)
 
     def get(self, project_id: str, *, touch: bool = False) -> dict[str, Any]:
-        with self.connect() as connection:
+        with closing(self.connect()) as connection, connection:
             if touch:
                 connection.execute("UPDATE projects SET last_opened_at = ? WHERE id = ?", (utc_now(), project_id))
             row = connection.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
@@ -99,7 +100,7 @@ class ProjectStore:
         next_name = name.strip() if name is not None and name.strip() else current["name"]
         next_data = sanitize_project(data) if data is not None else current["data"]
         now = utc_now()
-        with self.connect() as connection:
+        with closing(self.connect()) as connection, connection:
             connection.execute(
                 "UPDATE projects SET name = ?, data = ?, updated_at = ? WHERE id = ?",
                 (next_name, json.dumps(next_data, ensure_ascii=False), now, project_id),
@@ -111,6 +112,6 @@ class ProjectStore:
         return self.create(f"{current['name']} (Kopie)", current["data"])
 
     def delete(self, project_id: str) -> bool:
-        with self.connect() as connection:
+        with closing(self.connect()) as connection, connection:
             cursor = connection.execute("DELETE FROM projects WHERE id = ?", (project_id,))
         return cursor.rowcount > 0

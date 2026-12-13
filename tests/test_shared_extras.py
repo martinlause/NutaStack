@@ -7,6 +7,29 @@ from nutaflow_desktop.config_store import ConfigStore
 from nutaflow_desktop.projects import ProjectStore
 
 class ExtrasTests(TestCase):
+    def test_project_connections_close_after_each_operation(self):
+        class TrackedStore(ProjectStore):
+            def __init__(self,path):
+                self.connections=[]
+                super().__init__(path)
+            def connect(self):
+                connection=super().connect()
+                self.connections.append(connection)
+                return connection
+        import sqlite3
+        with TemporaryDirectory() as directory:
+            store=TrackedStore(Path(directory)/'projects.db')
+            project=store.create('Test',{'app':'NutaFlow'})
+            store.get(project['id'])
+            store.update(project['id'],name='Renamed')
+            store.duplicate(project['id'])
+            store.list()
+            store.delete(project['id'])
+            self.assertGreater(len(store.connections),5)
+            for connection in store.connections:
+                with self.assertRaises(sqlite3.ProgrammingError):
+                    connection.execute('SELECT 1')
+
     def test_removed_game_code_and_shared_asset_routes(self):
         root=Path(__file__).resolve().parents[1]
         flow=(root/'live-source/static-index.html').read_text(encoding='utf-8')
