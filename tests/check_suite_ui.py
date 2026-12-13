@@ -12,6 +12,12 @@ from nutaflow_desktop.config_store import ConfigStore
 from nutaflow_desktop.launcher import bound_loopback_socket, load_nutadoc
 from nutaflow_desktop.projects import ProjectStore
 
+class MemorySecrets:
+    def __init__(self):self.values={}
+    def get_password(self,service,account):return self.values.get((service,account))
+    def set_password(self,service,account,value):self.values[service,account]=value
+    def delete_password(self,service,account):self.values.pop((service,account),None)
+
 root = Path(__file__).resolve().parents[1]
 with TemporaryDirectory() as temp, sync_playwright() as playwright:
     browser = playwright.chromium.launch(headless=True, executable_path=os.getenv("CHROME"))
@@ -20,7 +26,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
         listener, port = bound_loopback_socket()
         host = f"127.0.0.1:{port}"
         app = create_app(
-            config_store=ConfigStore(data_dir=state),
+            config_store=ConfigStore(data_dir=state,secrets=MemorySecrets()),
             project_store=ProjectStore(state / "projects.sqlite3"),
             frontend_path=root / "live-source/static-index.html",
             vendor_path=root / "public-release/nutaflow-standalone/vendor",
@@ -61,15 +67,38 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     page.wait_for_timeout(1200)
     assert not errors,errors
     expect(page.locator("#meta")).to_contain_text("desktop")
-    page.screenshot(path="/private/tmp/stack040/llm.png")
     for code in ['en','de']:
         page.select_option('.suite-language',code)
         expect(page.locator('html')).to_have_attribute('lang',code)
-    page.get_by_role('link',name='KI-Anbindung / Ollama',exact=True).click()
-    page.wait_for_selector('#nfAiProvider')
-    page.select_option('#nfAiProvider','ollama')
-    expect(page.locator('#nfAiUrl')).to_have_value('http://127.0.0.1:11434/v1')
+    assert page.locator('.ns-actions a[href*="settings=ai"]').count()==0
+    page.locator('.suite-ai').click()
+    page.wait_for_url(base+'/#ai-settings')
+    expect(page.locator('#global-ai-form')).to_be_visible()
+    page.select_option('#global-ai-form [name=provider]','ollama')
+    expect(page.locator('#global-ai-form [name=base_url]')).to_have_value('http://127.0.0.1:11434/v1')
+    page.fill('#global-ai-form [name=model]','local-test-model')
+    page.select_option('.suite-language','en')
+    expect(page.locator('#ai-save')).to_have_text('Save for all tools')
+    expect(page.locator('#global-ai-form [name=model]')).to_have_value('local-test-model')
+    page.locator('#ai-save').click()
+    expect(page.locator('#ai-status')).to_have_text('AI connection saved for all tools.')
+    page.reload()
+    expect(page.locator('#global-ai-form [name=model]')).to_have_value('local-test-model')
+    page.set_viewport_size(dict(width=390,height=890))
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    page.screenshot(path=shots/'global-ai-settings.png')
+    page.set_viewport_size(dict(width=1366,height=890))
+    page.once('dialog',lambda dialog:dialog.accept())
+    page.locator('#ai-delete').click()
+    expect(page.locator('#ai-status')).to_have_text('Shared AI connection removed.')
+    page.goto(base+'/nutaflow/?settings=ai')
+    page.wait_for_url(base+'/#ai-settings')
+    expect(page.locator('#global-ai-form')).to_be_visible()
+    page.goto(base+'/nutaflow/')
+    assert page.locator('.nf-desktop-tools button').count()==1
+    assert page.locator('#nfAI').count()==0
     page.goto(base+'/')
+    page.select_option('.suite-language','de')
     page.locator("#prism-title").click()
     expect(page.locator("#shared-prism")).to_be_visible()
     for name in ["Alpha","Beta"]:

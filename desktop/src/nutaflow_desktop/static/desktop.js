@@ -122,30 +122,16 @@
     };
   }
 
-  async function showAI(){
-    const dlg=dialog('nfAI','Eigenes KI-Modell anbinden');const body=dlg.querySelector('.nf-desktop-body');
-    body.innerHTML='<div class="nf-desktop-grid"><div class="nf-desktop-field"><label>Anbieter</label><select id="nfAiProvider"><option value="openai">OpenAI-kompatibel (OpenAI oder kompatible API)</option><option value="ollama">Ollama (lokal)</option><option value="anthropic">Anthropic Claude</option><option value="gemini">Google Gemini</option></select></div><div class="nf-desktop-field"><label>Friendly Name</label><input id="nfAiName" placeholder="Meine KI"></div><div class="nf-desktop-field wide"><label>Basis-URL</label><input id="nfAiUrl" placeholder="https://api.openai.com/v1"></div><div class="nf-desktop-field"><label>Modell</label><input id="nfAiModel" placeholder="gpt-5.2, qwen…, claude…, gemini…"></div><div class="nf-desktop-field"><label>API-Schlüssel (leer = gespeicherten verwenden)</label><input id="nfAiKey" type="password" autocomplete="off"></div><div class="nf-desktop-field"><label><input id="nfAiVerify" type="checkbox" checked> TLS-Zertifikat prüfen</label></div><div class="nf-desktop-field"><label><input id="nfAiSave" type="checkbox" checked> Konfiguration und Schlüssel lokal speichern</label></div></div><div class="nf-desktop-actions"><button class="btn secondary" data-test>Verbindung testen</button><button class="btn" data-save>KI speichern</button><button class="btn warn" data-delete>Konfiguration entfernen</button></div><div class="nf-desktop-status"></div><p class="nf-desktop-note">API-Schlüssel liegen ausschließlich im Betriebssystem-Schlüsselbund und werden nie in Projekt-JSON-Dateien exportiert. Diese Verbindung wird auch von NutaLLM verwendet. Für Ollama muss das gewählte Modell lokal installiert und Ollama gestartet sein.</p>';
-    const provider=body.querySelector('#nfAiProvider'),name=body.querySelector('#nfAiName'),url=body.querySelector('#nfAiUrl'),model=body.querySelector('#nfAiModel'),key=body.querySelector('#nfAiKey'),verify=body.querySelector('#nfAiVerify'),save=body.querySelector('#nfAiSave'),info=body.querySelector('.nf-desktop-status');
-    provider.addEventListener('change',()=>{if(provider.value==='ollama'){url.value='http://127.0.0.1:11434/v1';model.value='qwen3:8b';key.value='';}});
-    const payload=()=>({provider:provider.value,name:name.value.trim(),base_url:url.value.trim(),model:model.value.trim(),verify_tls:verify.checked,api_key:key.value,save_secret:save.checked});
-    try{const saved=await api('/api/desktop/ai');provider.value=saved.provider||'openai';name.value=saved.name||'';url.value=saved.base_url||'';model.value=saved.model||'';verify.checked=saved.verify_tls!==false}catch(e){}
-    body.querySelector('[data-test]').onclick=async()=>{status(info,'Teste Verbindung…');try{await api('/api/desktop/ai/test',{method:'POST',body:JSON.stringify(payload())});status(info,'KI-Verbindung funktioniert.',true)}catch(e){status(info,e.message,false)}};
-    body.querySelector('[data-save]').onclick=async()=>{try{await api('/api/desktop/ai',{method:'PUT',body:JSON.stringify(payload())});key.value='';document.getElementById('sec-ai').hidden=false;status(info,'KI-Konfiguration gespeichert. „Aus Text übernehmen“ ist jetzt aktiv.',true)}catch(e){status(info,e.message,false)}};
-    body.querySelector('[data-delete]').onclick=async()=>{if(!confirm('Gespeicherte KI-Konfiguration und Schlüssel entfernen?'))return;await fetch('/api/desktop/ai',{method:'DELETE'});document.getElementById('sec-ai').hidden=true;status(info,'KI-Konfiguration entfernt.',true)};
-    dlg.showModal();
-  }
-
   function installToolbar(){
     const host=document.querySelector('body>header');
     if(!host)return;
     const tools=document.createElement('div');
     tools.className='nf-desktop-tools';
-    const projects=button('Lokale Projekte'),ai=button('KI anbinden');
+    const projects=button('Lokale Projekte');
     projects.onclick=renderProjects;
-    ai.onclick=showAI;
-    tools.append(projects,ai);
+    tools.append(projects);
     host.appendChild(tools);
     const hint=document.getElementById('aiHint');if(hint)hint.textContent='Verwendet dein in NutaStack konfiguriertes lokales oder Cloud-Modell. Es werden nur Werte vorgeschlagen, die wörtlich im Text stehen.';
   }
-  document.addEventListener('DOMContentLoaded',()=>{installToolbar();installPrismProfiles();if(new URLSearchParams(location.search).get('settings')==='ai')showAI()});
+  document.addEventListener('DOMContentLoaded',()=>{installToolbar();installPrismProfiles()});
 })();

@@ -71,6 +71,12 @@
       };
     }
     if(language)bar.append(select);
+    if(window.nutaStackDesktopLanguage){
+      const ai=label('a','KI-Anbindung','AI connection');
+      ai.href='/#ai-settings';
+      ai.className='suite-ai';
+      bar.append(ai);
+    }
     function translate(){
       if(language)select.value=language.get();
       select.setAttribute('aria-label',t('Sprache','Language'));

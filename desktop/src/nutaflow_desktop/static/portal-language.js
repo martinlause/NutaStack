@@ -39,7 +39,7 @@
     disconnect: 'Disconnect',
     local: 'All project data stays on this device.',
     updates: 'Check for updates',
-    ai: 'Settings · External AI',
+    ai: 'AI connection',
     license: 'MIT license',
   };
   const original = new Map(

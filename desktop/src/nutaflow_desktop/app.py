@@ -216,6 +216,10 @@ def create_app(
     async def llm_desktop_script():
         return Response((app.state.assets_path/'nutallm-desktop.js').read_text(), media_type='application/javascript')
 
+    @app.get('/ai-settings.js')
+    async def global_ai_script(request: Request) -> Response:
+        return Response((request.app.state.assets_path/'ai-settings.js').read_text(), media_type='application/javascript')
+
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
@@ -423,6 +427,8 @@ def create_app(
 
     @app.get("/nutaflow/", response_class=HTMLResponse)
     async def nutaflow_index(request: Request) -> HTMLResponse:
+        if request.query_params.get('settings') == 'ai':
+            return RedirectResponse('/#ai-settings',status_code=303)
         path = request.app.state.frontend_path
         if path is None or not path.is_file():
             raise HTTPException(500, "NutaFlow-Oberfläche fehlt")
@@ -845,7 +851,7 @@ def create_app(
     @app.post("/api/desktop/ai/test")
     async def test_ai(data: AIInput, request: Request) -> dict[str, str]:
         connection = _provider_connection(data, request.app.state.config_store)
-        if not connection.api_key and data.save_secret:
+        if not connection.api_key and data.save_secret and connection.provider != "ollama":
             connection = ProviderConnection(
                 connection.provider,
                 connection.base_url,
