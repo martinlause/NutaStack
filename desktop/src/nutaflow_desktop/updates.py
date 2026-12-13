@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 import httpx
 
-CURRENT_TAG = "v0.5.2"
+CURRENT_TAG = "v0.5.3"
 REPOSITORY = "martinlause/NutaStack"
 RELEASES = f"https://github.com/{REPOSITORY}/releases"
 LATEST = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
