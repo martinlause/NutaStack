@@ -47,18 +47,7 @@
       console.warn('NutaStack Prism-Status:', error);
     }
   });
-  function installHome(){
-    if(document.getElementById('nsHome'))return;
-    const actions=document.querySelector('.ns-actions');
-    if(!actions)return;
-    const home=document.createElement('button');
-    home.type='button';home.id='nsHome';home.className='ns-btn secondary small';home.textContent='⌂ NutaStack';
-    home.title='Zurück zum NutaStack-Einstieg';
-    home.onclick=()=>{location.href='/'};
-    actions.insertBefore(home,actions.firstChild);
-  }
   async function init(){
-    installHome();
     const host=document.getElementById('host');
     const user=document.getElementById('username');
     const verify=document.getElementById('verifySsl');

@@ -1,70 +1,85 @@
-.stack-navigation {
-  --stack-bg: #0c1723;
-  --stack-line: #283c50;
-  --stack-text: #f0f6ff;
-  --stack-muted: #a7bbce;
-  --stack-accent: #65d9e8;
-  box-sizing: border-box;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .35rem clamp(.35rem, 2vw, 1.5rem);
-  min-height: 3.25rem;
-  padding: .375rem max(1rem, (100% - 72rem) / 2);
-  background: var(--stack-bg);
-  border-bottom: 1px solid var(--stack-line);
-  font: 600 .875rem/1.25 system-ui, sans-serif;
+/* Shared on desktop and NKP. Keep tool-specific colours for diagrams and status. */
+:root[data-suite] {
+  --suite-bg:#0a111c; --suite-panel:#111c2a; --suite-raised:#182638;
+  --suite-line:#2a3a4e; --suite-field:#0d1724;
+  --suite-ink:#eff5fc; --suite-muted:#aabbd0;
+  --suite-action:#63ded0; --suite-on:#062927; --suite-selected:#163739;
+  --suite-font:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --suite-gutter:clamp(16px,3vw,44px);
+  --suite-radius:14px;
+  color-scheme:dark;
+  scroll-padding-top:84px;
 }
-.stack-navigation a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2rem;
-  padding: .35rem .7rem;
-  color: var(--stack-muted);
-  border-radius: .375rem;
-  text-decoration: none;
-  white-space: nowrap;
+:root[data-suite][data-stack-mode=light] {
+  --suite-bg:#f3f6fa; --suite-panel:#fff; --suite-raised:#edf3f8;
+  --suite-line:#ccd8e3; --suite-field:#f9fbfd;
+  --suite-ink:#142438; --suite-muted:#485e73;
+  --suite-action:#00695f; --suite-on:#fff; --suite-selected:#ddf4ef;
+  color-scheme:light;
 }
-.stack-navigation a:first-child { color: var(--stack-text); font-weight: 750; }
-.stack-navigation a:hover { color: var(--stack-text); background: #192b3d; }
-.stack-navigation a[aria-current="page"] { color: var(--stack-accent); background: #152b39; }
-.stack-navigation a:focus-visible { outline: 2px solid var(--stack-accent); outline-offset: 2px; }
-@media (max-width: 440px) {
-  .stack-navigation { gap: .125rem; padding-inline: .5rem; }
-  .stack-navigation a { padding-inline: .45rem; }
+:root[data-suite][data-stack-mode] {
+  --canvas:var(--suite-bg); --bg:var(--suite-bg); --panel:var(--suite-panel);
+  --panel2:var(--suite-raised); --surface:var(--suite-panel); --surface-2:var(--suite-raised);
+  --control:var(--suite-field); --field:var(--suite-field); --hover:var(--suite-raised);
+  --line:var(--suite-line); --border:var(--suite-line); --text:var(--suite-ink);
+  --text2:var(--suite-muted); --muted:var(--suite-muted); --ink:var(--suite-ink);
+  --accent:var(--suite-action); --on-accent:var(--suite-on); --cyan:var(--suite-action);
+  --sans:var(--suite-font);
+  background:var(--suite-bg); color:var(--suite-ink);
 }
-
-:root[data-stack-surface="nutapi"][data-theme="dark"] {
-  --bg: #08121d;
-  --surface: #0f1c2a;
-  --surface-2: #152739;
-  --text: #eef5ff;
-  --muted: #a8bbce;
-  --line: #2a4055;
-  --accent: #65d9e8;
+html[data-suite][data-stack-mode] body {
+  margin:0; background:var(--suite-bg); color:var(--suite-ink); font-family:var(--suite-font);
 }
-.stack-api-simulator > .topbar {
-  position: static;
-  width: min(72rem, calc(100% - 2rem));
-  margin: .5rem auto 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
+html[data-suite] body::before {display:none}
+html[data-suite] body :is(button,input,select,textarea,summary,a,[tabindex]):focus-visible {
+  outline:3px solid var(--suite-action); outline-offset:3px;
 }
-.stack-api-simulator > .topbar .navrow { display: flex; justify-content: flex-end; width: 100%; }
-.stack-api-simulator > .topbar .brand,
-.stack-api-simulator main .hero .eyebrow { display: none; }
-.stack-api-simulator main { padding-top: 0; }
-.stack-api-simulator main .hero { margin-top: .5rem; }
-.stack-api-simulator main .hero h1 { font-size: 2.5rem; }
-.stack-api-simulator main .hero .notice { border: 1px solid var(--line); border-radius: .65rem; }
-@media (max-width: 440px) {
-  .stack-api-simulator main .hero h1 { font-size: 2rem; }
+html[data-suite] :is(button,select,summary):not(:disabled){cursor:pointer}
+html[data-suite] :is(input[type=checkbox],input[type=radio]){accent-color:var(--suite-action)}
+html[data-suite] .stack-navigation {
+  --stack-text:var(--suite-ink); --stack-muted:var(--suite-muted); --stack-line:var(--suite-line);
+  --stack-accent:var(--suite-action); --stack-bg:var(--suite-panel);
+  display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center;
+  position:sticky; top:0; z-index:90; padding:10px var(--suite-gutter);
+  background:var(--suite-panel); color:var(--suite-ink); border-bottom:1px solid var(--suite-line);
+  font:550 14px/1.35 var(--suite-font); box-sizing:border-box;
 }
-
+.stack-navigation *, .stack-recent * {box-sizing:border-box}
+.stack-links,.stack-context {display:flex; align-items:center; gap:6px; min-width:0}
+.stack-icon {
+  width:18px; height:18px; flex:none; stroke:currentColor; stroke-width:1.75;
+  fill:none; stroke-linecap:round; stroke-linejoin:round;
+}
+.stack-navigation .stack-links a {
+  display:flex; align-items:center; gap:8px; padding:0 12px; min-height:38px;
+  font:inherit; border-radius:9px; color:var(--suite-muted); text-decoration:none;
+}
+.stack-navigation .stack-links a:first-child {
+  font-size:17px; font-weight:730; letter-spacing:-.035em; color:var(--suite-ink);
+  margin-right:12px; padding-left:6px;
+}
+.stack-links a:first-child svg {color:var(--suite-action); width:24px; height:24px}
+.stack-navigation .stack-links a:hover {color:var(--suite-ink); background:var(--suite-raised)}
+.stack-navigation .stack-links a[aria-current] {background:var(--suite-selected); color:var(--suite-action)}
+.stack-navigation .stack-context {margin-left:auto; flex:1; justify-content:flex-end; gap:8px}
+html[data-suite] .stack-context :is(select,button), .stack-recent button {
+  display:block; font:550 13px/1.4 var(--suite-font);
+  min-height:36px; height:auto; width:auto; min-width:0; max-width:100%;
+  margin:0; padding:6px 9px; border:1px solid var(--suite-line); border-radius:8px;
+  background:var(--suite-field); color:var(--suite-ink); cursor:pointer; overflow-wrap:anywhere;
+  box-shadow:none; text-transform:none; letter-spacing:normal;
+}
+html[data-suite] .stack-context select.suite-project {max-width:16rem; flex:0 1 auto; min-width:7rem}
+html[data-suite] .stack-context :is(.suite-mode,.suite-language) {flex:none}
+.stack-context .suite-info {
+  flex:0 1 auto; max-width:21rem; font-size:12px; color:var(--suite-muted); overflow-wrap:anywhere;
+}
+.stack-context .suite-info:empty {display:none}
+.stack-context button:disabled {opacity:.55; cursor:not-allowed}
+.stack-context :is(button,select):hover:not(:disabled), .stack-recent button:hover {
+  border-color:var(--suite-action); background:var(--suite-selected)
+}
 .stack-navigation .stack-version {
-  margin-inline-start: auto;
   position: relative;
 }
 .stack-navigation .stack-version summary {
@@ -102,46 +117,294 @@
 .stack-navigation .stack-version-panel p { margin: .35rem 0 .45rem; color: var(--stack-muted); }
 .stack-navigation .stack-version-panel a { padding-inline: .35rem; color: var(--stack-accent); }
 .stack-navigation .stack-version-number { font-variant-numeric: tabular-nums; }
+.stack-version-panel a {color:var(--suite-action)}
+@media(max-width:1240px) {
+  .stack-links a:not(:first-child) svg {display:none}
+  .stack-navigation .stack-links a {padding-inline:8px}
+  .stack-navigation .stack-links a:first-child {margin:0}
+}
+@media(max-width:1050px) {
+  html[data-suite] .stack-navigation {gap:6px 10px; padding-block:8px}
+  .stack-navigation .stack-context {order:2; flex:1 0 100%; justify-content:flex-start; flex-wrap:wrap}
+  .stack-navigation .suite-mode {margin-left:auto!important}
+  .stack-navigation .stack-version {margin-left:auto}
+  html[data-suite] {scroll-padding-top:125px}
+}
+@media(max-width:660px) {
+  html[data-suite] .stack-navigation {padding-inline:10px; position:relative}
+  .stack-navigation .stack-links {flex:1; justify-content:space-between; gap:1px}
+  .stack-navigation .stack-links a,.stack-navigation .stack-links a:first-child {
+    font-size:clamp(12px,3vw,14px); padding-inline:4px; min-height:38px;
+  }
+  .stack-links a:first-child svg {display:none}
+  .stack-context .suite-info {order:4; flex:1 0 100%; max-width:none}
+  html[data-suite] .stack-context select {padding-inline:5px; font-size:13px}
+  html[data-suite] .stack-context select.suite-project {flex:1 1 4rem; min-width:0}
+  .stack-navigation .stack-context {gap:5px}
+  html[data-suite] {scroll-padding-top:12px}
+}
+@media(pointer:coarse) {
+  html[data-suite] .stack-context :is(select,button), .stack-navigation .stack-links a {min-height:44px}
+}
+@media print {
+  html[data-suite] .stack-navigation, .stack-context {display:none}
+}
+@media(prefers-reduced-motion:reduce) {
+  html[data-suite],html[data-suite] * {scroll-behavior:auto!important; transition:none!important; animation:none!important}
+}
 
-.stack-context,.stack-recent>div {
-  display:flex; flex-wrap:wrap; align-items:center; gap:.6rem 1rem;
-  font:500 .85rem/1.45 system-ui,sans-serif;
+/* Portal */
+[data-suite=NutaStack] .overview {padding:36px 0 24px}
+[data-suite=NutaStack] .overview h1 {font-size:clamp(27px,3vw,34px)}
+[data-suite=NutaStack] .overview .lead {font-size:15px; margin-top:6px}
+[data-suite=NutaStack] .stack-language label {display:none}
+[data-suite=NutaStack] .workspace {gap:18px; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch}
+[data-suite=NutaStack] .workspace > section:only-of-type {grid-column:1/-1}
+[data-suite=NutaStack] .panel {padding:20px; border-radius:var(--suite-radius); border:1px solid var(--suite-line); background:var(--suite-panel)}
+[data-suite=NutaStack] .tool-list .tool {grid-template-columns:42px minmax(0,1fr) auto; gap:2px 14px; padding:15px 8px; border-radius:10px}
+[data-suite=NutaStack] .tool-list .tool .stack-icon {
+  grid-column:1; grid-row:1/3; width:42px; height:42px; padding:10px;
+  background:var(--suite-selected); border-radius:12px;
 }
-.stack-context {
-  padding:.55rem max(1rem,(100% - 72rem)/2); background:#101f30; color:#c4d6e5;
-  border-bottom:1px solid #284158;
+[data-suite=NutaStack] .tool-list .tool svg:last-child {grid-column:3; color:var(--suite-muted)}
+[data-suite=NutaStack] .tool-list .tool p {grid-column:2; line-height:1.45}
+[data-suite=NutaStack] .tool-list .tool:hover svg:last-child {color:var(--suite-action)}
+[data-suite=NutaStack] .connection {grid-column:1/-1}
+[data-suite=NutaStack] .connection summary {font-weight:650}
+[data-suite=NutaStack] .updates {display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:18px}
+[data-suite=NutaStack] .update-actions {margin:0 0 0 auto}
+[data-suite=NutaStack] .updates p {flex-basis:100%; margin:0}
+[data-suite=NutaStack] .updates p:empty {display:none}
+.stack-recent {font:500 14px/1.5 var(--suite-font); min-width:0; overflow-wrap:anywhere}
+.stack-recent h2 {margin:0; font-size:18px}
+.stack-recent>div:first-of-type {display:grid; grid-template-columns:repeat(4,1fr); gap:8px; padding:14px 0}
+.stack-metric {display:grid; align-content:start; color:var(--suite-muted); font-size:13px}
+.stack-metric strong {font-size:23px; font-variant-numeric:tabular-nums; color:var(--suite-ink)}
+.stack-activity {display:flex; align-items:center; gap:6px 10px; flex-wrap:wrap; border-top:1px solid var(--suite-line); padding:12px 0}
+.stack-activity button:first-child {color:var(--suite-action); background:var(--suite-selected); border-color:transparent}
+.stack-activity time,.stack-activity p {color:var(--suite-muted); font-size:13px}
+.stack-activity details {margin-left:auto}
+.stack-activity details[open] {flex-basis:100%}
+.stack-recent summary {font-size:13px; padding:6px 0}
+html[data-suite=NutaStack][data-stack-mode] body .ns-main {padding-top:0}
+html[data-suite=NutaStack][data-stack-mode] body .ns-main .hero {margin:0; min-height:0;padding-block:26px; background:none; box-shadow:none}
+[data-suite=NutaStack] .ns-main .hero h1 {font:700 30px/1.2 var(--suite-font); color:var(--suite-ink); letter-spacing:-.03em}
+[data-suite=NutaStack] .hero .ns-eyebrow {display:none}
+[data-suite=NutaStack] .ns-main .stack-recent {margin:0 0 20px}
+@media(max-width:840px) {
+  [data-suite=NutaStack] .workspace {grid-template-columns:minmax(0,1fr)}
+  [data-suite=NutaStack] .overview {padding:22px 0 16px}
+  [data-suite=NutaStack] .panel {padding:16px}
+  [data-suite=NutaStack] .update-actions {margin:0}
+  .stack-recent>div:first-of-type {grid-template-columns:repeat(2,1fr)}
+  .stack-metric {display:flex; align-items:center; gap:8px}
 }
-.stack-context select,.stack-context button,.stack-recent button {
-  width:auto; max-width:100%; min-height:38px; border:1px solid #446078;
-  border-radius:9px; background:#162b40; color:#e4f6ff; font:inherit;
-  padding:.35rem .65rem; cursor:pointer; overflow-wrap:anywhere;
+
+/* Each tool keeps its own task actions. The suite handles navigation and preferences. */
+html[data-suite] :is(#themeToggle,#nsLookToggle,#nfLookToggle,#btnThemeToggle,#versionTag) {display:none!important}
+html[data-suite]:has(.suite-language) :is(#btnLangToggle,#nsLang,[data-nuta-language]) {display:none!important}
+html[data-suite] #stackSwitch {display:none}
+html[data-suite][data-stack-mode] :is(.ns-header,body.nf-nkp>header),
+html[data-suite=NutaFlow][data-stack-mode] body>header {
+  position:relative; top:auto; z-index:12; min-height:0; gap:10px; padding:10px var(--suite-gutter);
+  background:var(--suite-bg); border:0; border-bottom:1px solid var(--suite-line);
+  box-shadow:none; backdrop-filter:none; flex-wrap:wrap;
 }
-.stack-context select:last-child {margin-inline-start:auto}
-.stack-context :focus-visible,.stack-recent button:focus-visible {outline:3px solid #16aec0;outline-offset:2px}
-.stack-recent>div {padding:.6rem 0}
-.stack-context strong,.stack-recent strong {color:#58d4c7}
-:root[data-stack-mode=light] :is(.stack-context,.stack-navigation,.stack-recent button,.stack-context select,.stack-context button) {
-  background:#f3f7fb;color:#193950;border-color:#b8cbd8;--stack-muted:#36546c;--stack-text:#183b50;
+html[data-suite][data-stack-mode] :is(.ns-title,body>header h1) {
+  font:700 19px/1.3 var(--suite-font); letter-spacing:-.03em; color:var(--suite-ink);
+  background:none; -webkit-text-fill-color:currentColor; margin:0;
 }
-:root[data-stack-mode=light] .stack-context strong {color:#096858}
-@media print {.stack-context {display:none}}
-:root[data-stack-mode=light]:has(#tools-title) {
-  color-scheme:light; --canvas:#f3f7fb; --surface:#fff; --control:#fff; --hover:#e5f1f7;
-  --border:#bfceda; --text:#122939; --muted:#43586a; --accent:#006872; --accent-hover:#005258; --on-accent:#fff;
+html[data-suite][data-stack-mode] :is(.ns-btn,.btn):not(.warn,.danger,.remove,.error) {
+  font-family:var(--suite-font); font-weight:600; letter-spacing:0;
+  border-radius:9px; box-shadow:none; transform:none;
 }
-:root[data-stack-mode=light] .stack-navigation a[aria-current=page] {background:#d6eaf1;color:#094b5e}
-:root[data-stack-mode=light] .stack-version-panel {background:#fff;color:#183b50;--stack-accent:#006675}
-:root[data-stack-mode=dark]:has(#all-pages),
-:root[data-stack-mode=dark]:has(#all-pages) :is(header,.card,.panel,select,input,textarea,pre,td,th) {
-  color-scheme:dark; background:#101f30;color:#e4f6ff;border-color:#446078;
+html[data-suite][data-stack-mode] :is(.ns-btn,.btn).secondary,
+html[data-suite=NutaFlow] .nf-lab-trigger {
+  background:var(--suite-raised); border:1px solid var(--suite-line);
+  color:var(--suite-ink); font:550 13px/1.4 var(--suite-font); padding:8px 12px; border-radius:9px;
 }
-#json-path {display:flex;flex-wrap:wrap;gap:.5rem;overflow-wrap:anywhere;padding:.6rem}
+html[data-suite][data-stack-mode] :is(.ns-btn,.btn).secondary:hover:not(:disabled) {
+  background:var(--suite-selected); border-color:var(--suite-action); color:var(--suite-action)
+}
+html[data-suite][data-stack-mode] body :is(.card,.ns-card,.panel) {
+  background:var(--suite-panel); color:var(--suite-ink); border-color:var(--suite-line);
+  border-radius:var(--suite-radius); box-shadow:none; backdrop-filter:none;
+}
+html[data-suite][data-stack-mode] body .card::before,
+html[data-suite][data-stack-mode] body .card::after,
+html[data-suite][data-stack-mode] body .card>h2::before {display:none}
+html[data-suite][data-stack-mode] body :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file]),textarea,select) {
+  color:var(--suite-ink); background-color:var(--suite-field); border-color:var(--suite-line); border-radius:8px;
+}
+html[data-suite] :is(input,textarea)::placeholder {color:var(--suite-muted); opacity:.92}
+
+/* NutaFlow */
+html[data-suite=NutaFlow] body>header .logo {width:28px; height:28px}
+html[data-suite=NutaFlow] body>header .menu-wrap {margin-left:auto}
+html[data-suite=NutaFlow] .nf-desktop-tools {margin-left:0}
+html[data-suite=NutaFlow] #sideNav {
+  background:var(--suite-panel); border-color:var(--suite-line); top:62px; max-height:calc(100vh - 62px);
+}
+html[data-suite=NutaFlow] #sideNav .navitem {
+  color:var(--suite-muted); border:1px solid transparent; font:550 13px/1.4 var(--suite-font);
+  min-height:42px; border-radius:9px; transform:none;
+}
+html[data-suite=NutaFlow] #sideNav .navitem:hover {background:var(--suite-raised); color:var(--suite-ink)}
+html[data-suite=NutaFlow] #sideNav .navitem.on {background:var(--suite-selected); color:var(--suite-action); box-shadow:none}
+html[data-suite=NutaFlow] #sideNav .navicon {background:none; color:inherit}
+html[data-suite=NutaFlow] #mainContent {padding:20px var(--suite-gutter) 64px; min-width:0}
+html[data-suite=NutaFlow] #page-home > .nf-hero {
+  display:block; min-height:0; padding:0; background:none; border:none; box-shadow:none; border-radius:0;
+}
+html[data-suite=NutaFlow] .nf-hero::after, html[data-suite=NutaFlow] .nf-hero h2::before,
+html[data-suite=NutaFlow] .nf-hero :is(.nf-kicker,.nf-hero-visual,p) {display:none}
+html[data-suite=NutaFlow] .nf-hero-copy {
+  padding:0; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px;
+}
+html[data-suite=NutaFlow] .nf-hero-copy h2,
+html[data-suite=NutAPI] main :is(.intro,.hero) h1,
+html[data-suite=NutaView] #title {
+  margin:0; font:710 clamp(24px,2.4vw,30px)/1.22 var(--suite-font);
+  letter-spacing:-.035em; color:var(--suite-ink); max-width:none;
+}
+html[data-suite=NutaFlow] .nf-hero-actions {display:flex; flex-wrap:wrap; gap:8px; margin:0}
+html[data-suite=NutaFlow] .nf-hero-actions .nf-secondary {
+  color:var(--suite-ink); background:var(--suite-raised); border:1px solid var(--suite-line);
+}
+html[data-suite=NutaFlow] .nf-hero-actions .nf-primary,
+html[data-suite=NutAPI] :is(#simulate,#run) {
+  background:var(--suite-action); color:var(--suite-on); border:1px solid transparent; border-radius:9px;
+}
+html[data-suite=NutaFlow] #flowStrip {background:none; box-shadow:none; padding:0; border:0}
+html[data-suite=NutaFlow] #flowStrip .fs-step {
+  background:var(--suite-panel); border:1px solid var(--suite-line); box-shadow:none;
+  color:var(--suite-ink); border-radius:10px;
+}
+html[data-suite=NutaFlow] #flowStrip :is(.fs-d,.fs-head) {color:var(--suite-muted)}
+html[data-suite=NutaFlow] #flowStrip .fs-n {background:var(--suite-selected); color:var(--suite-action)}
+@media(max-width:760px) {
+  html[data-suite=NutaFlow] #sideNav {top:auto; position:static}
+  html[data-suite=NutaFlow] .nf-desktop-tools {flex:1 0 100%}
+  html[data-suite=NutaFlow] .nf-desktop-tools button {flex:1}
+  html[data-suite=NutaFlow] .nf-hero-actions button {flex:1; white-space:normal}
+}
+/* NutaDoc and integrated NutaView */
+html[data-suite=NutaDoc] body.ns .app {padding-top:26px}
+html[data-suite=NutaDoc] .steps {gap:6px; flex-wrap:wrap}
+html[data-suite=NutaDoc] .steps .step-pill {
+  font:550 13px/1.5 var(--suite-font); color:var(--suite-muted);
+  background:none; border:0; border-radius:8px; padding:7px 10px;
+}
+html[data-suite=NutaDoc] .steps .step-pill.active {color:var(--suite-action); background:var(--suite-selected); font-weight:700}
+html[data-suite=NutaDoc] .card:is(.suite-entry,.nkp-entry)>h2 {font-size:23px; margin-bottom:6px; letter-spacing:-.03em}
+html[data-suite=NutaDoc] .nkp-entry-grid {gap:16px; margin-top:20px}
+html[data-suite=NutaDoc] .nkp-entry-grid>section {background:var(--suite-field); border:1px solid var(--suite-line); padding:18px; border-radius:12px}
+html[data-suite=NutaDoc] .nkp-entry-grid .actions {display:grid; gap:10px; margin:14px 0 0}
+html[data-suite=NutaDoc] .nkp-entry-grid .actions .btn {
+  display:flex; align-items:center; justify-content:space-between; text-align:left; padding-inline:14px; width:100%;
+  color:var(--suite-ink); background:var(--suite-panel); border:1px solid var(--suite-line);
+  font:600 14px/1.4 var(--suite-font); min-height:46px;
+}
+html[data-suite=NutaDoc] .nkp-entry-grid .btn::after {content:"→"; color:var(--suite-action); font-size:18px}
+html[data-suite=NutaDoc] .nkp-entry-grid .actions .btn:hover {border-color:var(--suite-action); background:var(--suite-selected)}
+.suite-inventory {display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-top:18px; padding-top:18px; border-top:1px solid var(--suite-line)}
+.suite-inventory .hint {flex:1 1 18rem; margin:0}
+
+/* NutAPI simulation and read-only live queries */
+html[data-suite=NutAPI] body>header, html[data-suite=NutAPI] body main :is(.hero,.intro) .eyebrow {display:none}
+html[data-suite=NutAPI] .skip-link:not(:focus) {position:absolute; left:-10000px}
+html[data-suite=NutAPI] main,html[data-suite=NutAPI] footer {width:100%; max-width:1280px; margin:auto; padding:26px var(--suite-gutter)}
+html[data-suite=NutAPI] main :is(.hero,.intro) {
+  margin:0 0 22px; max-width:none; align-items:center; padding:0; background:none;
+}
+html[data-suite=NutAPI] main :is(.hero,.intro)>div:first-child {max-width:none}
+html[data-suite=NutAPI] main :is(.hero,.intro) p {font:400 15px/1.5 var(--suite-font); color:var(--suite-muted); margin:6px 0 0}
+html[data-suite=NutAPI] main .hero .notice {background:var(--suite-selected); border:none; padding:12px 16px; border-radius:12px}
+html[data-suite=NutAPI] main .hero .notice p {font-size:13px; color:var(--suite-ink)}
+html[data-suite=NutAPI] .panel {padding:clamp(16px,2vw,24px); min-width:0}
+html[data-suite=NutAPI] .panel h2 {font:670 19px/1.3 var(--suite-font); color:var(--suite-ink); letter-spacing:-.02em}
+html[data-suite=NutAPI] :is(.hint,.optional,.section-title p,.empty,footer,th,.tabs button) {color:var(--suite-muted)}
+html[data-suite=NutAPI] :is(.method,.badge) {color:var(--suite-action); background:var(--suite-selected)}
+html[data-suite=NutAPI] :is(.tabs button[aria-pressed=true],a:not(.stack-links a),.request summary,#status) {color:var(--suite-action)}
+html[data-suite=NutAPI] :is(.tools-box,td,th,fieldset,.tabs){border-color:var(--suite-line)}
+html[data-suite=NutAPI] :is(.secondary,.remove,.heading button) {
+  background:var(--suite-raised); color:var(--suite-ink); border:1px solid var(--suite-line); border-radius:8px;
+}
+html[data-suite=NutAPI] .section-title {flex-wrap:wrap}
+html[data-suite=NutAPI] .section-title .tool-row {justify-content:flex-start}
+html[data-suite=NutAPI] .stack-context:not(.stack-navigation *) {margin-top:14px; flex-wrap:wrap}
+html[data-suite=NutAPI] .stack-context:not(.stack-navigation *) select {flex:1 0 100%; width:100%}
+html[data-suite=NutAPI] .stack-context:not(.stack-navigation *) button {flex:1 1 auto}
+#json-path {display:flex; flex-wrap:wrap; gap:8px; overflow-wrap:anywhere; padding:10px}
 #table td[role=button] {cursor:pointer}
-#table td[role=button]:focus-visible {outline:2px solid #1bafab}
-.stack-recent .stack-metric {display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:center;flex:1 1 8rem}
-.stack-metric strong {font-size:1.55rem;font-variant-numeric:tabular-nums;color:var(--accent)}
-.stack-metric meter {grid-column:1/-1;width:100%;accent-color:var(--accent)}
-.stack-recent .stack-activity {display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;border-top:1px solid var(--border);padding:.8rem 0}
-.stack-activity time {color:var(--muted)}
-.stack-activity details {margin-inline-start:auto}
-.stack-recent summary {cursor:pointer}
+#table td[role=button]:focus-visible {outline:2px solid var(--suite-action)}
+.connection #prism-status {margin:0 0 0 12px; font-size:14px; font-weight:450}
+.suite-query-mode {position:sticky; z-index:8; display:inline-flex; gap:4px; background:var(--suite-raised); padding:4px; border-radius:11px; margin-bottom:18px}
+html[data-suite=NutAPI] body main .suite-query-mode a {
+  font:600 14px/1.5 var(--suite-font); padding:7px 14px; border-radius:8px;
+  color:var(--suite-muted); text-decoration:none;
+}
+html[data-suite=NutAPI] body main .suite-query-mode a:is(:hover,[aria-current]) {
+  color:var(--suite-action); background:var(--suite-panel)
+}
+html[data-suite=NutAPI] .stack-context small {flex-basis:100%; color:var(--suite-muted)}
+html[data-suite=NutAPI] .stack-context button:last-child {color:var(--suite-action)}
+/* Keep the same workflow order in both palettes. */
+html[data-suite=NutaFlow] #page-home:not([hidden]) {display:flex; flex-direction:column; gap:16px}
+html[data-suite=NutaFlow] #mainContent #page-home>* {margin-block:0; order:0}
+html[data-suite=NutaFlow] #mainContent #page-home>.nf-hero {order:-3}
+html[data-suite=NutaFlow] #mainContent #page-home>#flowStrip {order:-2; gap:10px}
+html[data-suite=NutaFlow] #mainContent #page-home>#nfServerCard {order:-1}
+html[data-suite=NutaFlow] #mainContent #page-home>:is(#sec-products,#sec-backup) {order:1}
+html[data-suite=NutaFlow] #mainContent #page-home>#sec-network {order:2}
+html[data-suite=NutaFlow] #mainContent #page-home>#sec-export {order:3}
+html[data-suite=NutaFlow] #mainContent #page-home>#sec-ai {order:4}
+html[data-suite=NutaFlow] #flowStrip .fs-step::after {display:none}
+html[data-suite=NutaFlow] #flowStrip .fs-step:hover {border-color:var(--suite-action); transform:none; margin:0}
+html[data-suite=NutaFlow] #flowStrip .fs-n {box-shadow:none}
+@media(max-width:660px) {
+  html[data-suite=NutaFlow] #mainContent #page-home>#flowStrip {grid-template-columns:repeat(2,minmax(0,1fr))}
+  html[data-suite=NutaFlow] #flowStrip .fs-step {padding:10px; min-height:60px}
+  html[data-suite=NutaFlow] #flowStrip .fs-n {position:static; display:inline-grid; width:24px; height:24px; margin-right:4px}
+  html[data-suite=NutaFlow] #flowStrip .fs-t {display:inline; font-size:13px}
+  html[data-suite=NutaFlow] #flowStrip .fs-d {display:none}
+}
+html[data-suite=NutaFlow] #mainContent #status {margin:0 0 12px; color:var(--suite-muted)!important}
+html[data-suite=NutaFlow] #mainContent #status:empty {display:none}
+html[data-suite=NutaFlow] #page-home .nf-hero-actions .btn {padding:9px 13px; font-size:14px}
+html[data-suite=NutaStack] #tools>[hidden] {display:none!important}
+.suite-search {display:flex; align-items:center; gap:14px; margin:0 0 18px; color:var(--suite-muted); font:14px var(--suite-font)}
+.suite-search input {width:min(28rem,75%); min-height:42px; border:1px solid; padding:10px 14px; font:inherit}
+html[data-suite=NutaStack] #tools .tool {background:var(--suite-panel); padding:20px; border:1px solid var(--suite-line); box-shadow:none; transform:none}
+html[data-suite=NutaStack] #tools .tool:hover {border-color:var(--suite-action)}
+html[data-suite=NutaStack] #tools .tool .tool-go {background:var(--suite-selected); color:var(--suite-action); box-shadow:none}
+html[data-suite=NutaStack] #tools .tool .tool-name {color:var(--suite-ink); background:none; -webkit-text-fill-color:currentColor}
+html[data-suite=NutaStack] #tools .tool :is(.tool-desc,.tool-tag) {color:var(--suite-muted)}
+
+/* NKP inventory explorer */
+html[data-suite=NutaView] :is(.side,.top,.view-lab-panel,.topology-node,.change-card,th,.dash-panel,.export-group) {
+  background:var(--suite-panel); border-color:var(--suite-line); color:var(--suite-ink)
+}
+html[data-suite=NutaView] :is(.side .eyebrow,.side-intro,.side h1,.lead .eyebrow,.side-foot) {display:none}
+html[data-suite=NutaView] :is(.side nav button,.top-note,.brand small,.change-list,td,th button,.dash-panel p,.dash-panel small) {color:var(--suite-muted)}
+html[data-suite=NutaView] :is(.side nav button[aria-current],.side nav button:hover,.notice:not(.error)) {
+  background:var(--suite-selected); color:var(--suite-action)
+}
+html[data-suite=NutaView] .side nav {max-height:calc(100vh - 180px)}
+html[data-suite=NutaView] .top {padding:10px var(--suite-gutter); min-height:0; flex-wrap:wrap}
+html[data-suite=NutaView] .topology-node b {color:var(--suite-ink)}
+html[data-suite=NutaView] :is(.secondary,.brand-mark) {background:var(--suite-raised); color:var(--suite-ink); border-color:var(--suite-line)}
+html[data-suite=NutaView] .view-lab-tabs [aria-pressed=true],
+html[data-suite=NutaView] .export-group button:not(.secondary) {background:var(--suite-action); color:var(--suite-on)}
+html[data-suite=NutaView] #tabs button {font:550 14px/1.4 var(--suite-font)}
+html[data-suite=NutaView] main {padding:24px var(--suite-gutter)}
+html[data-suite=NutaView] .search input {max-width:100%}
+html[data-suite=NutaView] .search {min-width:0}
+@media(max-width:660px) {
+  html[data-suite=NutaView] .side {padding:10px}
+  html[data-suite=NutaView] .top {gap:8px}
+  html[data-suite=NutaView] .top-note {display:none}
+  html[data-suite=NutaView] #tabs {display:flex; overflow:auto; max-width:100%}
+  html[data-suite=NutaView] #tabs button {flex:none}
+  html[data-suite=NutaFlow] .nf-hero-actions {width:100%}
+}

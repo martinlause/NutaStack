@@ -9,11 +9,16 @@ async function prismRequest(url, options) {
   return response.status === 204 ? null : response.json();
 }
 
+let currentConnection;
+window.addEventListener('nutastack-language-change',()=>showStatus(currentConnection));
 function showStatus(connection) {
-  const labels = {ready: 'Verbunden. Ergebnisse stehen in den Werkzeugen bereit oder werden noch gesammelt.',
-    loading: 'Prism-Daten werden eingelesen …', failed: 'Verbindung fehlgeschlagen.'};
-  statusLine.textContent = labels[connection?.status] || 'Keine aktive Verbindung.';
-  if (connection?.errors?.length) statusLine.textContent += ' Fehlgeschlagen: ' + connection.errors.join(', ');
+  currentConnection=connection;
+  const de=['de','hes'].includes(window.NutaStackLanguage.get());
+  const labels = de ? {ready: 'Verbunden. Ergebnisse stehen in den Werkzeugen bereit oder werden noch gesammelt.',
+    loading: 'Prism-Daten werden eingelesen …', failed: 'Verbindung fehlgeschlagen.'} :
+    {ready:'Connected', loading:'Loading Prism data …', failed:'Connection failed.'};
+  statusLine.textContent = labels[connection?.status] || (de?'Nicht verbunden':'Disconnected');
+  if (connection?.errors?.length) statusLine.textContent += (de?' Fehlgeschlagen: ':' Failed: ') + connection.errors.join(', ');
 }
 
 prismRequest('/api/desktop/prism/profiles').then(profiles => {

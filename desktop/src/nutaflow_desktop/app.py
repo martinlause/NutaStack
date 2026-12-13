@@ -197,8 +197,8 @@ def create_app(
           </div>
         </details>'''
         nav = '<nav class="stack-navigation" aria-label="NutaStack">' + "".join(links) + information + "</nav>"
-        shell = language_script + '<link rel="stylesheet" href="/stack-shell.css">'
-        html = html.replace("<head>", "<head>" + shell, 1)
+        shell = '<link rel="stylesheet" href="/stack-shell.css">'
+        html = html.replace("<head>", "<head>" + language_script, 1).replace("</head>", shell + "</head>", 1)
         return re.sub(r"<body(?:\s[^>]*)?>", lambda match: match[0] + nav, html, count=1)
 
     @app.get("/healthz")

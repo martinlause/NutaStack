@@ -23,10 +23,10 @@
     hes: ['Sprooch'],
   };
   const english = {
-    title: 'NutaStack',
+    title: 'Workspace',
     tools: 'Tools',
-    flowDescription: 'Firewall rules, project library, rack planning and AI-assisted data import.',
-    docDescription: 'As-built documentation from Prism Central, vCenter, a file import or a local NutaFlow project.',
+    flowDescription: 'Plan firewall rules, check networks and lay out racks.',
+    docDescription: 'Create reports and Excel inventories with NutaView.',
     apiDescription: 'Simulate API requests or query Prism Central live.',
     profile: 'Profile',
     oneTime: 'One-time connection',
@@ -34,7 +34,7 @@
     password: 'Password',
     tls: 'Verify TLS',
     softwareUpdates: 'Software updates',
-    intro: 'NutaFlow and NutaDoc use the same local projects. NutAPI provides a simulator and read-only Prism Central queries.',
+    intro: 'Open a tool or connect to Prism Central.',
     connect: 'Connect and load data',
     disconnect: 'Disconnect',
     local: 'All project data stays on this device.',

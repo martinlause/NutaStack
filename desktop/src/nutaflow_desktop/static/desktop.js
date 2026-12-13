@@ -135,7 +135,16 @@
   }
 
   function installToolbar(){
-    const host=document.querySelector('body>header .row,body>header,header');if(!host)return;const tools=document.createElement('div');tools.className='nf-desktop-tools';const home=button('⌂ NutaStack'),projects=button('💾 Lokale Projekte'),ai=button('✨ KI anbinden');home.onclick=()=>location.href='/';projects.onclick=renderProjects;ai.onclick=showAI;tools.append(home,projects,ai);host.appendChild(tools);const hint=document.getElementById('aiHint');if(hint)hint.textContent='Verwendet dein in NutaStack konfiguriertes lokales oder Cloud-Modell. Es werden nur Werte vorgeschlagen, die wörtlich im Text stehen.';
+    const host=document.querySelector('body>header');
+    if(!host)return;
+    const tools=document.createElement('div');
+    tools.className='nf-desktop-tools';
+    const projects=button('Lokale Projekte'),ai=button('KI anbinden');
+    projects.onclick=renderProjects;
+    ai.onclick=showAI;
+    tools.append(projects,ai);
+    host.appendChild(tools);
+    const hint=document.getElementById('aiHint');if(hint)hint.textContent='Verwendet dein in NutaStack konfiguriertes lokales oder Cloud-Modell. Es werden nur Werte vorgeschlagen, die wörtlich im Text stehen.';
   }
   document.addEventListener('DOMContentLoaded',()=>{installToolbar();installPrismProfiles();if(new URLSearchParams(location.search).get('settings')==='ai')showAI()});
 })();

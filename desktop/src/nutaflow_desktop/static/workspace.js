@@ -7,6 +7,98 @@
     return node;
   };
   const t = (de,en) => ['de','hes'].includes(window.NutaStackLanguage?.get()) ? de : en;
+  const icons = {
+    NutaStack:'M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5',
+    NutaFlow:'M3 3h7v7H3z M14 14h7v7h-7z M10 6h5a3 3 0 0 1 3 3v5 M6 10v5a3 3 0 0 0 3 3h5',
+    NutaDoc:'M5 2h9l5 5v15H5z M14 2v6h5 M9 12h6 M9 16h4',
+    NutaView:'M3 4h18v16H3z M3 9h18 M3 14h18 M10 9v11',
+    NutAPI:'M7 6l-6 6 6 6 M17 6l6 6-6 6 M14 3l-4 18'
+  };
+  function icon(name){
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    const path=document.createElementNS(svg.namespaceURI,'path');
+    path.setAttribute('d',icons[name]);
+    svg.setAttribute('viewBox','0 0 24 24');
+    svg.setAttribute('aria-hidden','true');
+    svg.classList.add('stack-icon');
+    svg.append(path);
+    return svg;
+  }
+  function navigation(){
+    const anchor=document.querySelector('.stack-navigation')||byId('stack-workspace');
+    if(!anchor)return;
+    const nav=anchor.tagName==='NAV'?anchor:el('nav');
+    if(nav!==anchor)anchor.replaceWith(nav);
+    nav.className='stack-navigation';
+    nav.setAttribute('aria-label','NutaStack');
+    nav.setAttribute('data-no-i18n','');
+    const nkp=!window.nutaStackDesktopLanguage;
+    const tools={NutaStack:nkp?'/nutastack/':'/',NutaFlow:'/nutaflow/',NutaDoc:'/nutadoc/'};
+    if(nkp)tools.NutaView='/nutaview/';
+    tools.NutAPI='/nutapi/';
+    const current=Object.keys(tools).find(name=>name!=='NutaStack' && location.pathname.startsWith(tools[name]))||'NutaStack';
+    document.documentElement.dataset.suite=current;
+    const links=el('div');
+    links.className='stack-links';
+    for(const [name,url] of Object.entries(tools)){
+      const a=el('a',name);
+      a.href=url;
+      if(name===current)a.setAttribute('aria-current','page');
+      a.prepend(icon(name));
+      links.append(a);
+    }
+    const version=nav.querySelector('.stack-version');
+    nav.replaceChildren(links);
+    if(version)nav.append(version);
+    for(const tool of document.querySelectorAll('.tool-list .tool')){
+      const name=tool.querySelector('h3').textContent;
+      if(icons[name])tool.prepend(icon(name));
+    }
+    return nav;
+  }
+  function preferences(bar,mode,picker,info){
+    const language=window.NutaStackLanguage;
+    const portal=byId('stack-language');
+    const select=portal||el('select');
+    select.className='suite-language';
+    if(!portal && language){
+      for(const [code,label] of language.catalog)select.add(new Option(label,code));
+      select.value=language.get();
+      select.onchange=async()=>{
+        if(!await language.set(select.value))info.textContent=t('Sprache nicht gespeichert','Language could not be saved');
+      };
+    }
+    if(language)bar.append(select);
+    function translate(){
+      if(language)select.value=language.get();
+      select.setAttribute('aria-label',t('Sprache','Language'));
+      picker.setAttribute('aria-label',t('Projekt','Project'));
+      picker.options[0].text=t('Kein Projekt','No project');
+      mode.setAttribute('aria-label',t('Darstellung','Appearance'));
+      mode.options[1].text=t('Dunkel','Dark');
+      mode.options[2].text=t('Hell','Light');
+      for(const node of document.querySelectorAll('[data-suite-de]')){
+        node.textContent=t(node.dataset.suiteDe,node.dataset.suiteEn);
+      }
+    }
+    translate();
+    window.addEventListener('nutastack-language-change',event=>{
+      translate();
+      // Older NKP apps still listen to their own language picker.
+      if(window.nutaStackDesktopLanguage)return;
+      const native=byId('btnLangToggle')||byId('nsLangSel');
+      if(native && native.value!==event.detail && [...native.options].some(o=>o.value===event.detail)){
+        native.value=event.detail;
+        native.dispatchEvent(new Event('change'));
+      }
+    });
+  }
+  function label(tag,de,en){
+    const node=el(tag,t(de,en));
+    node.dataset.suiteDe=de;
+    node.dataset.suiteEn=en;
+    return node;
+  }
   const state = fetch(api,{cache:'no-store'}).then(r => r.ok ? r.json() : null).catch(()=>null);
   async function save(id, templates, preferences={}) {
     const r = await fetch(api,{method:'PUT',headers:{'Content-Type':'application/json'},
@@ -22,20 +114,23 @@
     }
   };
   document.addEventListener('DOMContentLoaded',async () => {
-    const nav = document.querySelector('.stack-navigation');
-    const data = await state;
-    if (!nav || !data) return;
+    const nav = navigation();
+    if(!nav)return;
+    const data = await state || {projects:[],templates:[],theme:'auto'};
     const {projects,active,environment} = data;
     let id = active?.id || '';
     const bar = el('div');
     bar.className = 'stack-context';
-    nav.after(bar);
+    nav.insertBefore(bar,nav.querySelector('.stack-version'));
     const picker = el('select');
     picker.setAttribute('aria-label',t('Projekt','Project'));
     picker.add(new Option(t('Kein Projekt','No project'),''));
     for(const p of projects) picker.add(new Option(p.name,p.id));
     picker.value = id;
     const info = el('span', [environment,active && (data.source||'NutaFlow'),active && new Date(active.updated_at).toLocaleString()].filter(Boolean).join(' · '));
+    picker.className='suite-project';
+    info.className='suite-info';
+    info.setAttribute('role','status');
     bar.append(picker,info);
     window.addEventListener('stack-project',async event=>{
       if(!event.detail){picker.value='';id='';info.textContent='';return;}
@@ -62,12 +157,41 @@
     function theme(){
       const light = mode.value === 'auto' ? media.matches : mode.value === 'light';
       document.documentElement.dataset.stackMode = light ? 'light':'dark';
-      if (byId('roleInputs') || byId('simulate') || byId('documentPreview')) document.documentElement.dataset.theme = light ? 'light':'dark';
+      const root=document.documentElement;
+      root.dataset.theme=root.dataset.stackMode;
+      // The legacy Neo diagram palette is dark-only. Preserve the user's saved choice.
+      if(window.NutaStack?.getLook)root.dataset.look=light?'classic':window.NutaStack.getLook();
     }
     mode.onchange = () => { theme(); save('',undefined,{theme:mode.value}).catch(e=>info.textContent=e.message); };
     media.addEventListener('change',theme);
     theme();
+    mode.className='suite-mode';
     bar.append(mode);
+    preferences(bar,mode,picker,info);
+    if(byId('simulate') || byId('all-pages')){
+      const switching=el('div');
+      switching.className='suite-query-mode';
+      const simulation=el('a','Simulation');
+      simulation.href='/nutapi/';
+      const live=label('a','Live · Nur lesen','Live · Read only');
+      live.href='/nutapi/live/';
+      const activeMode=byId('simulate')?simulation:live;
+      activeMode.setAttribute('aria-current','page');
+      activeMode.removeAttribute('href');
+      new ResizeObserver(()=>{
+        switching.style.top=getComputedStyle(nav).position==='sticky'?nav.offsetHeight+'px':'0px';
+      }).observe(nav);
+      switching.append(simulation,live);
+      document.querySelector('main').prepend(switching);
+      // The separate transfer button carries the query, these links switch modes only.
+      document.querySelector('#query > p > a[href="/nutapi/"]')?.parentElement.remove();
+    }
+    const lab=document.querySelector('header .nf-lab-trigger');
+    if(lab && byId('metaMenu')){
+      lab.className='menu-item';
+      byId('metaMenu').append(lab);
+    }
+
     const activity=page=>{if(id)save(id,undefined,{activity:page}).catch(err=>info.textContent=err.message);};
     if(byId('simulate'))activity('simulation');
     if(byId('all-pages'))activity('live');
@@ -82,23 +206,22 @@
     if(byId('tools-title') && projects.length){
       const section = el('section');
       section.className = 'panel stack-recent';
-      section.append(el('h2',t('Weiterarbeiten','Resume')));
-      const pages={home:'NutaFlow',diagram:'Diagramm',hardware:'Hardware',rack:'Rack',rules:'Matrix',
-        foundation:'Foundation',options:'Optionen',reconcile:'Abgleich',review:'Review',flowdiscovery:'Discovery',
-        pcimport:'Prism Central',doc:'NutaDoc',simulation:'NutAPI',live:'NutAPI Live'};
+      section.append(label('h2','Weiterarbeiten','Resume'));
+      const pages=()=>({home:'NutaFlow',diagram:t('Diagramm','Diagram'),hardware:'Hardware',rack:'Rack',rules:'Matrix',
+        foundation:'Foundation',options:t('Optionen','Options'),reconcile:t('Abgleich','Reconcile'),review:'Review',flowdiscovery:'Discovery',
+        pcimport:'Prism Central',doc:'NutaDoc',simulation:'NutAPI',live:'NutAPI Live'});
       const routes={doc:'/nutadoc/',simulation:'/nutapi/',live:'/nutapi/live/'};
-      const schedule=[...projects].sort((a,b)=>Date.parse(b.activity?.time||b.updated_at)-Date.parse(a.activity?.time||a.updated_at));
+      const schedule=[...projects].sort((a,b)=>Number(b.id===id)-Number(a.id===id)||Date.parse(b.activity?.time||b.updated_at)-Date.parse(a.activity?.time||a.updated_at));
       const stale=(p,stamp)=>stamp && stamp!==p.updated_at;
       const pending=schedule.filter(p=>stale(p,data.exports[p.id])||stale(p,p.matrix));
       const stats=el('div');
-      for(const [label,count] of [[t('Projekte','Projects'),projects.length],[t('Zu prüfen','Review'),pending.length],
+      for(const [title,count] of [[label('span','Projekte','Projects'),projects.length],[label('span','Zu prüfen','Review'),pending.length],
           ['NutaDoc',projects.filter(p=>data.exports[p.id]).length],['Matrix',projects.filter(p=>p.matrix).length]]){
         const stat=el('div');stat.className='stack-metric';
-        const meter=el('meter');meter.max=projects.length;meter.value=count;meter.setAttribute('aria-label',label);
-        stat.append(el('strong',count),el('span',label),meter);stats.append(stat);
+        stat.append(el('strong',count),typeof title==='string'?el('span',title):title);stats.append(stat);
       }
       section.append(stats);
-      const older=el('details');older.append(el('summary',t('Alle weiteren Projekte','More projects')));
+      const older=el('details');older.append(label('summary','Weitere Projekte','More projects'));
       for(const [i,p] of schedule.entries()){
         const row=el('div'),page=p.activity?.page||'home';
         row.className='stack-activity';
@@ -106,11 +229,14 @@
           try{await save(p.id);location.assign(routes[target]||'/nutaflow/#'+target);}
           catch(e){info.textContent=e.message;}
         };
-        const launch=el('button',p.name+' → '+(pages[page]||'NutaFlow'));
+        const launch=el('button');
+        const updateTitle=()=>{launch.textContent=p.name+' → '+(pages()[page]||'NutaFlow');};
+        updateTitle();
+        window.addEventListener('nutastack-language-change',updateTitle);
         launch.onclick=()=>open(page);
         row.append(launch,el('time',new Date(p.activity?.time||p.updated_at).toLocaleString()));
         const details=el('details');
-        details.append(el('summary',t('Datenstand','Sources')),el('p','NutaFlow · '+new Date(p.updated_at).toLocaleString()));
+        details.append(label('summary','Datenstand','Sources'),el('p','NutaFlow · '+new Date(p.updated_at).toLocaleString()));
         for(const [label,stamp] of [['NutaDoc',data.exports[p.id]],['Matrix',p.matrix]]){
           if(!stamp)continue;
           const previous=stamp==='draft'?t('Entwurf','Draft'):new Date(stamp).toLocaleString();
@@ -121,17 +247,17 @@
           }
         }
         row.append(details);
-        (i<3||pending.includes(p)?section:older).append(row);
+        (i<3?section:older).append(row);
       }
       if(older.children.length>1)section.append(older);
       byId('tools-title').closest('section').before(section);
     }
+    if(byId('tools') && location.pathname.startsWith('/nutastack/'))setupToolSearch(byId('tools'));
     if(byId('simulate')) setupQueries(data);
     window.addEventListener('stack-environment',e=>{
       info.textContent=e.detail+' · NutaFlow';
     });
     if(byId('all-pages')) {
-      bar.append(el('strong',t('Live · Nur lesen','Live · Read only')));
       const raw=sessionStorage.getItem('stack-transfer');
       sessionStorage.removeItem('stack-transfer');
       if(raw){
@@ -147,6 +273,33 @@
       }
     }
   });
+  function setupToolSearch(grid){
+    const search=el('input');
+    const status=el('span');
+    const row=el('div');
+    row.className='suite-search';
+    search.type='search';
+    status.setAttribute('role','status');
+    row.append(search,status);
+    grid.before(row);
+    function filter(){
+      const term=search.value.trim().toLowerCase();
+      let count=0;
+      for(const tool of grid.children){
+        tool.hidden=!tool.textContent.toLowerCase().includes(term);
+        if(!tool.hidden)count++;
+      }
+      status.textContent=term?count+t(' Treffer',' matches'):'';
+    }
+    function localize(){
+      search.placeholder=t('Werkzeuge suchen','Search tools');
+      search.setAttribute('aria-label',search.placeholder);
+      filter();
+    }
+    localize();
+    search.oninput=filter;
+    window.addEventListener('nutastack-language-change',localize);
+  }
   function transferable(q){
     return ['vms','clusters','subnets','images','storage','categories','tasks','files','volumes','recovery','alerts','lcm'].includes(q.resource);
   }
@@ -161,11 +314,16 @@
       templates.forEach((q,i)=>list.add(new Option(q.title,String(i))));
     };
     refresh();
+    window.addEventListener('nutastack-language-change',()=>{
+      list.options[0].text=t('Vorlage laden','Load template');
+      list.setAttribute('aria-label',t('Abfragevorlagen','Query templates'));
+    });
     const read=()=>({resource:byId('resource').value,field:byId('filter-field').value,op:byId('operator-label').hidden?'none':byId('operator').value,
       value:byId('operator-label').hidden||!byId('operator').value||byId('operator').value==='none'?'':byId('name').value,limit:byId('limit').value,sort:byId('order-label').hidden?'':byId('sort').value,
       fields:[...byId('fields').querySelectorAll('input:checked')].map(x=>x.value)});
     list.onchange=()=>{
       const q=templates[list.value];
+      remove.disabled=!active||!q;
       if(!q)return;
       byId('resource').value=q.resource;
       byId('resource').dispatchEvent(new Event('change'));
@@ -175,24 +333,27 @@
       byId('fields').querySelectorAll('input').forEach(x=>x.checked=q.fields.includes(x.value));
       byId('operator').dispatchEvent(new Event('change'));
     };
-    const button=(label,action)=>{
-      const b=el('button',label);
+    const button=(de,en,action)=>{
+      const b=label('button',de,en);
       b.type='button'; b.onclick=action; tools.append(b); return b;
     };
-    tools.append(el('strong','Simulation'),list);
-    button(t('Speichern','Save'),async()=>{
+    tools.append(list);
+    if(!active)tools.append(label('small','Wähle ein Projekt für Vorlagen.','Choose a project to use templates.'));
+    list.disabled=!active;
+    button('Speichern','Save',async()=>{
       const title=prompt(t('Vorlagenname','Template name'))?.trim();
       if(!title)return;
       if(templates.some(q=>q.title===title) && !confirm(t('Vorlage ersetzen?','Replace template?')))return;
       const next=[...templates.filter(x=>x.title!==title),{title,...read()}];
-      try{await save(active.id,next);templates=next;refresh();}catch(e){alert(e.message);}
+      try{await save(active.id,next);templates=next;refresh();remove.disabled=true;}catch(e){alert(e.message);}
     }).disabled=!active;
-    button(t('Löschen','Delete'),async()=>{
+    const remove=button('Löschen','Delete',async()=>{
       if(!templates[list.value] || !confirm(t('Vorlage löschen?','Delete template?')))return;
       const next=templates.filter((_,i)=>String(i)!==list.value);
-      try{await save(active.id,next);templates=next;refresh();}catch(e){alert(e.message);}
-    }).disabled=!active;
-    button(t('Live öffnen','Open live'),()=>{
+      try{await save(active.id,next);templates=next;refresh();remove.disabled=true;}catch(e){alert(e.message);}
+    });
+    remove.disabled=true;
+    button('Abfrage live öffnen','Open query in live mode',()=>{
       const q=read();
       if(q.value.length>200 || (q.field==='memorySizeBytes' && q.value && !/^\d{1,15}$/.test(q.value))){
         alert(t('Bitte Filterwert prüfen','Check the filter value'));return;

@@ -129,23 +129,28 @@
       </div>
     </section>
     {% else %}
-    <!-- Entry: neu sammeln oder vorhandenen Snapshot laden -->
-    <div class="card" x-show="step === 'entry'">
-      <h2>🚀 Wie möchtest du starten?</h2>
-      <p class="hint" x-show="!renderOnly">Ein bereits vorhandener Snapshot ist im Ergebnis
-        vollständig gleichwertig zu einer frischen Sammlung -- auch ganz ohne
-        Prism-Central- oder vCenter-Verbindung.</p>
+    <div class="card suite-entry" x-show="step === 'entry'">
+      <h2>Kundendokumentation erstellen</h2>
+      <p class="hint" x-show="!renderOnly">Sammle Daten aus deiner Umgebung oder verwende einen vorhandenen Snapshot.</p>
       <p class="hint" x-show="renderOnly">Diese Ansicht verbindet sich nicht mit Prism Central --
         lade eine mit <code>nutadoc-collect</code> erzeugte Snapshot-Datei, um daraus die
         Kundendokumentation zu erstellen.</p>
-      <div class="actions">
-        <button class="btn" x-show="!renderOnly" @click="goConnect('nutanix')">📡 Neu von Prism Central sammeln</button>
-        <button class="btn" x-show="!renderOnly" @click="goConnect('vmware')">🖥️ Neu von vCenter sammeln</button>
-        <label class="btn secondary" style="margin:0">
-          📂 Vorhandenen Snapshot laden
-          <input type="file" accept="application/json" style="display:none" @change="handleUpload($event)" />
-        </label>
-        <button class="btn secondary" @click="goCompare()">🔀 Zwei Snapshots vergleichen</button>
+      <div class="nkp-entry-grid">
+        <section x-show="!renderOnly">
+          <h3>Daten sammeln</h3>
+          <div class="actions">
+            <button type="button" class="btn secondary" @click="goConnect('nutanix')">Prism Central verbinden</button>
+            <button type="button" class="btn secondary" @click="goConnect('vmware')">vCenter verbinden</button>
+          </div>
+        </section>
+        <section>
+          <h3>Mit Snapshots arbeiten</h3>
+          <div class="actions">
+            <button type="button" class="btn secondary" @click="$refs.snapshotUpload.click()">Snapshot laden</button>
+            <input x-ref="snapshotUpload" type="file" accept=".json,application/json" hidden @change="handleUpload($event)" />
+            <button type="button" class="btn secondary" @click="goCompare()">Snapshots vergleichen</button>
+          </div>
+        </section>
       </div>
     </div>
 
@@ -505,11 +510,13 @@
             <button class="btn secondary" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('html')">🌐 HTML</button>
             <button class="btn" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('word')">📄 Word-Dokument (.docx)</button>
             <button class="btn" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('pdf')">PDF-Dokument (.pdf)</button>
-            <button class="btn" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('excel')">NutaView AHV / vSphere (.xlsx)</button>
             <button class="btn secondary" x-show="platform === 'nutanix'" :disabled="exporting" @click="exportAs('physicalSvg')">Netztopologie (.svg)</button>
             <button class="btn secondary" x-show="platform === 'nutanix'" :disabled="exporting" @click="exportAs('physicalPng')">Netztopologie (.png)</button>
           </div>
-          <p class="hint">NutaView erzeugt automatisch ein vollständiges Excel-Inventar für Nutanix AHV/Prism oder VMware vSphere – passend zum geladenen Snapshot.</p>
+          <section class="suite-inventory" aria-label="NutaView">
+            <button type="button" class="btn secondary" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('excel')">NutaView AHV / vSphere (.xlsx)</button>
+            <p class="hint">NutaView erzeugt automatisch ein vollständiges Excel-Inventar für Nutanix AHV/Prism oder VMware vSphere – passend zum geladenen Snapshot.</p>
+          </section>
         </div>
       </template>
     </div>

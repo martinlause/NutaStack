@@ -11,8 +11,8 @@
   <main>
     <header class="overview">
       <div>
-        <h1 data-portal-label="title">NutaStack</h1>
-        <p class="lead" data-portal-label="intro">NutaFlow und NutaDoc arbeiten mit denselben lokalen Projekten. NutAPI bietet eine Simulation und lesende Live-Abfragen an Prism Central.</p>
+        <h1 data-portal-label="title">Arbeitsbereich</h1>
+        <p class="lead" data-portal-label="intro">Öffne ein Werkzeug oder verbinde dich mit Prism Central.</p>
       </div>
       <div class="stack-language">
         <label for="stack-language" data-portal-label="language">Sprache</label>
@@ -25,21 +25,21 @@
         <h2 id="tools-title" data-portal-label="tools">Werkzeuge</h2>
         <ul class="tool-list">
           <li><a class="tool" href="/nutaflow/">
-            <h3>NutaFlow</h3><p data-portal-label="flowDescription">Firewall-Regeln, Projektbibliothek, Rack-Plan und KI-gestützte Datenübernahme.</p>
+            <h3>NutaFlow</h3><p data-portal-label="flowDescription">Firewall-Regeln planen, Netzwerke prüfen und Racks belegen.</p>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
           </a></li>
           <li><a class="tool" href="/nutadoc/">
-            <h3>NutaDoc</h3><p data-portal-label="docDescription">As-Built-Dokumentation aus Prism Central, vCenter, Dateiimport oder einem lokalen NutaFlow-Projekt.</p>
+            <h3>NutaDoc</h3><p data-portal-label="docDescription">Berichte und Excel-Inventare mit NutaView erstellen.</p>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
           </a></li>
           <li><a class="tool" href="/nutapi/">
-            <h3>NutAPI</h3><p data-portal-label="apiDescription">API-Aufrufe simulieren oder Prism Central live abfragen.</p>
+            <h3>NutAPI</h3><p data-portal-label="apiDescription">Abfragen simulieren oder Prism Central nur lesend abfragen.</p>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
           </a></li>
         </ul>
       </section>
-      <section class="panel" aria-labelledby="prism-title">
-        <h2 id="prism-title">Prism Central</h2>
+      <details class="panel connection">
+        <summary id="prism-title">Prism Central <span id="prism-status" role="status"></span></summary>
         <form id="shared-prism">
           <label class="field field-wide"><span data-portal-label="profile">Profil</span><select name="profile"><option value="" data-portal-label="oneTime">Einmalige Verbindung</option></select></label>
           <label class="field field-wide">Host / IP <input name="host" placeholder="prism.example.test"></label>
@@ -51,8 +51,7 @@
             <button class="button secondary" type="button" id="prism-disconnect" data-portal-label="disconnect">Trennen</button>
           </div>
         </form>
-        <p id="prism-status" role="status"></p>
-      </section>
+      </details>
     </div>
     <section id="software-updates" class="panel updates" aria-labelledby="updates-title">
       <h2 id="updates-title" data-portal-label="softwareUpdates">Software-Updates</h2>
