@@ -125,9 +125,10 @@ html[data-suite] .stack-context :is(.suite-mode,.suite-language) {flex:none}
 }
 @media(max-width:1050px) {
   html[data-suite] .stack-navigation {gap:6px 10px; padding-block:8px}
-  .stack-navigation .stack-context {order:2; flex:1 0 100%; justify-content:flex-start; flex-wrap:wrap}
+  .stack-navigation .stack-context {order:2; flex:1 0 calc(100% - 52px); justify-content:flex-start; flex-wrap:wrap}
   .stack-navigation .suite-mode {margin-left:auto!important}
-  .stack-navigation .stack-version {margin-left:auto}
+  /* Keep help next to the other settings instead of alone on the first row. */
+  .stack-navigation .stack-version {order:3}
   html[data-suite] {scroll-padding-top:125px}
 }
 @media(max-width:660px) {
@@ -416,8 +417,7 @@ html[data-suite] .stack-context a.suite-ai {
 }
 html[data-suite] .stack-context a.suite-ai:hover {border-color:var(--suite-action);background:var(--suite-selected)}
 html[data-suite] .ai-settings {margin:20px 0}
-html[data-suite] .ai-settings summary {display:list-item;cursor:pointer;font-weight:650;min-height:44px}
-html[data-suite] #ai-summary {margin-inline-start:12px;font-size:13px;font-weight:450;color:var(--suite-muted)}
+html[data-suite] .ai-settings summary {cursor:pointer;font-weight:650;min-height:44px}
 html[data-suite] .ai-settings>p {color:var(--suite-muted);margin:16px 0}
 html[data-suite] #global-ai-form {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 html[data-suite] #global-ai-form .field {display:grid;gap:6px}
@@ -428,3 +428,37 @@ html[data-suite] #global-ai-form .form-actions {display:flex;flex-wrap:wrap;gap:
 html[data-suite] #global-ai-form .ai-note {font-size:13px;color:var(--suite-muted);margin:0;overflow-wrap:anywhere}
 html[data-suite] #ai-status {min-height:1.5em;margin-bottom:0}
 @media(max-width:660px){html[data-suite] #global-ai-form {grid-template-columns:1fr}}
+
+/* UX polish: consistent shared navigation, setup status and sidebars. */
+/* Tool stylesheets (e.g. NutaLLM) add margins to every summary; keep the shared bar at one height. */
+html[data-suite] .stack-navigation details>summary {margin:0}
+/* Portal: setup cards read as clickable rows with a clear status. */
+[data-suite=NutaStack] .connection>summary {
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; list-style:none;
+  margin:-20px; padding:20px; border-radius:var(--suite-radius); font-size:17px;
+}
+[data-suite=NutaStack] .connection>summary::-webkit-details-marker {display:none}
+[data-suite=NutaStack] .connection>summary::after {
+  content:""; width:8px; height:8px; margin-left:auto; flex:none;
+  border:solid var(--suite-muted); border-width:0 2px 2px 0; transform:rotate(45deg) translateY(-3px);
+  transition:transform .15s ease;
+}
+[data-suite=NutaStack] .connection[open]>summary::after {transform:rotate(-135deg) translateX(-3px)}
+[data-suite=NutaStack] .connection>summary:hover {background:var(--suite-raised)}
+[data-suite=NutaStack] .connection[open]>summary {margin-bottom:0; border-bottom-left-radius:0; border-bottom-right-radius:0}
+[data-suite=NutaStack] .connection :is(#prism-status,#ai-summary) {
+  display:inline-flex; align-items:center; gap:7px; margin:0; padding:3px 10px 3px 9px;
+  border-radius:999px; background:var(--suite-raised); color:var(--suite-muted);
+  font:550 13px/1.4 var(--suite-font); max-width:100%;
+}
+[data-suite=NutaStack] .connection :is(#prism-status,#ai-summary)::before {
+  content:""; width:8px; height:8px; flex:none; border-radius:50%; background:currentColor; opacity:.7;
+}
+[data-suite=NutaStack] .connection :is(#prism-status,#ai-summary)[data-state=ok] {background:var(--suite-selected); color:var(--suite-action)}
+[data-suite=NutaStack] .connection :is(#prism-status,#ai-summary)[data-state=busy]::before {animation:suite-pulse 1.2s ease-in-out infinite}
+[data-suite=NutaStack] .connection :is(#prism-status,#ai-summary)[data-state=error] {color:#c2413b; background:color-mix(in srgb,#e5534b 14%,transparent)}
+@keyframes suite-pulse {50% {opacity:.2}}
+/* NutaFlow: the sidebar fills the window and long labels keep their step number visible. */
+html[data-suite=NutaFlow] #sideNav {height:calc(100vh - 62px); overflow-y:auto}
+html[data-suite=NutaFlow] #sideNav .navlabel {min-width:0; white-space:normal; line-height:1.25}
+@media(max-width:760px) {html[data-suite=NutaFlow] #sideNav {height:auto}}

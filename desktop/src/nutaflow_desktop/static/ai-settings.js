@@ -9,7 +9,7 @@
   function tell(de,en,error=false){message={de,en,error};paint()}
   function paint(){
     panel.querySelectorAll('[data-ai-de]').forEach(node=>node.textContent=t(node.dataset.aiDe,node.dataset.aiEn));
-    document.getElementById('ai-summary').textContent=saved?.configured ? saved.model : t('Nicht eingerichtet','Not configured');
+    const summary=document.getElementById('ai-summary');summary.textContent=saved?.configured ? saved.model : t('Nicht eingerichtet','Not configured');summary.dataset.state=saved?.configured?'ok':'missing';document.getElementById('ai-delete').hidden=!(saved?.configured||saved?.has_secret);
     field('api_key').placeholder=saved?.has_secret ? t('Leer lassen, um den gespeicherten Schlüssel zu verwenden','Leave empty to use the saved key') : t('Optional, für Ollama nicht erforderlich','Optional, not required for Ollama');
     if(message){status.textContent=t(message.de,message.en);status.dataset.state=message.error?'error':'success'}
   }
@@ -60,6 +60,10 @@
   }
   window.addEventListener('hashchange',openFromLink);
   window.addEventListener('nutastack-language-change',paint);
-  request().then(populate).catch(error=>tell(error.message,error.message,true));
+  // Do not overwrite what the user already typed while the saved connection was loading.
+  let touched=false;
+  form.addEventListener('input',()=>{touched=true},{once:true});
+  form.addEventListener('change',()=>{touched=true},{once:true});
+  request().then(data=>{if(touched){saved=data;paint()}else populate(data)}).catch(error=>tell(error.message,error.message,true));
   paint();openFromLink();
 })();
