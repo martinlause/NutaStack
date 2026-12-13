@@ -443,3 +443,12 @@ body.kbpage { margin:0; }
 
 /* Hinweis bei langsamem eingebautem Modell */
 .slow-hint { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:8px 0; padding:10px 14px; border:1px solid var(--brand2); border-radius:10px; font-size:13px; background:color-mix(in srgb, var(--brand2) 9%, transparent); }
+
+/* The desktop project bar shares window space with the conversation sidebar. */
+html[data-suite=NutaLLM] #telemetry {
+  grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));
+  gap:12px 20px;
+  padding:12px 24px;
+}
+html[data-suite=NutaLLM] #telemetry > * {min-width:0; max-width:100%}
+html[data-suite=NutaLLM] #btnTheme,html[data-suite=NutaLLM] #stackSwitch {display:none}
