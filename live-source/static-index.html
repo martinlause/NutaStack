@@ -1220,6 +1220,7 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
     <section class="card" id="sec-export">
       <h2>Export</h2>
       <div class="row">
+        <button type="button" class="btn secondary" id="btnFirewallHandoff">Firewall-Regelpaket (Excel)</button>
         <button class="btn" id="btnExcel">Excel erzeugen</button>
         <button class="btn" id="btnDocx">Firewall-Doku (Word)</button>
         <button class="btn secondary" id="btnCsv">CSV erzeugen</button>
@@ -7284,6 +7285,249 @@ function rackWorkbookGraphics(data){
   $('#btnArchSvg').addEventListener('click', ()=> downloadSvgFrom('#archSvg', 'NutaFlow_Hardware.svg'));
   $('#btnArchPng').addEventListener('click', ()=> downloadPngFrom('#archSvg', 'NutaFlow_Hardware.png'));
   $('#btnPng').addEventListener('click', downloadPng);
+
+  function portParts(value){
+    return String(value ?? '').split(/[,;\n]+/).map(part => part.trim()).filter(Boolean);
+  }
+
+  function comparePorts(a, b){
+    const bounds = value => String(value).match(/^(\d+)(?:\s*[-–]\s*(\d+))?$/);
+    const left = bounds(a), right = bounds(b);
+    if (left && right) return Number(left[1])-Number(right[1])
+      || Number(left[2] || left[1])-Number(right[2] || right[1]);
+    if (left || right) return left ? -1 : 1;
+    return String(a).localeCompare(String(b), 'en', {numeric:true});
+  }
+
+  function orderedPorts(ports){
+    return [...new Set(ports)].sort(comparePorts);
+  }
+
+  function byFirstPort(a,b){
+    const left = orderedPorts(portParts(a))[0], right = orderedPorts(portParts(b))[0];
+    if (!left || !right) return left ? -1 : right ? 1 : 0;
+    return comparePorts(left,right);
+  }
+
+  function firewallZone(vlan,role){ return String(vlan ?? '').trim() ? vlanDisp(String(vlan).trim()) : role || 'Ohne Zuordnung';
+  }
+
+  function consolidateZoneRules(entries){
+    const compareAddresses = (a,b) => a.localeCompare(b,'en',{numeric:true});
+    const rows = [];
+    for (const {environment, rules} of entries){
+      const zones = new Map();
+      for (const rule of rules){
+        const source = firewallZone(rule.SrcVLAN, rule.SourceType);
+        const destination = firewallZone(rule.DstVLAN, rule.DestinationType);
+        const protocol = rule.Protocol;
+        const ports = portParts(rule.Port);
+        const key = JSON.stringify([source,destination,protocol,ports.length===0]);
+        if (!zones.has(key)) zones.set(key,{source,destination,protocol,pairs:new Map()});
+        const pairs = zones.get(key).pairs;
+        if (!pairs.has(rule.Source)) pairs.set(rule.Source,new Map());
+        const neighbours = pairs.get(rule.Source);
+        if (!neighbours.has(rule.Destination)) neighbours.set(rule.Destination,new Set());
+        for (const part of ports.length ? ports : ['']) neighbours.get(rule.Destination).add(part);
+      }
+      for (const {source,destination,protocol,pairs} of zones.values()){
+        // Build rectangles with identical permissions. Independent endpoint unions
+        // would create extra source × destination × port combinations.
+        const consolidated = new Map();
+        for (const [sourceAddress, neighbours] of pairs){
+          const byPorts = new Map();
+          for (const [destinationAddress, ports] of neighbours){
+            const portKey = JSON.stringify(orderedPorts(ports));
+            if (!byPorts.has(portKey)) byPorts.set(portKey,[]);
+            byPorts.get(portKey).push(destinationAddress);
+          }
+          for (const [portKey, destinations] of byPorts){
+            destinations.sort(compareAddresses);
+            const key = JSON.stringify([portKey,destinations]);
+            if (!consolidated.has(key)) consolidated.set(key,[]);
+            consolidated.get(key).push(sourceAddress);
+          }
+        }
+        for (const [key, sources] of consolidated){
+          const [portKey,destinations] = JSON.parse(key);
+          rows.push([environment,source,sources.sort(compareAddresses).join('\n'),destination,
+            destinations.join('\n'),protocol,JSON.parse(portKey).filter(Boolean).join(', ')]);
+        }
+      }
+    }
+    rows.sort((a,b) => byFirstPort(a[6],b[6]) || compareAddresses(a[0],b[0])
+      || compareAddresses(a[1],b[1]) || compareAddresses(a[3],b[3]));
+    return rows;
+  }
+
+  function buildFirewallHandoff(){
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'NutaFlow';
+    wb.calcProperties.fullCalcOnLoad = true;
+    const guide = wb.addWorksheet('Anleitung');
+    const rules = wb.addWorksheet('Regeln');
+    const params = wb.addWorksheet('Parameter');
+    const addresses = wb.addWorksheet('Adressen');
+    const services = wb.addWorksheet('Services');
+    const issues = wb.addWorksheet('Offene Punkte');
+    const detail = wb.addWorksheet('Detailmatrix');
+
+    function setup(sheet, headers, widths, inputs=[]){
+      sheet.addRow(headers);
+      sheet.columns = widths.map(width => ({width,style:{font:{name:'Arial',size:10},alignment:{vertical:'top',wrapText:true}}}));
+      sheet.getRow(1).font = {name:'Arial',bold:true,color:{argb:'FFFFFFFF'}};
+      sheet.getRow(1).fill = {type:'pattern',pattern:'solid',fgColor:{argb:'FF164E63'}};
+      sheet.getRow(1).height = 25;
+      sheet.autoFilter = {from:{row:1,column:1},to:{row:1,column:headers.length}};
+      sheet.views = [{state:'frozen',ySplit:1}];
+      return values => {
+        if (values.some(value => typeof value==='string' && value.length>32767)) {
+          throw new Error('Ein Wert ist zu lang für eine Excel-Zelle. Bitte die Adressliste aufteilen.');
+        }
+        const row = sheet.addRow(values);
+        for (const column of inputs) row.getCell(column).fill =
+          {type:'pattern',pattern:'solid',fgColor:{argb:'FFFFF1BD'}};
+        const lines = Math.max(...values.map((value,index) => typeof value==='string'
+          ? value.split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil(line.length / widths[index])),0) : 1));
+        row.height = Math.min(409,Math.max(20,lines*14+4));
+        return row.number;
+      };
+    }
+
+    const guideRow = setup(guide,['Firewall-Regelpaket','Anleitung für das Firewall-Team'],[24,96]);
+    guideRow(['Projekt',configurationName()]);
+    guideRow(['Erstellt am',new Date().toLocaleString(dateLoc())]);
+    guideRow(['1 · Parameter','Gelbe Felder: Firewall-Interface oder Firewall-Zone pro Umgebung und NutaFlow-Zone zuordnen.']);
+    guideRow(['2 · Regeln','Quellen, Ziele, Ports, Prüfhinweise und Interface-Zuordnungen prüfen. In der Spalte Status den Bearbeitungsstand pflegen.']);
+    guideRow(['3 · Detailmatrix','Die Regel-ID verknüpft jede konsolidierte Regel mit ihren Einzelverbindungen.']);
+    guideRow(['4 · Offene Punkte','Fehlende Adressen und ungeprüfte Regeln vor der Umsetzung klären. Gleiches Interface gesondert beurteilen.']);
+
+    const paramRow = setup(params,['Umgebung','Zone','Firewall-Interface / Zone'],[24,33,32],[3]);
+    const addressRow = setup(addresses,['Adressobjekt','Umgebung','Zone','Adresse / Netz'],[20,24,34,42]);
+    const serviceRow = setup(services,['Service-Objekt','Protokoll','Ports'],[20,18,35]);
+    const detailRow = setup(detail,['Regel-ID','Umgebung','Produkt','Quellzone','Quelle','Zielzone','Ziel','Protokoll','Port','Dienst','Verifiziert','Hinweis'],[15,23,26,26,32,26,32,16,16,24,16,55]);
+    const ruleRow = setup(rules,['Regel-ID','Umgebung','Quellzone','Quell-Interface','Quellobjekte','Quelladressen / Netze','Zielzone','Ziel-Interface','Zielobjekte','Zieladressen / Netze','Protokoll','Ports','Service-Objekt','Zweck','Prüfhinweis','Status'],[14,22,25,24,18,35,25,24,18,35,14,24,18,38,38,18],[16]);
+    const issueRow = setup(issues,['Umgebung','Betroffen','Offener Punkt'],[24,30,85]);
+    const entries = [];
+    const current = activeEnvId;
+    activeEnv().snapshot = currentEnvSnapshot();
+    try {
+      for (const env of allEnvironmentsLive()){
+        activeEnvId = env.id;
+        applyEnvSnapshot(env.snapshot);
+        const environment = env.name || 'Umgebung';
+        if (state.productsOn['ontap-external-nfs']){
+          issueRow([environment,'NetApp ONTAP','Dediziertes, ungeroutetes Storage-VLAN für AHV-Storage-IPs und NFS Data LIFs. Bei gleichem VLAN Firewall-Pfad und ONTAP-Export-Policy prüfen. Management-LIF getrennt führen. TCP/UDP und Zusatzports anhand der SVM prüfen.']);
+        }
+        entries.push({environment,rules:buildMatrix()});
+        const missing = new Set();
+        const products = typeof activeRuleGroups === 'function' ? activeRuleGroups() : enabledProducts();
+        for (const product of products) for (const rule of product.rules){
+          for (const side of [rule.source,rule.destination]){
+            const endpoint = resolveSide(side);
+            if (!endpoint.values.length){
+              const key = JSON.stringify([product.name, endpoint.display]);
+              if (missing.has(key)) continue;
+              missing.add(key);
+              issueRow([environment,product.name,'Adresse fehlt: '+endpoint.display]);
+            }
+          }
+        }
+      }
+    } finally {
+      activeEnvId = current;
+      applyEnvSnapshot(activeEnv().snapshot);
+    }
+
+    const addressIds = new Map(), serviceIds = new Map();
+    const details = [];
+    const handoffRules = [];
+    for (const entry of entries){
+      const lookup = new Map();
+      for (const row of entry.rules){
+        const source = firewallZone(row.SrcVLAN,row.SourceType);
+        const target = firewallZone(row.DstVLAN,row.DestinationType);
+        const key = JSON.stringify([source,row.Source,target,row.Destination,row.Protocol]);
+        if (!lookup.has(key)) lookup.set(key,[]);
+        lookup.get(key).push(row);
+      }
+      const parameterIds = new Map();
+      const parameter = zone => {
+        if (!parameterIds.has(zone)) parameterIds.set(zone,paramRow([entry.environment,zone,'']));
+        return parameterIds.get(zone);
+      };
+      for (const [,sourceZone,sourceList,targetZone,targetList,proto,ports] of consolidateZoneRules([entry])){
+        const sources=sourceList.split('\n'), targets=targetList.split('\n');
+        const portSet = new Set(portParts(ports));
+        const matched = sources.flatMap(source => targets.flatMap(target =>
+          (lookup.get(JSON.stringify([sourceZone,source,targetZone,target,proto])) || []).filter(row=>{
+            const parts=portParts(row.Port);
+            return portSet.size ? parts.some(port=>portSet.has(port)) : !parts.length;
+          })
+        ));
+        handoffRules.push({entry,sourceZone,sourceList,targetZone,targetList,proto,ports,sources,targets,matched,parameterIds,parameter});
+      }
+    }
+    handoffRules.sort((a,b)=>byFirstPort(a.ports,b.ports));
+    function addressId(environment, zone, address, environmentIds){
+      const key = JSON.stringify([zone,address]);
+      if (!environmentIds.has(key)){
+        const id='A-'+String(addressIds.size+1).padStart(3,'0');
+        environmentIds.set(key,id);
+        addressIds.set(id,true);
+        addressRow([id,environment,zone,address]);
+      }
+      return environmentIds.get(key);
+    }
+    const idsByEntry = new Map();
+    for (const item of handoffRules){
+      const {entry,sourceZone,sourceList,targetZone,targetList,proto,ports,sources,targets,matched,parameter} = item;
+      if (!idsByEntry.has(entry)) idsByEntry.set(entry,new Map());
+      const ids = idsByEntry.get(entry);
+      const ruleId='NF-'+String(rules.rowCount).padStart(3,'0');
+      const serviceKey=JSON.stringify([proto,ports]);
+      if (!serviceIds.has(serviceKey)){
+        const id='S-'+String(serviceIds.size+1).padStart(3,'0');
+        serviceIds.set(serviceKey,id);
+        serviceRow([id,proto,ports]);
+      }
+      const sourceInterface=parameter(sourceZone), targetInterface=parameter(targetZone);
+      const sourceObjects=sources.map(ip=>addressId(entry.environment,sourceZone,ip,ids)).join('\n');
+      const targetObjects=targets.map(ip=>addressId(entry.environment,targetZone,ip,ids)).join('\n');
+      const purposes=[...new Set(matched.map(row=>row.Service).filter(Boolean))].join('; ');
+      const unverified=matched.some(row=>String(row.Verified ?? '').startsWith('Nein'));
+      const row = ruleRow([ruleId,entry.environment,sourceZone,
+        {formula:`IF(Parameter!C${sourceInterface}="","",Parameter!C${sourceInterface})`,result:''},
+        sourceObjects,sourceList,targetZone,
+        {formula:`IF(Parameter!C${targetInterface}="","",Parameter!C${targetInterface})`,result:''},
+        targetObjects,targetList,proto,ports,serviceIds.get(serviceKey),purposes,'','Offen']);
+      rules.getCell(`O${row}`).value = {formula:
+        `IF(OR(D${row}="",H${row}=""),"Interface ergänzen",IF(D${row}=H${row},"Gleiches Interface prüfen","${unverified?'Herstellerangabe prüfen':'Bereit zur Prüfung'}"))`,
+        result:'Interface ergänzen'};
+      rules.getCell(`P${row}`).dataValidation = {type:'list',allowBlank:false,formulae:['"Offen,In Prüfung,Freigegeben,Umgesetzt,Entfällt"']};
+      if (unverified) issueRow([entry.environment,ruleId,'Herstellerangaben zu mindestens einem Dienst prüfen. Details stehen in der Detailmatrix.']);
+      for (const raw of matched){
+        details.push([ruleId,entry.environment,raw.Product,sourceZone,raw.Source,targetZone,raw.Destination,
+          raw.Protocol,orderedPorts(portParts(raw.Port)).join(', '),raw.Service,raw.Verified,raw.Notes]);
+      }
+    }
+    details.sort((a,b)=>byFirstPort(a[8],b[8])).forEach(detailRow);
+    if (!handoffRules.length) issueRow(['','Regeln','Keine vollständigen Verbindungen. Produkte und Netzwerkwerte prüfen.']);
+    return wb;
+  }
+
+  $('#btnFirewallHandoff').addEventListener('click', async () => {
+    try {
+      if (typeof ExcelJS === 'undefined') throw new Error('Excel-Bibliothek nicht geladen.');
+      const workbook = buildFirewallHandoff();
+      const bytes = await workbook.xlsx.writeBuffer();
+      triggerDownload(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),
+        'NutaFlow_Firewall-Regelpaket.xlsx');
+      setStatus('Firewall-Regelpaket erstellt.',true);
+    } catch (error) {
+      setStatus('Firewall-Regelpaket: '+error.message);
+    }
+  });
 
   $('#btnExcel').addEventListener('click', async ()=>{
     try {
