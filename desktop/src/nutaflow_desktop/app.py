@@ -450,6 +450,11 @@ def create_app(
         html = html.replace("</head>", additions + "</head>", 1)
         return HTMLResponse(add_navigation(html, "nutaflow"), headers={"Cache-Control": "no-store"})
 
+    @app.get("/nutaflow/3d/index.html")
+    async def flow_explorer(request: Request) -> HTMLResponse:
+        path = request.app.state.assets_path / "flow-explorer.html"
+        return HTMLResponse(path.read_text(encoding="utf-8"))
+
     @app.get("/nutaflow/nutaflow-logo-full.webp")
     async def nutaflow_logo(request: Request) -> Response:
         logo = request.app.state.frontend_path.with_name("nutaflow-logo-full.webp")

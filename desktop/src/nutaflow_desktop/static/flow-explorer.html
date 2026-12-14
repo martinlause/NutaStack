@@ -1,0 +1,145 @@
+<!doctype html><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}body{margin:0;height:100dvh;background:radial-gradient(ellipse at center,#153046,#080f1c 75%);color:#eaf5ff;font:14px system-ui;display:flex;flex-direction:column;color-scheme:dark}
+header,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px;background:#101d2eee}
+button,select{background:#192d43;color:inherit;border:1px solid #37526c;border-radius:9px;padding:9px 12px;font:inherit;cursor:pointer;max-width:100%}
+button:hover,button[aria-pressed=true]{border-color:#59e8d2;color:#59e8d2}
+select{flex:1;min-width:130px}svg{width:100%;flex:1;min-height:0;touch-action:none;cursor:grab}svg:active{cursor:grabbing}
+#info{flex:1;min-width:180px;overflow-wrap:anywhere;max-height:90px;overflow:auto}b{color:#64ead7}small{display:block;color:#aac0d7;margin-top:5px}
+#answers{display:flex;flex-wrap:wrap;gap:6px}#open{background:#63e2ce;color:#05202a;font-weight:650}
+</style>
+<header><b>FLOW / 3D</b><select id="rule"></select><button id="reset">↺</button><button id="motion"></button><button id="quiz">Port Quiz</button></header>
+<svg id="map" xmlns="http://www.w3.org/2000/svg"></svg>
+<footer><div id="info" aria-live="polite"></div><div id="answers"></div><button id="open"></button></footer>
+<script>
+const $=id=>document.getElementById(id), map=$('map'), select=$('rule')
+const de=(parent===window?navigator.language:parent.document.documentElement.lang).startsWith('de'), t=(a,b)=>de?a:b
+const source=r=>r.SourceType||r.Source||'?', dest=r=>r.DestinationType||r.Destination||'?'
+const label=r=>source(r)+' → '+dest(r)
+let rows=[], index=0, angle=0, tilt=.54, drag, playing=!matchMedia('(prefers-reduced-motion: reduce)').matches
+let playingQuiz=false, score=0, ports=[], packet
+function svg(tag,attrs,text){
+ const el=document.createElementNS(map.namespaceURI,tag)
+ for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v)
+ if(text!=null)el.textContent=text
+ map.append(el)
+ return el
+}
+function draw(){
+ map.replaceChildren()
+ const w=map.clientWidth,h=map.clientHeight,r=rows[index]
+ if(!w||!h||!r)return
+ const a=source(r),b=dest(r), radius=Math.min(w*.34,h*.38)
+ const names=[...new Set([a,b,...rows.flatMap(x=>[source(x),dest(x)])])].slice(0,w<540?4:10)
+ function project(x,z){
+  const depth=x*Math.sin(angle)+z*Math.cos(angle), scale=1/(1+.24*depth)
+  return {x:w/2+(x*Math.cos(angle)-z*Math.sin(angle))*radius*scale,y:h*.51-depth*radius*tilt*scale,s:scale}
+ }
+ function line(p,q,color,width=1){
+  svg('line',{x1:p.x,y1:p.y,x2:q.x,y2:q.y,stroke:color,'stroke-width':width})
+ }
+ for(let i=-8;i<=8;i++){
+  line(project(i/5,-1.6),project(i/5,1.6),'#294158')
+  line(project(-1.6,i/5),project(1.6,i/5),'#294158')
+ }
+ const points=new Map(names.map((name,i)=>{
+  const slot=i===0?0:i===1?Math.floor(names.length/2):i-1+(i-1>=Math.floor(names.length/2))
+  const theta=slot*2*Math.PI/names.length
+  return [name,project(-Math.cos(theta),Math.sin(theta))]
+ }))
+ const seen=new Set()
+ for(const x of rows){
+  const p=points.get(source(x)),q=points.get(dest(x)),key=JSON.stringify([source(x),dest(x)])
+  if(p&&q&&!seen.has(key)){line(p,q,'#45667e');seen.add(key)}
+ }
+ const p=points.get(a),q=points.get(b)
+ const d=a===b?'M'+p.x+' '+p.y+' c-100 -120 100 -120 0 0':'M'+p.x+' '+p.y+' Q'+(p.x+q.x)/2+' '+((p.y+q.y)/2-radius*.7)+' '+q.x+' '+q.y
+ packet=svg('path',{d,fill:'none',stroke:'#61e6d3','stroke-width':3})
+ const dot=svg('circle',{r:5,fill:'white',style:'filter:drop-shadow(0 0 5px cyan)'})
+ if(playing){
+  const anim=document.createElementNS(map.namespaceURI,'animateMotion')
+  anim.setAttribute('path',d);anim.setAttribute('dur','2s');anim.setAttribute('repeatCount','indefinite');dot.append(anim)
+ }else{const mid=packet.getPointAtLength(packet.getTotalLength()/2);dot.setAttribute('cx',mid.x);dot.setAttribute('cy',mid.y)}
+ for(const [name,{x,y,s}] of [...points].sort((a,b)=>a[1].s-b[1].s)){
+  const color=name===a?'#61e6d3':name===b?'#baadff':'#83a3be'
+  const node=svg('g',{transform:'translate('+x+' '+y+') scale('+s+')',style:'cursor:pointer'})
+  for(let j=0;j<3;j++)node.append(svg('path',{d:'M-16 0L0 -8L16 0V6L0 14L-16 6Z M-16 0L0 8L16 0',transform:'translate(0 '+(-j*8)+')',stroke:color,fill:'#13283d'}))
+  node.append(svg('text',{y:31,fill:color,'text-anchor':'middle','font-size':12,stroke:'#091523','stroke-width':4,'paint-order':'stroke'},name.length>17?name.slice(0,16)+'…':name))
+  node.append(svg('title',{},name))
+  node.onclick=()=>{if(!playingQuiz&&!moved)show(rows.findIndex(x=>source(x)===name||dest(x)===name))}
+ }
+}
+let moved=false
+map.onpointerdown=e=>{moved=false;drag=[e.clientX,e.clientY,angle,tilt]}
+map.onpointermove=e=>{
+ if(!drag)return
+ const dx=e.clientX-drag[0],dy=e.clientY-drag[1]
+ if(!moved&&Math.hypot(dx,dy)<5)return
+ moved=true;map.setPointerCapture(e.pointerId)
+ angle=drag[2]+dx*.01;tilt=Math.max(.2,Math.min(.85,drag[3]+dy*.004));draw()
+}
+map.onpointerup=map.onpointercancel=()=>drag=null
+$('reset').onclick=()=>{angle=0;tilt=.54;draw()}
+$('motion').onclick=()=>{playing=!playing;$('motion').textContent=playing?'Pause':t('Start','Play');draw()}
+select.onchange=()=>show(select.selectedIndex)
+$('open').onclick=()=>parent.postMessage({type:'nutaflow:open-rule',version:1,rule:{...rows[index],Port:String(rows[index].Port??'')}},location.origin)
+$('quiz').onclick=()=>{playingQuiz=!playingQuiz;score=0;show(index)}
+function show(i){
+ index=i
+ const r=rows[i],info=$('info'),answers=$('answers')
+ answers.replaceChildren()
+ select.selectedIndex=r?i:-1
+ select.hidden=playingQuiz
+ $('quiz').disabled=ports.length<2
+ $('quiz').setAttribute('aria-pressed',playingQuiz)
+ $('motion').textContent=playing?t('Pause','Pause'):t('Start','Play')
+ $('open').hidden=!r||playingQuiz
+ info.textContent=r?label(r):t('Erstelle zuerst eine Firewall-Regel.','Create a firewall rule first.')
+ if(r){
+  const detail=document.createElement('small')
+  info.append(detail)
+  detail.textContent=[r.Source,r.Destination,r.Product,r.Service,r.Protocol,playingQuiz?'':r.Port].filter(Boolean).join(' · ')
+  if(playingQuiz){
+   const correct=String(r.Port??'')||'—'
+   const valid=new Set(rows.filter(x=>['Source','Destination','SourceType','DestinationType','Product','Protocol','Service'].every(k=>x[k]===r[k])).map(x=>String(x.Port??'')||'—'))
+   const choices=[correct,...ports.filter(p=>p!==correct).slice(0,2)]
+   const at=Math.floor(Math.random()*choices.length)
+   choices.unshift(...choices.splice(at))
+   const status=document.createElement('b')
+   info.prepend(status)
+   status.textContent='★ '+score+' · '+t('Welcher Port? ','Which port? ')
+   for(const value of choices){
+    const btn=document.createElement('button');btn.textContent=value;answers.append(btn)
+    btn.onclick=()=>{
+     if(!valid.has(value)){score=0;btn.disabled=true;status.textContent=t('Noch einmal · ','Try again · ');return}
+     index=rows.findIndex(x=>['Source','Destination','SourceType','DestinationType','Product','Protocol','Service'].every(k=>x[k]===r[k])&&(String(x.Port??'')||'—')===value)
+     score++;status.textContent='★ '+score+' · '+value+' ✓ '
+     answers.replaceChildren(btn);btn.textContent=t('Weiter →','Next →')
+     btn.onclick=()=>show((index+1)%rows.length)
+    }
+   }
+  }
+ }
+ draw()
+}
+$('reset').textContent=t('↺ Kamera','↺ Camera')
+$('open').textContent=t('Zur Regel →','Open rule →')
+select.setAttribute('aria-label',t('Firewall-Regel','Firewall rule'))
+map.setAttribute('aria-label',t('Zum Drehen ziehen','Drag to rotate'))
+new ResizeObserver(draw).observe(map)
+addEventListener('message',e=>{
+ if(e.origin!==location.origin||e.source!==parent||e.data?.version!==1)return
+ const msg=e.data
+ if(msg.type==='nutaflow:matrix'){
+  rows=msg.project.ruleRows
+  ports=[...new Set(rows.map(r=>String(r.Port??'')||'—'))]
+  playingQuiz=false
+  const options=document.createDocumentFragment()
+  rows.forEach((r,i)=>options.append(new Option((i+1)+' · '+label(r)+' · '+[r.Protocol,r.Port,r.Service].filter(Boolean).join(' '),i)))
+  select.replaceChildren(options);show(0)
+ }else if(msg.type==='nutaflow:focus'){
+  const i=rows.findIndex(r=>['ProductId','Source','Destination','SourceType','DestinationType','Protocol','Port','Service'].every(k=>r[k]===msg.rule[k]))
+  if(i>=0){playingQuiz=false;show(i)}
+ }
+})
+</script>
