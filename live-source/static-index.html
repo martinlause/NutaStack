@@ -2498,7 +2498,7 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
     return { values:vals, display, isRole:false, key:label };
   }
 
-  function buildMatrix(){
+  function buildMatrix(forExplorer=false){
     const rows = [];
     const pairMode = $('#expandPairs').checked;
     const ahvList = roleValues('AHV');
@@ -2528,7 +2528,7 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
     if ($('#dedupeRows').checked) {
       const seen = new Set(); const out = [];
       for (const r of rows) {
-        const k = [r.Source,r.Destination,r.Protocol,r.Port,r.Service].join('|');
+        const k = [forExplorer===true?r.ProductId:"",r.Source,r.Destination,r.Protocol,r.Port,r.Service].join('|');
         if (seen.has(k)) continue;
         seen.add(k); out.push(r);
       }
@@ -5749,10 +5749,55 @@ ${cssText}
   // Only the current, already calculated firewall matrix is passed to the same-origin view.
   let nf3dSelectedRow=null,nf3dPending=null;
   const nf3dFrame=document.getElementById('nf3dFrame'),nf3dSwitch=document.getElementById('nf3dSwitch');
-  function nf3dSend(){if(!nf3dFrame.contentWindow)return;const rows=buildMatrix();nf3dFrame.contentWindow.postMessage({type:'nutaflow:matrix',version:1,project:{name:'Aktuelle Umgebung',products:[...new Set(rows.map(r=>r.ProductId).filter(Boolean))],ruleRows:rows}},location.origin==='null'?'*':location.origin);if(nf3dPending){nf3dFrame.contentWindow.postMessage({type:'nutaflow:focus',version:1,rule:nf3dPending},location.origin==='null'?'*':location.origin);nf3dPending=null}}
+  function nf3dSend(){
+    const target=nf3dFrame.contentWindow
+    if(!target)return
+    // Keep associations shared across products, without changing export deduplication.
+    const rows=buildMatrix(true)
+    // Matrix rows can contain a union like PE + DSIP. Use the actual
+    // address membership for the group, keeping the original row for navigation.
+    const members=new Map()
+    for(const key of Object.keys(ROLES)){
+      for(const value of roleValues(key)){
+        if(!members.has(value))members.set(value,[])
+        members.get(value).push(key)
+      }
+    }
+    function assign(row,side){
+      const names=row[side+'Type'].split(' + ')
+      const candidates=members.get(row[side])||[]
+      const exact=candidates.filter(k=>names.includes(roleName(k)))
+      if(!exact.length&&names.includes(roleName('PE'))&&candidates.includes('ClusterVIP'))exact.push('ClusterVIP')
+      if(exact.length===1){
+        row[side+'Group']=roleName(exact[0])
+        row[side+'GroupVLAN']=vlanOfSide(exact[0])
+      }
+    }
+    for(const row of rows){assign(row,'Source');assign(row,'Destination')}
+    const project={
+      name:'Aktuelle Umgebung',ruleRows:rows,
+      products:[...new Set(rows.map(r=>r.ProductId).filter(Boolean))],
+      catalog:activeRuleGroups().map(({id,name,color})=>({id,name,color})),
+      view:$('#diagView').value,product:$('#nfDiagProduct').value,
+      query:$('#nfDiagSearch').value,environment:activeEnvId
+    }
+    const origin=location.origin==='null'?'*':location.origin
+    target.postMessage({type:'nutaflow:matrix',version:1,project},origin)
+    if(nf3dPending){
+      target.postMessage({type:'nutaflow:focus',version:1,rule:nf3dPending},origin)
+      nf3dPending=null
+    }
+  }
   function nf3dMode(on){document.getElementById('diagramCard').classList.toggle('nf3d-active',on);nf3dFrame.hidden=!on;document.getElementById('nf3d2d').setAttribute('aria-pressed',String(!on));document.getElementById('nf3d3d').setAttribute('aria-pressed',String(on));if(on){if(!nf3dFrame.getAttribute('src'))nf3dFrame.src='3d/index.html?embedded=1&view=topology';else nf3dSend()}}
   document.getElementById('nf3dFromMatrix').onclick=()=>{if(!nf3dSelectedRow)return;const k=['ProductId','Source','Destination','SourceType','DestinationType','Protocol','Port','Service'];if(!buildMatrix().some(r=>k.every(x=>String(r[x]||'')===String(nf3dSelectedRow[x]||'')))){nf3dSelectedRow=null;document.getElementById('nf3dFromMatrix').disabled=true;return}nf3dPending=nf3dSelectedRow;navigateTo('diagram');nf3dMode(true)};
-  window.addEventListener('message',e=>{if(e.origin!==location.origin||e.source!==nf3dFrame.contentWindow||e.data?.type!=='nutaflow:open-rule'||e.data.version!==1)return;const f=e.data.rule;if(!f||typeof f.Port!=='string')return;const rows=buildMatrix();navigateTo('rules');$('#previewFilter').value=f.Port||f.Service||'';['previewProduct','previewSource','previewDestination','previewProtocol'].forEach(id=>$('#'+id).value='');renderPreview(rows);for(const [id,val] of [['previewProduct',f.Product],['previewSource',f.SourceType],['previewDestination',f.DestinationType],['previewProtocol',f.Protocol]]){const el=$('#'+id);if([...el.options].some(o=>o.value===val))el.value=val}renderPreview(rows)});
+  window.addEventListener('message',e=>{if(e.origin!==location.origin||e.source!==nf3dFrame.contentWindow||e.data?.type!=='nutaflow:open-rule'||e.data.version!==1)return;const requested=e.data.rule
+    if(!requested||typeof requested.Port!=='string')return
+    const rows=buildMatrix()
+    // A shared rule may only appear under its first product in the deduplicated matrix.
+    const same=r=>['Source','Destination','Protocol','Port','Service'].every(k=>String(requested[k]??'')===String(r[k]??''))
+    const f=rows.find(r=>r.ProductId===requested.ProductId&&same(r))||rows.find(same)
+    if(!f)return
+    navigateTo('rules');$('#previewFilter').value=f.Port||f.Service||'';['previewProduct','previewSource','previewDestination','previewProtocol'].forEach(id=>$('#'+id).value='');renderPreview(rows);for(const [id,val] of [['previewProduct',f.Product],['previewSource',f.SourceType],['previewDestination',f.DestinationType],['previewProtocol',f.Protocol]]){const el=$('#'+id);if([...el.options].some(o=>o.value===val))el.value=val}renderPreview(rows)});
   document.getElementById('nf3d2d').onclick=()=>nf3dMode(false);document.getElementById('nf3d3d').onclick=()=>nf3dMode(true);nf3dFrame.addEventListener('load',nf3dSend);
   document.querySelectorAll('#sideNav .navitem[data-page]').forEach(btn => {
     btn.addEventListener('click', ()=> navigateTo(btn.dataset.page));

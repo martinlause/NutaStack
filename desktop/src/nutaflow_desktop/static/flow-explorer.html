@@ -74,17 +74,76 @@ footer{padding:12px 16px;justify-content:space-between}
  #classic{position:absolute;right:0;top:36px}
 }
 @media(max-height:520px){header,.portline,footer{padding-block:5px}#hint,#badge small{display:none}.endpoint{bottom:1%}#badge{top:14%}}
+#products,#modes,#zoom,.toolbar{display:flex;align-items:center;gap:6px}
+#products{position:relative;padding:10px 12px 6px;overflow-x:auto;scrollbar-width:thin;flex:none}
+#products button{flex:none;display:flex;align-items:center;gap:8px;white-space:nowrap;min-height:32px;font-size:13px}
+#products button:not(:first-child)::before{content:'';width:9px;height:9px;border-radius:50%;background:var(--product)}
+#products span{color:var(--muted);font:12px ui-monospace,monospace}
+#products button[aria-pressed=true]:not(:first-child){color:var(--ink);border-color:var(--product);background:color-mix(in srgb,var(--product) 15%,var(--panel))}
+.toolbar{padding:3px 12px 10px;justify-content:space-between;border-bottom:1px solid var(--edge)}
+#modes{gap:1px;padding:3px;border-radius:10px;background:var(--control);overflow-x:auto;scrollbar-width:thin}
+#modes button{min-height:29px;font-size:13px;white-space:nowrap;padding:4px 11px;background:transparent;color:var(--muted);border:1px solid transparent}
+#modes button[aria-pressed=true]{color:var(--accent);border-color:var(--edge);background:var(--active)}
+#modes button:hover{color:var(--ink)}
+.filters{flex:1;max-width:560px;min-width:0}
+.filters>*{flex:1;min-width:0;padding:7px;min-height:34px;font-size:13px}
+#query{min-width:0;flex:1.3}
+#scope{max-width:150px}
+#focusNode{max-width:190px}
+#zoom{position:absolute;bottom:10px;right:12px;gap:2px;background:#0e1e30ed;border:1px solid #355069;border-radius:10px;padding:2px}
+#zoom button{font-size:14px;min-height:31px;background:transparent;padding:3px 9px;border-color:transparent}
+#zoom button:hover{background:#244159}#zoom #fit{font-size:12px;min-width:58px;font-variant-numeric:tabular-nums}
+#zoom #pan[aria-pressed=true]{background:#18494e;color:#79f6e8}
+#summary{position:absolute;left:14px;bottom:16px;pointer-events:none;color:#b5ccde;font-size:12px}
+#panel{display:flex;align-items:center;gap:8px;padding:7px 12px;border-top:1px solid var(--edge)}
+#panel select{font-size:13px;min-height:32px;padding:5px 8px}
+#panel .pager button{min-height:31px}
+#panel #open{min-height:32px;padding:6px 12px;font-size:13px}
+#bundle{font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:30%}
+#bundle:empty{display:none}
+body.map #detail,body.map footer,body.map .endpoint,body.map #badge,body.map #hint{display:none}
+body:not(.map) #panel #bundle,body:not(.map) #summary{display:none}
+body:not(.map) #zoom{bottom:auto;top:50px;right:14px}
+body:not(.map) #hint{bottom:5px}
+.portline{padding-block:6px}
+footer{padding-block:6px}
+#zoom button:focus-visible,#products button:focus-visible{outline-offset:-3px}
+#scene{outline-offset:-3px}
+@media(max-width:890px){
+ .toolbar{flex-wrap:wrap;gap:6px}#modes{flex:1 0 100%}#modes button{flex:1;padding:4px 6px}
+ .filters{max-width:100%;flex:1 0 100%}
+ #products,.toolbar,#panel{padding-inline:7px}
+ #panel #bundle{display:none}
+}
+@media(max-width:540px){
+ #products{padding-block:5px;flex-wrap:wrap;max-height:82px;overflow:auto;gap:4px}
+ #products button{padding:3px 6px;gap:4px;min-height:29px;font-size:12px;max-width:100%;white-space:normal;text-align:left}
+ #products span{font-size:10px}
+ #modes button{padding:4px;font-size:12px}
+ #panel #open{padding:5px 7px}
+ #summary{left:8px;bottom:13px;font-size:11px;max-width:42%}
+ #zoom{right:6px;bottom:6px}
+ #zoom button{padding-inline:7px}
+ #zoom #fit{min-width:43px}
+ body:not(.map) #zoom{top:auto;bottom:4px}
+ body:not(.map) .endpoint{bottom:43px}
+ #scope,#focusNode{max-width:32%}
+ #panel{flex-wrap:wrap;gap:5px}
+ #panel #rule{flex:1 1 32%}
+ .filters{gap:4px}
+}
 </style>
 </head>
 <body>
-<header>
+<div id="products" role="group"></div>
+<div class="toolbar">
+  <div id="modes" role="group"></div>
   <div class="filters">
+    <select id="focusNode"></select>
     <select id="scope"></select>
     <input id="query" type="search" autocomplete="off">
   </div>
-  <select id="rule"></select>
-  <div class="pager"><button id="prev">‹</button><span id="counter"></span><button id="next">›</button></div>
-</header>
+</div>
 <main>
   <canvas id="scene" tabindex="0"></canvas>
   <div class="controls">
@@ -100,13 +159,24 @@ footer{padding:12px 16px;justify-content:space-between}
   <div class="endpoint" id="src" hidden><select></select><strong></strong><span></span></div>
   <div class="endpoint" id="dst" hidden><select></select><strong></strong><span></span></div>
   <div id="hint"></div>
+  <div id="summary"></div>
+  <div id="zoom">
+    <button id="pan" aria-pressed="false">✥</button>
+    <button id="minus">−</button><button id="fit">100%</button><button id="plus">+</button>
+    <button id="fitAll">⛶</button>
+  </div>
   <div id="empty" hidden><strong></strong><button id="clear"></button></div>
 </main>
 <div class="portline"><span id="portTitle">Ports</span><div id="ports"></div></div>
 <footer>
   <div id="detail" aria-live="polite"><strong id="service"></strong><span id="route"></span></div>
-  <button id="open"></button>
 </footer>
+<div id="panel">
+  <span id="bundle"></span>
+  <select id="rule"></select>
+  <div class="pager"><button id="prev">‹</button><span id="counter"></span><button id="next">›</button></div>
+  <button id="open"></button>
+</div>
 <script>
 'use strict'
 const $ = id => document.getElementById(id)
@@ -129,6 +199,8 @@ function channels(r){
   const ports=String(r.Port??'').split(',').map(p=>p.trim())
   return protocols.flatMap(Protocol=>ports.map(Port=>portName({Protocol,Port})))
 }
+const productId = r=>r.ProductId || r.Product || '—'
+const vlanLabel = value=>value ? 'VLAN '+String(value).replace(/^VLAN\s+/i,'') : ''
 const pair = r => JSON.stringify([address(r,'Source'),r.SrcVLAN,address(r,'Destination'),r.DstVLAN])
 const identity = r => JSON.stringify([pair(r),r.SourceType,r.DestinationType,r.ProductId,r.Protocol,String(r.Port??''),r.Service,r.Notes])
 const choices = new Map()
@@ -172,37 +244,172 @@ function scopeOf(r){
 }
 let rows=[], matches=[], selected, groups=new Map(), search=[]
 let speed=1, elapsed=0, playing=!matchMedia('(prefers-reduced-motion: reduce)').matches
-function receive(list){
+const palette=['#51decc','#72bfff','#b9a2ff','#ffbf62','#fb93b9','#8de088']
+const modes={overview:t('Überblick','Overview'),detail:t('Ports & IPs','Ports & IPs'),vlan:'VLAN',single:t('Einzelpfad','Single path')}
+let mode='overview',catalog=new Map(),products=new Set(),lastContext=''
+let bundles=[],lookup=new Map(),activeBundle=null
+const grouped=()=>mode!=='single'
+const picked=i=>products.size===0 || products.has(productId(rows[i]))
+function refreshProducts(){
+  for(const button of $('products').children){
+    const value=button.dataset.product
+    button.setAttribute('aria-pressed',String(value?products.has(value):!products.size))
+  }
+}
+function productBar(){
+  $('products').replaceChildren()
+  function add(id,name,color,n){
+    const button=document.createElement('button')
+    button.dataset.product=id
+    button.textContent=name
+    button.style.setProperty('--product',color)
+    const count=document.createElement('span')
+    count.textContent=n
+    button.append(count)
+    button.disabled=!n
+    button.title=!n?t('Keine Regeln für die aktuellen Netzwerk-Werte','No rules for the current network values'):name
+    button.onclick=()=>{
+      if(!id) products.clear()
+      else if(products.has(id)) products.delete(id)
+      else products.add(id)
+      refreshProducts()
+      $('focusNode').value=''
+      if(!grouped())mode='overview'
+      filter()
+    }
+    $('products').append(button)
+  }
+  add('',t('Alle Produkte','All products'),'',rows.length)
+  for(const [id,p] of catalog)add(id,p.name,p.color,p.count)
+  refreshProducts()
+  const bar=$('products'),active=bar.querySelector('[aria-pressed=true]')
+  if(active){
+    bar.scrollLeft=Math.max(0,active.offsetLeft-50)
+    bar.scrollTop=Math.max(0,active.offsetTop-5)
+  }
+}
+function switchView(view){
+  const i=rows.indexOf(selected)
+  mode=view
+  $('focusNode').value=''
+  filter(i)
+}
+for(const [id,name] of Object.entries(modes)){
+  const button=document.createElement('button')
+  button.dataset.mode=id
+  button.textContent=name
+  button.onclick=()=>switchView(id)
+  $('modes').append(button)
+}
+label('products',t('Produkte auswählen, Mehrfachauswahl möglich','Select one or more products'))
+label('modes',t('Gruppierung','Grouping'))
+label('focusNode',t('Knotenfokus','Node focus'))
+$('focusNode').onchange=()=>filter()
+function endpoint(r,k){
+  const ip=address(r,k), type=r[k+'Group']||r[k+'Type']||ip
+  const vlan=vlanLabel(r[k+'GroupVLAN']??(k==='Source'?r.SrcVLAN:r.DstVLAN))
+  const name=mode==='vlan'?(vlan||t('ohne VLAN · ','no VLAN · ')+type):mode==='detail'?ip:type
+  const kind=zone(ip)
+  // Never merge Internet traffic into a local route even with a shared VLAN label.
+  return {id:JSON.stringify([name,mode==='detail'?vlan:'',kind]),name,kind,ip,vlan}
+}
+function groupPaths(){
+  const nodes=new Map(),links=new Map(),focus=$('focusNode')
+  const old=focus.value
+  lookup.clear()
+  for(const i of matches){
+    const r=rows[i],a=endpoint(r,'Source'),b=endpoint(r,'Destination')
+    nodes.set(a.id,a.name);nodes.set(b.id,b.name)
+    const key=JSON.stringify([a.id,b.id])
+    if(!links.has(key))links.set(key,{a,b,indices:[],ports:new Set(),products:new Set()})
+    const link=links.get(key)
+    link.indices.push(i)
+    for(const port of channels(r))link.ports.add(port)
+    link.products.add(productId(r))
+    lookup.set(i,link)
+  }
+  const opts=document.createDocumentFragment()
+  opts.append(new Option(t('Alle Knoten','All nodes'),''))
+  for(const [key,name] of [...nodes].sort((a,b)=>a[1].localeCompare(b[1])))opts.append(new Option(name,key))
+  focus.replaceChildren(opts)
+  focus.value=nodes.has(old)?old:''
+  bundles=[...links.values()].filter(b=>!focus.value||b.a.id===focus.value||b.b.id===focus.value)
+  if(focus.value)matches=matches.filter(i=>{
+    const b=lookup.get(i)
+    return b.a.id===focus.value||b.b.id===focus.value
+  })
+  // Keep fan-outs contiguous, with a separate lane per directed pair.
+  const sourceOrder=new Map(),targetOrder=new Map()
+  for(const b of bundles){
+    if(!sourceOrder.has(b.a.id))sourceOrder.set(b.a.id,sourceOrder.size)
+    if(!targetOrder.has(b.b.id))targetOrder.set(b.b.id,targetOrder.size)
+  }
+  bundles.sort((x,y)=>sourceOrder.get(x.a.id)-sourceOrder.get(y.a.id)||targetOrder.get(x.b.id)-targetOrder.get(y.b.id))
+  bundles.forEach((b,i)=>b.slot=i)
+  $('summary').textContent=bundles.length+(bundles.length===1?t(' Pfad · ',' path · '):t(' Pfade · ',' paths · '))+matches.length+(matches.length===1?t(' Regel',' rule'):t(' Regeln',' rules'))
+}
+function receive(list,project={}){
   const last = selected && identity(selected)
+  const context=JSON.stringify([project.environment,project.product,project.view,project.query])
   rows=list
   groups.clear()
   zones.clear()
   choices.clear()
+  catalog.clear()
+  for(const {id,name,color} of project.catalog||[])catalog.set(id,{name,color,count:0})
   search = rows.map((r,i)=>{
+    const id=productId(r)
+    if(!catalog.has(id))catalog.set(id,{name:r.Product||id,color:palette[catalog.size%palette.length],count:0})
+    catalog.get(id).count++
     const key=pair(r)
     if(!groups.has(key)) groups.set(key,[])
     groups.get(key).push(i)
     return [r.Product,r.SourceType,r.Source,r.SrcVLAN,r.DestinationType,r.Destination,r.DstVLAN,r.Service,portName(r)].join(' ').toLowerCase()
   })
-  filter(rows.findIndex(r=>identity(r)===last),true)
+  if(context!==lastContext){
+    mode=modes[project.view]?project.view:'overview'
+    products.clear()
+    if(catalog.get(project.product)?.count)products.add(project.product)
+    $('query').value=project.query||''
+    $('scope').value=$('focusNode').value=''
+    lastContext=context
+  }
+  for(const id of products)if(!catalog.get(id)?.count)products.delete(id)
+  productBar()
+  filter(rows.findIndex(r=>identity(r)===last))
 }
 function filter(prefer=-1,reset=false){
-  if(reset){$('scope').value='';$('query').value=''}
+  if(reset){
+    $('scope').value=$('query').value=$('focusNode').value=''
+    products.clear()
+    refreshProducts()
+  }
+  document.body.classList.toggle('map',grouped())
+  $('pan').hidden=grouped()
+  $('focusNode').hidden=!grouped()
+  for(const btn of $('modes').children)btn.setAttribute('aria-pressed',String(btn.dataset.mode===mode))
   const words=$('query').value.trim().toLowerCase().split(/\s+/)
   const counts={internet:0,internal:0,unknown:0}
   matches=[]
   rows.forEach((r,i)=>{
+    if(!picked(i))return
     const type=scopeOf(r)
     counts[type]++
     if((!$('scope').value || $('scope').value===type) && words.every(w=>search[i].includes(w))) matches.push(i)
   })
   for(const opt of $('scope').options){
-    opt.textContent=(zoneNames[opt.value]||t('Alle Regeln','All rules'))+' · '+(opt.value?counts[opt.value]:rows.length)
+    opt.textContent=(zoneNames[opt.value]||t('Alle Regeln','All rules'))+' · '+(opt.value?counts[opt.value]:counts.internal+counts.internet+counts.unknown)
   }
+  if(grouped())groupPaths()
+  else lookup.clear()
   show(matches.includes(prefer)?prefer:matches[0])
+  fitView()
 }
 function show(index,channel){
   selected=rows[index]
+  activeBundle=lookup.get(index)
+  $('bundle').textContent=activeBundle?[...activeBundle.products].map(id=>catalog.get(id).name).join(' · '):''
+  $('bundle').title=$('bundle').textContent
   const pos=matches.indexOf(index)
   $('counter').textContent=(pos+1)+' / '+matches.length
   $('prev').disabled=$('next').disabled=matches.length<2
@@ -223,13 +430,13 @@ function show(index,channel){
   const start=Math.max(0,Math.min(pos-100,matches.length-201))
   for(const i of matches.slice(start,start+201)){
     const r=rows[i]
-    $('rule').add(new Option(address(r,'Source')+' → '+address(r,'Destination')+' · '+portName(r)+' · '+(r.Service||r.Product||''),i))
+    $('rule').add(new Option(address(r,'Source')+' → '+address(r,'Destination')+' · '+portName(r)+' · '+[r.Product,r.Service].filter(Boolean).join(' · '),i))
   }
   $('rule').value=index
   const r=selected
   endpoints.forEach((key,i)=>{
     const el=$(i?'dst':'src'), value=address(r,key), z=zone(value)
-    const role=r[key+'Type'] || value, vlan=i?r.DstVLAN:r.SrcVLAN
+    const role=r[key+'Group']||r[key+'Type'] || value, vlan=r[key+'GroupVLAN']??(i?r.DstVLAN:r.SrcVLAN)
     const name=z==='internet'?value:role
     el.dataset.zone=z
     const sel=el.querySelector('select')
@@ -242,7 +449,7 @@ function show(index,channel){
     sel.title=side+' · '+t('Netz für diese Ansicht ändern. Automatisch erkannt','Change network for this view. Automatic choice')+' — '+zoneNames[zones.get(value)]
     sel.setAttribute('aria-label',sel.title)
     setText(el.querySelector('strong'),name)
-    setText(el.querySelector('span'),[value!==name?value:'',vlan?'VLAN '+vlan:''].filter(Boolean).join(' · '))
+    setText(el.querySelector('span'),[value!==name?value:'',vlanLabel(vlan)].filter(Boolean).join(' · '))
   })
   const terms=$('query').value.toUpperCase().split(/\s+/).filter(Boolean)
   const options=channels(r)
@@ -252,7 +459,8 @@ function show(index,channel){
   setText($('service'),[r.Product,r.Service,port].filter(Boolean).join(' · '))
   setText($('route'),address(r,'Source')+' → '+address(r,'Destination'))
   const buttons=new Map()
-  for(const i of groups.get(pair(r))){
+  for(const i of activeBundle?.indices||groups.get(pair(r))){
+    if(!picked(i))continue
     for(const name of channels(rows[i])){
       if(!buttons.has(name)||i===index)buttons.set(name,i)
     }
@@ -276,6 +484,7 @@ function show(index,channel){
   $('ports').scrollLeft=active.offsetLeft-12
   $('scene').setAttribute('aria-label',$('route').textContent+' · '+port+' · '+zoneNames[scopeOf(r)])
   elapsed=0
+  if(activeBundle)reveal(activeBundle)
   invalidate()
 }
 function step(n){
@@ -328,7 +537,8 @@ const external=i=>$(i?'dst':'src').dataset.zone==='internet'
 function point(x,y,z){
   const depth=cosY*z-sinY*x
   const factor=scale*2050/(2050-depth*cosP-y*sinP)
-  return [width/2+(x*cosY+z*sinY)*factor,center+(depth*sinP-y*cosP)*factor]
+  const px=(x*cosY+z*sinY)*factor,py=(depth*sinP-y*cosP)*factor
+  return grouped()?[px,py]:[width/2+camera.x+px,center+camera.y+py]
 }
 function path(points,stroke,weight=1,fill=null){
   ctx.beginPath()
@@ -390,8 +600,7 @@ function terrain(){
     line([sign*79,1,0],[x-sign*78,1,0],c+'24',5*scale)
   }
 }
-function rack(i){
-  const x=i?length:-length,c=color(i)
+function rack(i,x=i?length:-length,c=color(i)){
   // Recessed drive bays, beveled lid and side cooling fins.
   block(x,22,0,106,108,84,'#304966','#112940','#192e43','#7196b1')
   for(let n=0;n<5;n++){
@@ -407,8 +616,7 @@ function rack(i){
   for(let k=0;k<8;k++)line([x-54,42,-30+k*7],[x-54,116,-30+k*7],'#101f32',2*scale)
   glow(...point(x+32,77,50),49*scale,c,'35')
 }
-function wall(near){
-  const c=external(1)?amber:cyan
+function wall(near,c=external(1)?amber:cyan){
   // Two piers leave a real opening along the packet path.
   function bricks(start,end,row){
     const colors=['#c35145','#df6751','#d15c49','#b94542','#e06c55']
@@ -454,7 +662,12 @@ function rails(i){
   }
 }
 function prepare(layer){
-  layer.width=canvas.width;layer.height=canvas.height
+  if(layer.width!==canvas.width||layer.height!==canvas.height){
+    layer.width=canvas.width;layer.height=canvas.height
+  }else{
+    const c=layer.getContext('2d')
+    c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,layer.width,layer.height)
+  }
   ctx=layer.getContext('2d')
   ctx.setTransform(ratio,0,0,ratio,0,0)
   ctx.lineJoin='round'
@@ -468,6 +681,7 @@ function rebuild(){
   scale=Math.min(width/990,available/(342+Math.max(0,sinP*sinY-.18)*430))
   length=Math.min(540,width*.35/scale,available*.51/Math.max(.15,sinP*sinY))
   center=top+available*(.68-Math.max(0,sinP*sinY-.18)*.34)
+  scale*=camera.zoom
   prepare(base)
   terrain()
   wall(false)
@@ -478,11 +692,10 @@ function rebuild(){
   prepare(front)
   wall(true)
   ctx=surface
-  $('badge').style.top=Math.max(compact?44:12,point(0,172,-112)[1]-$('badge').offsetHeight-14)+'px'
+  $('badge').style.top=Math.max(compact?44:12,Math.min(height*.35,point(0,172,-112)[1]-$('badge').offsetHeight-14))+'px'
 }
 // Visible hemisphere of a rotating wire globe. Meridians are clipped at the limb.
-function globe(i,time){
-  const x=i?length:-length
+function globe(i,time,x=i?length:-length){
   const [u,v]=point(x,94,0), r=scale*66*(i ? .97 : 1.08)
   glow(u,v,r*1.6,amber,'55')
   const grad=ctx.createRadialGradient(u-.36*r,v-.4*r,0,u,v,r)
@@ -545,6 +758,7 @@ function paint(){
   ctx.setTransform(1,0,0,1,0,0)
   ctx.clearRect(0,0,canvas.width,canvas.height)
   if(!selected)return
+  if(grouped()){paintMap();return}
   if(dirty)rebuild()
   ctx.drawImage(base,0,0)
   ctx.setTransform(ratio,0,0,ratio,0,0)
@@ -573,12 +787,13 @@ let visible=true
 function animate(now){
   request=0
   if(!visible||document.hidden||!width||!height){clock=0;return}
+  if(flight)advanceCamera(now)
   if(!clock || now-clock>=30 || dirty || !playing){
     if(playing && clock)elapsed+=Math.min(.1,(now-clock)/1000)*speed
     clock=now
     paint()
   }
-  if(playing&&selected)request=requestAnimationFrame(animate)
+  if((playing&&selected)||flight)request=requestAnimationFrame(animate)
 }
 function invalidate(){
   dirty=true
@@ -593,7 +808,7 @@ new ResizeObserver(()=>{
   width=canvas.clientWidth;height=canvas.clientHeight
   ratio=Math.min(2,window.devicePixelRatio||1)
   canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio)
-  invalidate()
+  fitView(false)
 }).observe(canvas)
 function rotate(a,b){
   // Keep the direction left-to-right and both endpoint labels in view.
@@ -601,19 +816,345 @@ function rotate(a,b){
   pitch=Math.max(.16,Math.min(.61,b))
   invalidate()
 }
+// Each directed bundle owns a gate. Source and target racks are shared by
+// fan-outs on their respective sides. The same geometry is used for picking.
+const camera={zoom:1,x:0,y:0}
+let flight=null, hits=[], moving=[], spheres=[], panMode=false
+const reduce=matchMedia('(prefers-reduced-motion: reduce)')
+const clamp=(v,lo,hi)=>Math.max(lo,Math.min(v,hi))
+const viewWidth=()=>Math.min(width,1280)/1000
+const usable=()=>Math.max(120,height-(width<560?126:102))
+const spacing=()=>clamp(usable()/(viewWidth()*Math.max(1,bundles.length)),78,154)
+const fullZoom=()=>Math.min(1,usable()/(spacing()*Math.max(1,bundles.length)*viewWidth()))
+const laneY=b=>(b.slot-(bundles.length-1)/2)*spacing()*viewWidth()
+function setCamera(next){
+  Object.assign(camera,next)
+  $('fit').textContent=Math.round(camera.zoom*100)+'%'
+  $('minus').disabled=camera.zoom<=minZoom()+.00001
+  $('plus').disabled=camera.zoom>=6
+  invalidate()
+}
+function fly(next,smooth=true){
+  flight=null
+  if(smooth&&!reduce.matches&&width&&selected){
+    flight={from:{...camera},to:next,start:performance.now()}
+    invalidate()
+  }else setCamera(next)
+}
+function advanceCamera(now){
+  const {start,from,to}=flight
+  const p=clamp((now-start)/340,0,1),v=1-(1-p)**3
+  const mix=k=>from[k]+(to[k]-from[k])*v
+  setCamera({x:mix('x'),y:mix('y'),zoom:mix('zoom')})
+  if(p===1)flight=null
+}
+function minZoom(){return grouped()?Math.min(.4,fullZoom()):.5}
+function fitView(smooth=true,all=false){
+  if(!width||!height)return
+  const zoom=grouped()?Math.max(all?0:.40,fullZoom()):1
+  const overflow=grouped()?Math.max(0,spacing()*bundles.length*viewWidth()*zoom-usable()):0
+  const y=activeBundle?clamp(-laneY(activeBundle)*zoom,-overflow/2,overflow/2):0
+  fly({zoom,x:0,y},smooth)
+}
+function reveal(b){
+  if(!width)return
+  const {x,y,zoom}=flight?.to||camera
+  if(Math.abs(y+laneY(b)*zoom)>usable()/2-28)fly({zoom,x,y:-laneY(b)*zoom})
+}
+function zoomAt(factor,x=width/2,y=height/2,smooth=true){
+  const start=flight?.to||camera
+  const zoom=clamp(start.zoom*factor,minZoom(),6),k=zoom/start.zoom
+  fly({zoom,x:(x-width/2)*(1-k)+start.x*k,y:(y-height/2)*(1-k)+start.y*k},smooth)
+}
+function centerBundle(b){
+  show(b.indices[0])
+  const zoom=Math.max(camera.zoom,Math.min(2.4,1.26/viewWidth()))
+  fly({zoom,x:0,y:-laneY(b)*zoom})
+}
+function mapText(text,x,y,size,color,align,maxWidth){
+  ctx.font='600 '+size+'px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif'
+  ctx.textAlign=align;ctx.textBaseline='middle'
+  ctx.fillStyle=color
+  if(ctx.measureText(text).width>maxWidth){
+    let lo=0,hi=text.length
+    while(lo<hi){
+      const mid=Math.ceil((lo+hi)/2)
+      if(ctx.measureText(text.slice(0,mid)+'…').width<=maxWidth)lo=mid
+      else hi=mid-1
+    }
+    text=text.slice(0,lo)+'…'
+  }
+  ctx.fillText(text,x,y)
+}
+function sceneNode(node,i,x,y,s,lit){
+  const side=i?1:-1
+  const c=node.kind==='internet'?amber:node.kind==='unknown'?lilac:i?blue:cyan
+  const unit=Math.min(.57,s*(width<560 ? .40 : .34))
+  const py=y+42*unit
+  ctx.save()
+  ctx.translate(x,py)
+  scale=unit
+  glow(0,0,145*unit,c,lit?'60':'27')
+  ring(0,1,100,c+'aa',1)
+  block(0,0,0,142,10,124,'#284865','#1c3246','#152940','#6f95af')
+  block(0,10,0,142,4,124,c,c,c)
+  block(0,14,0,136,8,121,'#24394d','#1b2b42','#23384b')
+  if(node.kind==='internet')spheres.push({x,y:py,scale:unit,i})
+  else rack(i,0,c)
+  ctx.restore()
+  const missing=mode==='vlan'&&!node.vlan
+  const name=missing?node.name.split(' · ').slice(1).join(' · '):node.name
+  if(width<560 && s<.62){
+    const text=name.replace(/ *\(.*/,'')
+    mapText(text,x,y+18,10,lit?'#fff':'#c6daeb','center',Math.min(101,380*s))
+    if(missing&&spacing()*s>56)mapText(t('ohne VLAN','no VLAN'),x,y+29,9,c,'center',100)
+    hits.push({x,y,w:96,h:45,node})
+    return
+  }
+  const labelX=x+side*(87*unit+7)
+  const align=i?'left':'right'
+  const titleSize=clamp(15*s,10,18)
+  const maxWidth=Math.min(210,Math.max(157*viewWidth(),185*s))
+  const small=[missing?t('ohne VLAN','no VLAN'):'',node.kind==='internet'?'INTERNET':mode==='detail'?node.vlan:node.ips.size+' IP'+(node.ips.size===1?'':'s')].filter(Boolean).join(' · ')
+  const detail=small&&s>.61
+  mapText(name,labelX,y-(detail?8:0),titleSize,lit?'#fff':'#c6daeb',align,maxWidth)
+  if(detail)mapText(small,labelX,y+10,clamp(12*s,10,14),c,align,maxWidth)
+  hits.push({x:x+side*87*s,y,w:249*s,h:Math.min(68*s,82),node})
+}
+function mapLane(b,y,left,right,s,labels){
+  const lit=b===activeBundle
+  const products=[...b.products].map(id=>catalog.get(id))
+  const web=b.a.kind==='internet'||b.b.kind==='internet'
+  const c=web?amber:products[0].color
+  const mid=(left.x+right.x)/2
+  const gate=mid-(width<560?103:82)*s
+  const samples=[]
+  function run(a,z,from,to,kind){
+    const pts=[]
+    for(let i=0;i<=24;i++){
+      const p=i/24
+      pts.push([a+(z-a)*p,from+(to-from)*p*p*(3-2*p)])
+    }
+    samples.push(...pts)
+    const tint=kind==='internet'?amber:products[0].color
+    if(lit)path(pts,tint+'38',7)
+    if(kind==='internet')ctx.setLineDash([6*s,5*s])
+    path(pts,tint+(lit?'ff':'bc'),lit?2.4:1.55)
+    ctx.setLineDash([])
+    const [x0,y0]=pts[17],[x1,y1]=pts[18]
+    ctx.save();ctx.translate(x1,y1);ctx.rotate(Math.atan2(y1-y0,x1-x0))
+    path([[-6*s,-4*s],[0,0],[-6*s,4*s]],tint,1.8)
+    ctx.restore()
+  }
+  run(left.x+21*s,gate,left.y,y,b.a.kind)
+  run(gate,right.x-21*s,y,right.y,b.b.kind)
+  moving.push({samples,c,b})
+  if(y<18||y>height-15)return
+  labels.push(()=>{
+  const unit=Math.min(s*.27,.49)
+  if(s>.36){
+    ctx.save()
+    ctx.translate(gate,y+50*unit)
+    scale=unit
+    wall(false,c);wall(true,c)
+    ctx.restore()
+  }
+  const compact=s<.63
+  const ports=[...b.ports]
+  const first=lit?$('port').textContent:ports[0]
+  const caption=first+(ports.length>1?' +'+(ports.length-1):'')
+  const x=mid+44*s
+  const w=Math.min(Math.max(99*viewWidth(),(width<560?218:164)*s),234),h=Math.min(53*s,65)
+  ctx.beginPath();ctx.roundRect(x-w/2,y-h/2,w,h,Math.min(h/4,10))
+  ctx.fillStyle=lit?'#173548':'#0e2032';ctx.fill()
+  ctx.strokeStyle=lit?c:'#3c5770';ctx.lineWidth=lit?2:1;ctx.stroke()
+  const size=clamp(14*s,9.5,17)
+  mapText(caption,x,y-(compact?0:h*.18),size,lit?c:'#e6f4ff','center',w-8)
+  if(!compact){
+    const text=products.map(p=>p.name.split(' (')[0]).join(' + ')+' · '+b.indices.length
+    mapText(text,x,y+h*.19,clamp(12*s,10,14),'#b2c7d9','center',w-14)
+  }
+  hits.push({x:mid+23*s,y,w:222*s,h:Math.max(h,24),b})
+  })
+}
+function buildMap(){
+  dirty=false
+  prepare(base)
+  hits=[];moving=[];spheres=[]
+  const s=viewWidth()*camera.zoom,dy=spacing()*s
+  const mx=width/2+camera.x,my=height/2+camera.y
+  sinY=Math.sin(yaw);cosY=Math.cos(yaw);sinP=Math.sin(pitch);cosP=Math.cos(pitch)
+  const grid=clamp(s*46,22,92)
+  ctx.save()
+  ctx.translate(mx%grid,my%grid)
+  for(let x=-height-width;x<height+width;x+=grid)
+    path([[x,-grid],[x+height*sinY,height+grid]],'#24436455',1)
+  for(let y=-width;y<height+width;y+=grid)
+    path([[-grid,y],[width+grid,y-width*sinP*.32]],'#27496c55',1)
+  ctx.restore()
+  const labels=[]
+  const columns=[new Map(),new Map()]
+  for(const b of bundles){
+    for(const [i,n] of [b.a,b.b].entries()){
+      if(!columns[i].has(n.id))columns[i].set(n.id,{...n,ips:new Set(),slots:[]})
+      const node=columns[i].get(n.id)
+      node.slots.push(b.slot)
+      for(const index of b.indices)node.ips.add(address(rows[index],endpoints[i]))
+    }
+  }
+  columns.forEach((column,i)=>{
+    const minStep=column.size>1?Math.min(width<560?59:86*s,(bundles.length-1)*dy/(column.size-1)):0
+    const half=(bundles.length-1)/2
+    let previous=-Infinity
+    // Put each shared rack near the centre of its own fan-out.
+    const ordered=[...column.values()].map(node=>{
+      node.slot=node.slots.reduce((a,b)=>a+b,0)/node.slots.length
+      return node
+    }).sort((a,b)=>a.slot-b.slot)
+    ordered.forEach((node,j)=>{
+      node.x=mx+(i?1:-1)*Math.max(s,viewWidth()*.82)*((width<560?281:225)+56*cosY)
+      const last=my+half*dy-(column.size-1-j)*minStep
+      node.y=Math.min(last,Math.max(previous+minStep,my+(node.slot-half)*dy))
+      previous=node.y
+      node.y+=(i?-1:1)*s*32*sinP
+      if(column.size===1)node.y=clamp(node.y,72,height-72)
+    })
+  })
+  for(const b of bundles){
+    const left=columns[0].get(b.a.id),right=columns[1].get(b.b.id)
+    const y=my+(b.slot-(bundles.length-1)/2)*dy
+    if(Math.min(y,left.y,right.y)>height+60||Math.max(y,left.y,right.y)<-60)continue
+    mapLane(b,y,left,right,s,labels)
+  }
+  for(const drawLabel of labels)drawLabel()
+  columns.forEach((column,i)=>{
+    for(const node of column.values()){
+      if(node.y<-60||node.y>height+60)continue
+      sceneNode(node,i,node.x,node.y,s,activeBundle[i?'b':'a'].id===node.id)
+    }
+  })
+  ctx=surface
+}
+function paintMap(){
+  if(dirty)buildMap()
+  ctx.drawImage(base,0,0)
+  ctx.setTransform(ratio,0,0,ratio,0,0)
+  const s=viewWidth()*camera.zoom
+  for(const item of spheres){
+    ctx.save();ctx.translate(item.x,item.y);scale=item.scale
+    globe(item.i,elapsed,0)
+    ctx.restore()
+  }
+  for(const {samples,c,b} of moving){
+    const lit=b===activeBundle
+    for(let k=0;k<2;k++){
+      const p=(elapsed/3.3+k*.5+b.slot*.117+.08)%1
+      if(p>.41&&p<.82)continue
+      const t=p*(samples.length-1),index=Math.floor(t)
+      const [x0,y0]=samples[index], [x1,y1]=samples[index+1]
+      const x=x0+(x1-x0)*(t-index),y=y0+(y1-y0)*(t-index)
+      if(y<0||y>height)continue
+      const r=clamp((lit?5:3.4)*s,1.5,8)
+      glow(x,y,r*3.5,c,'db')
+      ctx.save();ctx.translate(x,y);scale=r/9
+      block(0,-6,0,17,13,13,'#fff',c,c,'#eaffff')
+      ctx.restore()
+    }
+  }
+}
+const fingers=new Map()
+let pinch=null
+function hitAt(x,y){
+  for(let i=hits.length-1;i>=0;i--){
+    const hit=hits[i]
+    if(Math.abs(x-hit.x)<=hit.w/2 && Math.abs(y-hit.y)<=hit.h/2)return hit
+  }
+  let best=10,hit=null
+  for(const {samples,b} of moving){
+    for(let i=1;i<samples.length;i++){
+      const [u,v]=samples[i-1],[x1,y1]=samples[i],dx=x1-u,dy=y1-v
+      const t=clamp(((x-u)*dx+(y-v)*dy)/(dx*dx+dy*dy||1),0,1)
+      const dist=Math.hypot(u+t*dx-x,v+t*dy-y)
+      if(dist<best){best=dist;hit={b}}
+    }
+  }
+  return hit
+}
+function pinchState(){
+  const [a,b]=[...fingers.values()]
+  return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))}
+}
 canvas.onpointerdown=e=>{
+  flight=null
   canvas.setPointerCapture(e.pointerId)
-  drag={x:e.clientX,y:e.clientY,yaw,pitch}
+  fingers.set(e.pointerId,{x:e.offsetX,y:e.offsetY})
+  if(fingers.size>1){drag=null;pinch=pinchState();return}
+  drag={x:e.offsetX,y:e.offsetY,yaw,pitch,cx:camera.x,cy:camera.y,
+    pan:grouped()?!e.shiftKey:e.shiftKey||panMode,moved:false}
 }
 canvas.onpointermove=e=>{
-  if(drag)rotate(drag.yaw+(e.clientX-drag.x)*.004,drag.pitch+(e.clientY-drag.y)*.004)
+  if(!fingers.has(e.pointerId)){
+    if(grouped()){
+      const hit=hitAt(e.offsetX,e.offsetY)
+      canvas.style.cursor=hit?'pointer':'grab'
+      canvas.title=hit?.node?.name || (hit?.b?[hit.b.a.name+' → '+hit.b.b.name,[...hit.b.ports].join(' · '),
+        [...hit.b.products].map(id=>catalog.get(id).name).join(' · ')].join('\n'):t('Ziehen zum Verschieben','Drag to pan'))
+    }
+    return
+  }
+  fingers.set(e.pointerId,{x:e.offsetX,y:e.offsetY})
+  if(fingers.size>1){
+    const next=pinchState()
+    zoomAt(next.d/pinch.d,pinch.x,pinch.y,false)
+    setCamera({x:camera.x+next.x-pinch.x,y:camera.y+next.y-pinch.y})
+    pinch=next
+  }else if(drag){
+    const dx=e.offsetX-drag.x,dy=e.offsetY-drag.y
+    if(!drag.moved && Math.hypot(dx,dy)<4)return
+    drag.moved=true
+    if(drag.pan)setCamera({x:drag.cx+dx,y:drag.cy+dy})
+    else rotate(drag.yaw+dx*.004,drag.pitch+dy*.004)
+  }
 }
-canvas.onlostpointercapture=()=>drag=null
+function release(e){
+  fingers.delete(e.pointerId)
+  if(e.type==='pointerup' && drag&&!drag.moved&&grouped()){
+    const hit=hitAt(e.offsetX,e.offsetY)
+    if(hit?.b)centerBundle(hit.b)
+    if(hit?.node){
+      $('focusNode').value=$('focusNode').value===hit.node.id?'':hit.node.id
+      filter()
+    }
+  }
+  drag=null
+}
+canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=release
+canvas.addEventListener('wheel',e=>{
+  if(!selected)return
+  e.preventDefault()
+  const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?height:1)
+  zoomAt(Math.exp(-clamp(delta*(e.ctrlKey ? .012 : .002),-.52,.52)),e.offsetX,e.offsetY,false)
+},{passive:false})
 canvas.onkeydown=e=>{
   const delta={ArrowLeft:[-.07,0],ArrowRight:[.07,0],ArrowUp:[0,-.06],ArrowDown:[0,.06]}[e.key]
   if(delta){e.preventDefault();rotate(yaw+delta[0],pitch+delta[1])}
+  if(['+','=','-','0'].includes(e.key)){
+    e.preventDefault()
+    if(e.key==='0')fitView(true,true)
+    else zoomAt(e.key==='-' ? .8 : 1.25)
+  }
 }
-$('reset').onclick=()=>rotate(.55,.31)
+$('plus').onclick=()=>zoomAt(1.25)
+$('minus').onclick=()=>zoomAt(.8)
+$('fit').onclick=()=>fly({zoom:1,x:0,y:0})
+$('fitAll').onclick=()=>fitView(true,true)
+$('reset').onclick=()=>{rotate(.55,.31);fitView()}
+$('pan').onclick=()=>{panMode=!panMode;$('pan').setAttribute('aria-pressed',String(panMode))}
+label('pan',t('Verschieben statt Drehen','Pan instead of rotating'))
+label('plus',t('Vergrößern','Zoom in'))
+label('minus',t('Verkleinern','Zoom out'))
+label('fitAll',t('Alle Pfade einpassen','Fit all paths'))
+label('fit',t('Zoom auf 100 %','Zoom to 100%'))
 $('speed').onclick=()=>{
   speed=speed===2 ? .5 : speed*2
   $('speed').textContent=speed+'×'
@@ -629,10 +1170,10 @@ motion()
 addEventListener('message',e=>{
   if(e.origin!==location.origin||e.source!==parent||e.data?.version!==1)return
   const msg=e.data
-  if(msg.type==='nutaflow:matrix' && Array.isArray(msg.project?.ruleRows))receive(msg.project.ruleRows)
+  if(msg.type==='nutaflow:matrix' && Array.isArray(msg.project?.ruleRows))receive(msg.project.ruleRows,msg.project)
   if(msg.type==='nutaflow:focus' && msg.rule){
     const key=identity(msg.rule),i=rows.findIndex(r=>identity(r)===key)
-    if(i>=0)filter(i,true)
+    if(i>=0){mode='single';filter(i,true)}
   }
 })
 receive([])

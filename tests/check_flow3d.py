@@ -108,6 +108,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
       f.postMessage({type:'nutaflow:matrix',version:1,project:{ruleRows:rows}},location.origin)
     }""")
     expect(frame.locator('#dst')).to_have_attribute('data-zone','unknown')
+    frame.locator('[data-mode="single"]').click()
     frame.locator('#dst select').select_option('internal')
     frame.get_by_role('button',name='UDP 53',exact=True).click()
     expect(frame.locator('#port')).to_have_text('UDP 53')
@@ -121,7 +122,76 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     frame.locator('#next').click()
     expect(frame.locator('#src')).to_have_attribute('data-zone','internet')
     expect(frame.locator('#dst')).to_have_attribute('data-zone','internal')
+    # Switching from the 2D diagram carries the selected product and grouping.
+    page.locator('#nf3d2d').click()
+    page.locator('#nfDiagProduct').select_option('aos')
+    if page.locator('#diagView').is_visible():
+        page.locator('#diagView').select_option('vlan')
+    else:
+        page.locator('[data-nf-view="vlan"]').click()
+    page.locator('#nf3d3d').click()
+    expect(frame.locator('[data-product="aos"]')).to_have_attribute('aria-pressed','true')
+    expect(frame.locator('[data-mode="vlan"]')).to_have_attribute('aria-pressed','true')
+    assert all('AOS' in option for option in frame.locator('#rule option').all_text_contents())
+    # Select products before aggregating. A duplicate endpoint and port from
+    # another product must remain selectable without exposing its other ports.
+    page.evaluate("""()=>{
+      const f=document.querySelector('#nf3dFrame').contentWindow
+      const r={Source:'10.0.0.1',SourceType:'CVM',SrcVLAN:'110',
+        Destination:'10.1.1.53',DestinationType:'DNS',DstVLAN:'VLAN 220',
+        Protocol:'TCP',Port:'53',ProductId:'aos',Product:'AOS'}
+      const p={Product:'Prism Central',ProductId:'pc'}
+      const ruleRows=[r,{...r,...p},{...r,...p,Port:'9440'},
+        {...r,Source:'10.0.0.2'},
+        {...r,Destination:'10.1.1.123',DestinationType:'NTP',Port:'123',Protocol:'UDP'},
+        {...r,Destination:'download.nutanix.com',DestinationType:'Download',DstVLAN:'',Port:'443'}]
+      f.postMessage({type:'nutaflow:matrix',version:1,project:{ruleRows,view:'overview',product:'aos'}},location.origin)
+    }""")
+    expect(frame.locator('[data-product="aos"]')).to_have_attribute('aria-pressed','true')
+    expect(frame.locator('#summary')).to_have_text('3 Pfade · 4 Regeln')
+    expect(frame.locator('#ports')).not_to_contain_text('9440')
+    frame.locator('[data-product="pc"]').click()
+    expect(frame.locator('#summary')).to_have_text('3 Pfade · 6 Regeln')
+    expect(frame.locator('#bundle')).to_contain_text('AOS · Prism Central')
+    frame.locator('[data-mode="detail"]').click()
+    expect(frame.locator('#summary')).to_have_text('4 Pfade · 6 Regeln')
+    frame.locator('[data-mode="vlan"]').click()
+    expect(frame.locator('#summary')).to_have_text('2 Pfade · 6 Regeln')
+    expect(frame.locator('#ports')).to_contain_text('UDP 123')
+    frame.locator('[data-product="aos"]').click()
+    expect(frame.locator('#summary')).to_have_text('1 Pfad · 2 Regeln')
+    expect(frame.locator('#ports')).not_to_contain_text('123')
+    frame.locator('[data-product=""]').click()
+    frame.locator('[data-mode="overview"]').click()
+    expect(frame.locator('#fit')).to_have_text('100%')
+    scene.hover()
+    page.mouse.wheel(0,-180)
+    expect(frame.locator('#fit')).not_to_have_text('100%')
+    frame.locator('#fitAll').click()
+    expect(frame.locator('#fit')).to_have_text('100%')
+    scene.press('+')
+    expect(frame.locator('#fit')).to_have_text('125%')
+    frame.locator('#reset').click()
+    expect(frame.locator('#fit')).to_have_text('100%')
+    box=scene.bounding_box()
+    scene.click(position={'x':box['width']*.54,'y':box['height']*.5})
+    expect(frame.locator('#port')).to_have_text('UDP 123')
+    expect(frame.locator('#fit')).not_to_have_text('100%')
     page.set_viewport_size({'width':390,'height':808})
+    frame.locator('#fit').click()
+    expect(frame.locator('#fit')).to_have_text('100%')
+    session=page.context.new_cdp_session(page)
+    session.send('Emulation.setTouchEmulationEnabled',{'enabled':True})
+    scene.scroll_into_view_if_needed()
+    box=scene.bounding_box()
+    def pinch(kind,distance):
+        points=[{'x':box['x']+box['width']/2+dx,'y':box['y']+box['height']/2,
+                 'id':i} for i,dx in enumerate([-distance,distance],1)] if distance else []
+        session.send('Input.dispatchTouchEvent',{'type':kind,'touchPoints':points})
+    pinch('touchStart',30)
+    pinch('touchMove',60)
+    pinch('touchEnd',0)
+    expect(frame.locator('#fit')).to_have_text('200%')
     assert frame.locator('body').evaluate('el=>el.scrollWidth<=el.clientWidth')
     assert not errors, errors
     service.should_exit=True
