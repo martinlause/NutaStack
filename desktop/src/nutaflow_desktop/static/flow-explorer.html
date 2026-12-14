@@ -1,145 +1,641 @@
-<!doctype html><meta charset="utf-8">
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NutaFlow · 3D</title>
+<!-- platform navigation -->
 <style>
-*{box-sizing:border-box}body{margin:0;height:100dvh;background:radial-gradient(ellipse at center,#153046,#080f1c 75%);color:#eaf5ff;font:14px system-ui;display:flex;flex-direction:column;color-scheme:dark}
-header,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px;background:#101d2eee}
-button,select{background:#192d43;color:inherit;border:1px solid #37526c;border-radius:9px;padding:9px 12px;font:inherit;cursor:pointer;max-width:100%}
-button:hover,button[aria-pressed=true]{border-color:#59e8d2;color:#59e8d2}
-select{flex:1;min-width:130px}svg{width:100%;flex:1;min-height:0;touch-action:none;cursor:grab}svg:active{cursor:grabbing}
-#info{flex:1;min-width:180px;overflow-wrap:anywhere;max-height:90px;overflow:auto}b{color:#64ead7}small{display:block;color:#aac0d7;margin-top:5px}
-#answers{display:flex;flex-wrap:wrap;gap:6px}#open{background:#63e2ce;color:#05202a;font-weight:650}
+*{box-sizing:border-box}
+:root{color-scheme:dark;--panel:#101c2c;--control:#142438;--edge:#2b4057;--ink:#eff6ff;--muted:#a9bdd1;--accent:#5de4d1;--active:#123b40}
+:root[data-theme=light]{color-scheme:light;--panel:#fff;--control:#f3f7fb;--edge:#c9d6e5;--ink:#13263e;--muted:#48627a;--accent:#006e69;--active:#dcf7f3}
+body{margin:0;display:flex;flex-direction:column;height:100dvh;background:var(--panel);color:var(--ink);font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;border:1px solid var(--edge);border-radius:14px;overflow:hidden}
+[hidden]{display:none!important}
+button,input,select{min-width:0;font:inherit;color:inherit;background:var(--control);border:1px solid var(--edge);border-radius:8px;padding:8px 11px;min-height:36px}
+button,select{cursor:pointer;font-weight:550}
+button:disabled,select:disabled{opacity:.5;cursor:default}
+button:hover:enabled,select:hover:enabled{border-color:var(--accent)}
+button[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--active)}
+:focus-visible{outline:2px solid #65beff;outline-offset:-2px}
+header,.controls,footer,#ports,.portline,.pager,.filters,.tools{display:flex;align-items:center;gap:8px}
+header{padding:12px;border-bottom:1px solid var(--edge)}
+.filters{flex:0 1 36%;min-width:300px}
+#query{flex:1;width:24%;min-width:140px;padding-left:32px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%23869db5' stroke-width='2'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='m11 11 5 5'/%3E%3C/svg%3E");background-position:9px center;background-repeat:no-repeat}
+#query::placeholder{color:var(--muted)}
+#rule{flex:1;width:0;text-overflow:ellipsis}
+#scope{max-width:50%}
+.pager{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;white-space:nowrap}
+.pager button{font:21px/1 sans-serif;color:var(--ink);padding:4px 11px}
+main{position:relative;flex:1;min-height:0;overflow:hidden;color:#eaf6ff;background:radial-gradient(ellipse at 50% 62%,#12283c 0,#091624 57%,#070f1c);--control:#102235;--edge:#30485f;--accent:#64eed8;color-scheme:dark}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+.controls{position:absolute;left:15px;right:15px;top:12px;justify-content:space-between;font-size:12px;pointer-events:none}
+#simulation{color:#aec6dc;font-weight:550;letter-spacing:.02em}
+#simulation:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;border:2px solid #5ae1d2;margin-right:8px}
+.tools{pointer-events:auto;gap:5px}
+.tools button{min-height:32px;padding:5px 10px;background:#0e1e30e6}
+#hint{position:absolute;bottom:15px;left:36%;width:28%;text-align:center;color:#95aec5;font-size:12px;pointer-events:none}
+#badge{position:absolute;left:50%;top:10%;transform:translateX(-50%);border:1px solid #4edfc491;border-radius:10px;box-shadow:0 0 25px #39e5d219;background:#0b202cfa;color:#83f9e4;text-align:center;padding:6px 16px;pointer-events:none;max-width:36%}
+#badge:after{content:"";position:absolute;left:50%;top:100%;width:1px;height:16px;background:#55e8d6}
+#port{display:block;font:700 clamp(16px,2.1vw,27px)/1.2 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+#badge small{font-size:10px;letter-spacing:.16em;color:#bed3e5;text-transform:uppercase}
+.endpoint{position:absolute;bottom:4%;width:32%;text-align:center;left:2%;--tone:#65ecd9;text-shadow:0 1px 5px #020e1a}
+#dst{left:auto;right:2%;--tone:#83bdff}
+.endpoint[data-zone=internet],#dst[data-zone=internet]{--tone:#ffbd61}
+.endpoint[data-zone=unknown],#dst[data-zone=unknown]{--tone:#c6bddf}
+.endpoint select{min-height:27px;font-size:11px;letter-spacing:.07em;color:var(--tone);border:1px solid transparent;background:#091828;padding:3px 5px;text-transform:uppercase;max-width:100%}
+.endpoint strong,.endpoint span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.endpoint strong{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:clamp(14px,1.55vw,19px);margin:2px 0}
+.endpoint span{min-height:1.45em;font:13px/1.45 ui-monospace,Menlo,monospace;color:#bed2e4}
+#empty{position:absolute;inset:23% 10%;display:grid;place-content:center;text-align:center;justify-items:center;gap:16px}
+.portline{padding:9px 16px;border-block:1px solid var(--edge);gap:14px}
+#portTitle{color:var(--muted);font-weight:550;font-size:13px}
+#ports{position:relative;overflow-x:auto;padding:2px 0;scrollbar-width:thin;white-space:nowrap;min-width:0}
+#ports button{font:600 13px ui-monospace,Menlo,monospace;min-height:32px}
+footer{padding:12px 16px;justify-content:space-between}
+#detail{min-width:0}
+#detail>*{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#route{color:var(--muted);font-size:13px;margin-top:3px}
+#open{background:#61ddca;color:#042129;border:0;flex-shrink:0;padding:10px 16px}
+@media(max-width:820px){
+ header{flex-wrap:wrap;gap:6px;padding:9px}.filters{flex:1 0 100%}
+ #query{flex:1}#scope{max-width:50%}#rule{flex:1 0 40%}
+ .controls{left:10px;right:10px;top:8px}#hint{display:none}
+ #badge{top:15%;padding:5px 9px;max-width:45%}
+ .endpoint{width:45%;bottom:3%}
+ .portline,footer{padding:8px 10px}
+}
+@media(max-width:540px){
+ #simulation{font-size:11px}.tools button{padding:4px 7px}.tools{gap:3px}
+ #badge{top:16%}#port{font-size:14px}
+ .endpoint strong{font-size:13px;text-wrap:balance}
+ .endpoint[data-zone=internet] strong{font:600 12px/1.45 ui-monospace,Menlo,monospace}.endpoint span{font-size:11px}.endpoint select{letter-spacing:0;font-size:10px}
+ #open{padding:8px;font-size:12px}#route{font-size:12px}.pager{gap:4px}
+ #classic{position:absolute;right:0;top:36px}
+}
+@media(max-height:520px){header,.portline,footer{padding-block:5px}#hint,#badge small{display:none}.endpoint{bottom:1%}#badge{top:14%}}
 </style>
-<header><b>FLOW / 3D</b><select id="rule"></select><button id="reset">↺</button><button id="motion"></button><button id="quiz">Port Quiz</button></header>
-<svg id="map" xmlns="http://www.w3.org/2000/svg"></svg>
-<footer><div id="info" aria-live="polite"></div><div id="answers"></div><button id="open"></button></footer>
+</head>
+<body>
+<header>
+  <div class="filters">
+    <select id="scope"></select>
+    <input id="query" type="search" autocomplete="off">
+  </div>
+  <select id="rule"></select>
+  <div class="pager"><button id="prev">‹</button><span id="counter"></span><button id="next">›</button></div>
+</header>
+<main>
+  <canvas id="scene" tabindex="0"></canvas>
+  <div class="controls">
+    <span id="simulation"></span>
+    <div class="tools">
+      <button id="classic" hidden></button>
+      <button id="reset">↺</button>
+      <button id="speed">1×</button>
+      <button id="motion"></button>
+    </div>
+  </div>
+  <div id="badge" hidden><small>Firewall</small><strong id="port"></strong></div>
+  <div class="endpoint" id="src" hidden><select></select><strong></strong><span></span></div>
+  <div class="endpoint" id="dst" hidden><select></select><strong></strong><span></span></div>
+  <div id="hint"></div>
+  <div id="empty" hidden><strong></strong><button id="clear"></button></div>
+</main>
+<div class="portline"><span id="portTitle">Ports</span><div id="ports"></div></div>
+<footer>
+  <div id="detail" aria-live="polite"><strong id="service"></strong><span id="route"></span></div>
+  <button id="open"></button>
+</footer>
 <script>
-const $=id=>document.getElementById(id), map=$('map'), select=$('rule')
-const de=(parent===window?navigator.language:parent.document.documentElement.lang).startsWith('de'), t=(a,b)=>de?a:b
-const source=r=>r.SourceType||r.Source||'?', dest=r=>r.DestinationType||r.Destination||'?'
-const label=r=>source(r)+' → '+dest(r)
-let rows=[], index=0, angle=0, tilt=.54, drag, playing=!matchMedia('(prefers-reduced-motion: reduce)').matches
-let playingQuiz=false, score=0, ports=[], packet
-function svg(tag,attrs,text){
- const el=document.createElementNS(map.namespaceURI,tag)
- for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v)
- if(text!=null)el.textContent=text
- map.append(el)
- return el
+'use strict'
+const $ = id => document.getElementById(id)
+const host = parent === window ? document.documentElement : parent.document.documentElement
+const de = host.lang.startsWith('de') || host.lang === 'hes'
+const t = (german, english) => de ? german : english
+document.documentElement.lang = de ? 'de' : 'en'
+document.documentElement.dataset.theme = host.dataset.theme || 'dark'
+const zoneNames = {internet:'Internet', internal:t('Intern','Internal'), unknown:t('Unklar','Unknown')}
+const endpoints = ['Source','Destination']
+const label = (id,text) => {
+  $(id).title = text
+  $(id).setAttribute('aria-label', text)
 }
-function draw(){
- map.replaceChildren()
- const w=map.clientWidth,h=map.clientHeight,r=rows[index]
- if(!w||!h||!r)return
- const a=source(r),b=dest(r), radius=Math.min(w*.34,h*.38)
- const names=[...new Set([a,b,...rows.flatMap(x=>[source(x),dest(x)])])].slice(0,w<540?4:10)
- function project(x,z){
-  const depth=x*Math.sin(angle)+z*Math.cos(angle), scale=1/(1+.24*depth)
-  return {x:w/2+(x*Math.cos(angle)-z*Math.sin(angle))*radius*scale,y:h*.51-depth*radius*tilt*scale,s:scale}
- }
- function line(p,q,color,width=1){
-  svg('line',{x1:p.x,y1:p.y,x2:q.x,y2:q.y,stroke:color,'stroke-width':width})
- }
- for(let i=-8;i<=8;i++){
-  line(project(i/5,-1.6),project(i/5,1.6),'#294158')
-  line(project(-1.6,i/5),project(1.6,i/5),'#294158')
- }
- const points=new Map(names.map((name,i)=>{
-  const slot=i===0?0:i===1?Math.floor(names.length/2):i-1+(i-1>=Math.floor(names.length/2))
-  const theta=slot*2*Math.PI/names.length
-  return [name,project(-Math.cos(theta),Math.sin(theta))]
- }))
- const seen=new Set()
- for(const x of rows){
-  const p=points.get(source(x)),q=points.get(dest(x)),key=JSON.stringify([source(x),dest(x)])
-  if(p&&q&&!seen.has(key)){line(p,q,'#45667e');seen.add(key)}
- }
- const p=points.get(a),q=points.get(b)
- const d=a===b?'M'+p.x+' '+p.y+' c-100 -120 100 -120 0 0':'M'+p.x+' '+p.y+' Q'+(p.x+q.x)/2+' '+((p.y+q.y)/2-radius*.7)+' '+q.x+' '+q.y
- packet=svg('path',{d,fill:'none',stroke:'#61e6d3','stroke-width':3})
- const dot=svg('circle',{r:5,fill:'white',style:'filter:drop-shadow(0 0 5px cyan)'})
- if(playing){
-  const anim=document.createElementNS(map.namespaceURI,'animateMotion')
-  anim.setAttribute('path',d);anim.setAttribute('dur','2s');anim.setAttribute('repeatCount','indefinite');dot.append(anim)
- }else{const mid=packet.getPointAtLength(packet.getTotalLength()/2);dot.setAttribute('cx',mid.x);dot.setAttribute('cy',mid.y)}
- for(const [name,{x,y,s}] of [...points].sort((a,b)=>a[1].s-b[1].s)){
-  const color=name===a?'#61e6d3':name===b?'#baadff':'#83a3be'
-  const node=svg('g',{transform:'translate('+x+' '+y+') scale('+s+')',style:'cursor:pointer'})
-  for(let j=0;j<3;j++)node.append(svg('path',{d:'M-16 0L0 -8L16 0V6L0 14L-16 6Z M-16 0L0 8L16 0',transform:'translate(0 '+(-j*8)+')',stroke:color,fill:'#13283d'}))
-  node.append(svg('text',{y:31,fill:color,'text-anchor':'middle','font-size':12,stroke:'#091523','stroke-width':4,'paint-order':'stroke'},name.length>17?name.slice(0,16)+'…':name))
-  node.append(svg('title',{},name))
-  node.onclick=()=>{if(!playingQuiz&&!moved)show(rows.findIndex(x=>source(x)===name||dest(x)===name))}
- }
+const setText = (node,text) => { node.textContent = text; node.title = text }
+const portName = r => [r.Protocol,r.Port].filter(x=>x!=null && x!=='').join(' ') || '—'
+const address = (r,k) => String(r[k] || r[k+'Type'] || '—')
+function channels(r){
+  const protocols=/^TCP(\/| OR )UDP$/i.test(r.Protocol)?['TCP','UDP']:[r.Protocol]
+  const ports=String(r.Port??'').split(',').map(p=>p.trim())
+  return protocols.flatMap(Protocol=>ports.map(Port=>portName({Protocol,Port})))
 }
-let moved=false
-map.onpointerdown=e=>{moved=false;drag=[e.clientX,e.clientY,angle,tilt]}
-map.onpointermove=e=>{
- if(!drag)return
- const dx=e.clientX-drag[0],dy=e.clientY-drag[1]
- if(!moved&&Math.hypot(dx,dy)<5)return
- moved=true;map.setPointerCapture(e.pointerId)
- angle=drag[2]+dx*.01;tilt=Math.max(.2,Math.min(.85,drag[3]+dy*.004));draw()
+const pair = r => JSON.stringify([address(r,'Source'),r.SrcVLAN,address(r,'Destination'),r.DstVLAN])
+const identity = r => JSON.stringify([pair(r),r.SourceType,r.DestinationType,r.ProductId,r.Protocol,String(r.Port??''),r.Service,r.Notes])
+const choices = new Map()
+const zones = new Map()
+
+// Literal vendor destinations in the NutaFlow catalog. Never query DNS or
+// assume that an arbitrary company FQDN is reached via the public Internet.
+const publicDomains = new Set((
+  'nsc01.nutanix.net nsc02.nutanix.net insights.nutanix.com release-api.nutanix.com download.nutanix.com '+
+  'api.ngc.nvidia.com nvcr.io huggingface.co hf.co cdn-lfs-us-1.hf.co chatbot.api.d2iq.com auth.api.d2iq.com '+
+  'docker.io hub.docker.com gcr.io registry.k8s.io quay.io ghcr.io mcr.microsoft.com k8s.gcr.io us.gcr.io '+
+  'raw.githubusercontent.com pkg-containers.githubusercontent.com github.com mesosphere.github.io prometheus-community.github.io '+
+  'grafana.github.io kubernetes.github.io charts.jetstack.io charts.bitnami.com helm.traefik.io helm.ngc.nvidia.com '+
+  'repository.veeam.com cloudfront.net'
+).split(' '))
+function classify(value){
+  const v = value.toLowerCase().trim().replace(/\.$/,'')
+  if(publicDomains.has(v) || /(^|\.)pool\.ntp\.org$/.test(v) || v==='internet') return 'internet'
+  if(/\.(local|internal|lan|home\.arpa)$/.test(v)) return 'internal'
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/.exec(v)
+  if(!m) return 'unknown'
+  const [a,b,c,d,mask] = m.slice(1).map(n=>n==null?32:Number(n))
+  if(Math.max(a,b,c,d)>255 || mask>32 || mask===0) return 'unknown'
+  if(mask<8)return 'unknown'
+  if(a===10 || a===127 || a===172 && b>=16 && b<32 && mask>=12 ||
+     a===192 && b===168 && mask>=16 || a===169 && b===254 && mask>=16 ||
+     a===100 && b>=64 && b<128 && mask>=10) return 'internal'
+  if(mask<24)return 'unknown'
+  if(!a || a>=224 || a===192 && b===0 && (c===0 || c===2) ||
+     a===198 && (b===18 || b===19 || b===51 && c===100) ||
+     a===203 && b===0 && c===113) return 'unknown'
+  return 'internet'
 }
-map.onpointerup=map.onpointercancel=()=>drag=null
-$('reset').onclick=()=>{angle=0;tilt=.54;draw()}
-$('motion').onclick=()=>{playing=!playing;$('motion').textContent=playing?'Pause':t('Start','Play');draw()}
-select.onchange=()=>show(select.selectedIndex)
-$('open').onclick=()=>parent.postMessage({type:'nutaflow:open-rule',version:1,rule:{...rows[index],Port:String(rows[index].Port??'')}},location.origin)
-$('quiz').onclick=()=>{playingQuiz=!playingQuiz;score=0;show(index)}
-function show(i){
- index=i
- const r=rows[i],info=$('info'),answers=$('answers')
- answers.replaceChildren()
- select.selectedIndex=r?i:-1
- select.hidden=playingQuiz
- $('quiz').disabled=ports.length<2
- $('quiz').setAttribute('aria-pressed',playingQuiz)
- $('motion').textContent=playing?t('Pause','Pause'):t('Start','Play')
- $('open').hidden=!r||playingQuiz
- info.textContent=r?label(r):t('Erstelle zuerst eine Firewall-Regel.','Create a firewall rule first.')
- if(r){
-  const detail=document.createElement('small')
-  info.append(detail)
-  detail.textContent=[r.Source,r.Destination,r.Product,r.Service,r.Protocol,playingQuiz?'':r.Port].filter(Boolean).join(' · ')
-  if(playingQuiz){
-   const correct=String(r.Port??'')||'—'
-   const valid=new Set(rows.filter(x=>['Source','Destination','SourceType','DestinationType','Product','Protocol','Service'].every(k=>x[k]===r[k])).map(x=>String(x.Port??'')||'—'))
-   const choices=[correct,...ports.filter(p=>p!==correct).slice(0,2)]
-   const at=Math.floor(Math.random()*choices.length)
-   choices.unshift(...choices.splice(at))
-   const status=document.createElement('b')
-   info.prepend(status)
-   status.textContent='★ '+score+' · '+t('Welcher Port? ','Which port? ')
-   for(const value of choices){
-    const btn=document.createElement('button');btn.textContent=value;answers.append(btn)
-    btn.onclick=()=>{
-     if(!valid.has(value)){score=0;btn.disabled=true;status.textContent=t('Noch einmal · ','Try again · ');return}
-     index=rows.findIndex(x=>['Source','Destination','SourceType','DestinationType','Product','Protocol','Service'].every(k=>x[k]===r[k])&&(String(x.Port??'')||'—')===value)
-     score++;status.textContent='★ '+score+' · '+value+' ✓ '
-     answers.replaceChildren(btn);btn.textContent=t('Weiter →','Next →')
-     btn.onclick=()=>show((index+1)%rows.length)
-    }
-   }
+function zone(value){
+  if(!zones.has(value)) zones.set(value,classify(value))
+  return choices.get(value) || zones.get(value)
+}
+function scopeOf(r){
+  const ends = endpoints.map(k=>zone(address(r,k)))
+  return ends.includes('internet') ? 'internet' : ends.includes('unknown') ? 'unknown' : 'internal'
+}
+let rows=[], matches=[], selected, groups=new Map(), search=[]
+let speed=1, elapsed=0, playing=!matchMedia('(prefers-reduced-motion: reduce)').matches
+function receive(list){
+  const last = selected && identity(selected)
+  rows=list
+  groups.clear()
+  zones.clear()
+  choices.clear()
+  search = rows.map((r,i)=>{
+    const key=pair(r)
+    if(!groups.has(key)) groups.set(key,[])
+    groups.get(key).push(i)
+    return [r.Product,r.SourceType,r.Source,r.SrcVLAN,r.DestinationType,r.Destination,r.DstVLAN,r.Service,portName(r)].join(' ').toLowerCase()
+  })
+  filter(rows.findIndex(r=>identity(r)===last),true)
+}
+function filter(prefer=-1,reset=false){
+  if(reset){$('scope').value='';$('query').value=''}
+  const words=$('query').value.trim().toLowerCase().split(/\s+/)
+  const counts={internet:0,internal:0,unknown:0}
+  matches=[]
+  rows.forEach((r,i)=>{
+    const type=scopeOf(r)
+    counts[type]++
+    if((!$('scope').value || $('scope').value===type) && words.every(w=>search[i].includes(w))) matches.push(i)
+  })
+  for(const opt of $('scope').options){
+    opt.textContent=(zoneNames[opt.value]||t('Alle Regeln','All rules'))+' · '+(opt.value?counts[opt.value]:rows.length)
   }
- }
- draw()
+  show(matches.includes(prefer)?prefer:matches[0])
 }
-$('reset').textContent=t('↺ Kamera','↺ Camera')
-$('open').textContent=t('Zur Regel →','Open rule →')
-select.setAttribute('aria-label',t('Firewall-Regel','Firewall rule'))
-map.setAttribute('aria-label',t('Zum Drehen ziehen','Drag to rotate'))
-new ResizeObserver(draw).observe(map)
-addEventListener('message',e=>{
- if(e.origin!==location.origin||e.source!==parent||e.data?.version!==1)return
- const msg=e.data
- if(msg.type==='nutaflow:matrix'){
-  rows=msg.project.ruleRows
-  ports=[...new Set(rows.map(r=>String(r.Port??'')||'—'))]
-  playingQuiz=false
-  const options=document.createDocumentFragment()
-  rows.forEach((r,i)=>options.append(new Option((i+1)+' · '+label(r)+' · '+[r.Protocol,r.Port,r.Service].filter(Boolean).join(' '),i)))
-  select.replaceChildren(options);show(0)
- }else if(msg.type==='nutaflow:focus'){
-  const i=rows.findIndex(r=>['ProductId','Source','Destination','SourceType','DestinationType','Protocol','Port','Service'].every(k=>r[k]===msg.rule[k]))
-  if(i>=0){playingQuiz=false;show(i)}
- }
+function show(index,channel){
+  selected=rows[index]
+  const pos=matches.indexOf(index)
+  $('counter').textContent=(pos+1)+' / '+matches.length
+  $('prev').disabled=$('next').disabled=matches.length<2
+  $('open').disabled=$('rule').disabled=!selected
+  for(const id of ['src','dst','badge','hint']) $(id).hidden=!selected
+  $('empty').hidden=!!selected
+  $('rule').replaceChildren()
+  $('ports').replaceChildren()
+  if(!selected){
+    $('empty').firstElementChild.textContent=rows.length?t('Keine passende Regel','No matching rule'):
+      t('Trage unter Netzwerk-Werte zuerst Quelle und Ziel ein.','Enter a source and destination under Network values first.')
+    $('clear').hidden=!rows.length
+    $('service').textContent=$('route').textContent=$('port').textContent=''
+    invalidate()
+    return
+  }
+  // Limit native select size even when the matrix contains thousands of IP pairs.
+  const start=Math.max(0,Math.min(pos-100,matches.length-201))
+  for(const i of matches.slice(start,start+201)){
+    const r=rows[i]
+    $('rule').add(new Option(address(r,'Source')+' → '+address(r,'Destination')+' · '+portName(r)+' · '+(r.Service||r.Product||''),i))
+  }
+  $('rule').value=index
+  const r=selected
+  endpoints.forEach((key,i)=>{
+    const el=$(i?'dst':'src'), value=address(r,key), z=zone(value)
+    const role=r[key+'Type'] || value, vlan=i?r.DstVLAN:r.SrcVLAN
+    const name=z==='internet'?value:role
+    el.dataset.zone=z
+    const sel=el.querySelector('select')
+    sel.replaceChildren()
+    const side=i?t('Ziel','Target'):t('Quelle','Source')
+    for(const [code,caption] of Object.entries(zoneNames)){
+      sel.add(new Option(side+' · '+caption+(code===zones.get(value)?'':' *'),code))
+    }
+    sel.value=z
+    sel.title=side+' · '+t('Netz für diese Ansicht ändern. Automatisch erkannt','Change network for this view. Automatic choice')+' — '+zoneNames[zones.get(value)]
+    sel.setAttribute('aria-label',sel.title)
+    setText(el.querySelector('strong'),name)
+    setText(el.querySelector('span'),[value!==name?value:'',vlan?'VLAN '+vlan:''].filter(Boolean).join(' · '))
+  })
+  const terms=$('query').value.toUpperCase().split(/\s+/).filter(Boolean)
+  const options=channels(r)
+  const score=name=>terms.filter(term=>name.toUpperCase().split(' ').includes(term)).length
+  const port=channel || options.sort((a,b)=>score(b)-score(a))[0]
+  $('port').textContent=port
+  setText($('service'),[r.Product,r.Service,port].filter(Boolean).join(' · '))
+  setText($('route'),address(r,'Source')+' → '+address(r,'Destination'))
+  const buttons=new Map()
+  for(const i of groups.get(pair(r))){
+    for(const name of channels(rows[i])){
+      if(!buttons.has(name)||i===index)buttons.set(name,i)
+    }
+  }
+  for(const [name,i] of buttons){
+    const button=document.createElement('button')
+    button.textContent=name
+    button.title=rows[i].Service||name
+    button.setAttribute('aria-pressed',String(name===port))
+    button.onclick=()=>{
+      if($('query').value && (!matches.includes(i) || name!==port)){
+        $('query').value=''
+        filter(i)
+      }
+      show(i,name)
+      $('ports').querySelector('[aria-pressed=true]').focus({preventScroll:true})
+    }
+    $('ports').append(button)
+  }
+  const active=$('ports').querySelector('[aria-pressed=true]')
+  $('ports').scrollLeft=active.offsetLeft-12
+  $('scene').setAttribute('aria-label',$('route').textContent+' · '+port+' · '+zoneNames[scopeOf(r)])
+  elapsed=0
+  invalidate()
+}
+function step(n){
+  const pos=matches.indexOf(Number($('rule').value))
+  if(matches.length) show(matches[(pos+n+matches.length)%matches.length])
+}
+for(const type of ['',...Object.keys(zoneNames)]) $('scope').add(new Option('',type))
+$('scope').onchange=$('query').oninput=()=>filter()
+$('clear').onclick=()=>filter(-1,true)
+$('rule').onchange=()=>show(Number($('rule').value))
+$('prev').onclick=()=>step(-1)
+$('next').onclick=()=>step(1)
+endpoints.forEach((key,i)=>{
+  $(i?'dst':'src').querySelector('select').onchange=e=>{
+    choices.set(address(selected,key),e.target.value)
+    const current=Number($('rule').value)
+    if($('scope').value && scopeOf(selected)!==$('scope').value)$('scope').value=''
+    filter(current)
+  }
 })
+$('open').onclick=()=>parent.postMessage({type:'nutaflow:open-rule',version:1,rule:{...selected,Port:String(selected.Port??'')}},location.origin)
+$('query').placeholder=t('Port, IP, Dienst …','Port, IP, service …')
+$('simulation').textContent=t('Simulation','Simulation')
+$('hint').textContent=t('Ziehen zum Drehen','Drag to rotate')
+$('open').textContent=t('Zur Regel →','Open rule →')
+$('clear').textContent=t('Filter löschen','Clear filters')
+label('scope',t('Netzbereich','Network scope'))
+label('query',$('query').placeholder)
+label('rule',t('Regel auswählen','Select rule'))
+label('prev',t('Vorherige Regel','Previous rule'))
+label('next',t('Nächste Regel','Next rule'))
+label('scene',t('Ziehen oder Pfeiltasten zum Drehen','Drag or use arrow keys to rotate'))
+label('reset',t('Kamera zurücksetzen','Reset camera'))
+label('speed',t('Paketgeschwindigkeit','Packet speed'))
+label('ports',t('Protokolle und Ports für dieses Adresspaar','Protocols and ports for this address pair'))
+label('simulation',t('Geplante Kommunikation, kein Live-Traffic','Planned communication, no live traffic'))
+
+
+// Perspective camera. X follows the flow, Y is height and Z spans the firewall.
+// Cache the stationary geometry and redraw only moving parts on animation frames.
+const canvas=$('scene'), surface=canvas.getContext('2d')
+const base=document.createElement('canvas'), front=document.createElement('canvas')
+let ctx=surface, width=0, height=0, ratio=1, scale=1, center=0, length=338
+let yaw=.55, pitch=.31, drag=null, dirty=true, clock=0, request=0
+let sinY,cosY,sinP,cosP
+const TAU=Math.PI*2
+const cyan='#5bf3db', blue='#67baff', amber='#ffbb58', lilac='#c6b8fb'
+const color=i=>({internal:i?blue:cyan,internet:amber,unknown:lilac})[$(i?'dst':'src').dataset.zone]
+const external=i=>$(i?'dst':'src').dataset.zone==='internet'
+function point(x,y,z){
+  const depth=cosY*z-sinY*x
+  const factor=scale*2050/(2050-depth*cosP-y*sinP)
+  return [width/2+(x*cosY+z*sinY)*factor,center+(depth*sinP-y*cosP)*factor]
+}
+function path(points,stroke,weight=1,fill=null){
+  ctx.beginPath()
+  points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y))
+  if(fill){ctx.closePath();ctx.fillStyle=fill;ctx.fill()}
+  if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=weight;ctx.stroke()}
+}
+function line(a,b,stroke,weight=1){path([point(...a),point(...b)],stroke,weight)}
+function disc(x,y,r,fill,edge=null,weight=1){
+  ctx.beginPath();ctx.arc(x,y,r,0,TAU)
+  if(fill){ctx.fillStyle=fill;ctx.fill()}
+  if(edge){ctx.strokeStyle=edge;ctx.lineWidth=weight;ctx.stroke()}
+}
+function glow(x,y,r,color,strength='50'){
+  const gradient=ctx.createRadialGradient(x,y,0,x,y,r)
+  gradient.addColorStop(0,color+strength);gradient.addColorStop(1,color+'00')
+  disc(x,y,r,gradient)
+}
+function ring(x,y,r,tint,weight=1,start=0,end=TAU){
+  const pts=[],n=Math.ceil(60*(end-start)/TAU)
+  for(let i=0;i<=n;i++){
+    const a=start+(end-start)*i/n
+    pts.push(point(x+r*Math.cos(a),y,r*Math.sin(a)))
+  }
+  path(pts,tint,weight)
+}
+// Draw the three visible faces of a cuboid in world coordinates.
+function block(x,y,z,w,h,d,top,face,side,edge=null){
+  const a=x-w/2,b=x+w/2,c=z-d/2,f=z+d/2,u=y+h
+  const left=sinY*2050*cosP>-x
+  const l=left?a:b
+  const quad=(coords,fill)=>path(coords.map(p=>point(...p)),edge,.65,fill)
+  quad([[l,y,c],[l,y,f],[l,u,f],[l,u,c]],side)
+  quad([[a,y,f],[b,y,f],[b,u,f],[a,u,f]],face)
+  quad([[a,u,c],[b,u,c],[b,u,f],[a,u,f]],top)
+}
+function terrain(){
+  for(let i=-16;i<=16;i++){
+    const shade=i%4===0?'#31546e65':'#28465f60'
+    line([i*52,0,-850],[i*52,0,690],shade,.8)
+    line([-1250,0,i*52],[1250,0,i*52],shade,.8)
+  }
+  for(let i=-4;i<=4;i++) for(let j=-3;j<=3;j++){
+    const [x,y]=point(i*156,0,j*156)
+    disc(x,y,1.3,'#6ba6c36b')
+  }
+  for(const sign of [-1,1]){
+    const i=sign>0?1:0,c=color(i),x=sign*length
+    glow(...point(x,0,0),165*scale,c,'25')
+    ctx.setLineDash([6,7])
+    line([0,0,sign*135],[0,0,sign*800],'#ff806aa0',1.25)
+    ctx.setLineDash([])
+    ring(x,1,112,c+'55')
+    ring(x,1,103,c+'70')
+    block(x,1,0,159,9,142,'#24445d','#112b42','#142335','#60809a')
+    block(x,10,0,155,3,138,c,c,c+'cc')
+    block(x,13,0,150,9,134,'#18364e','#192539','#142539','#7799aa')
+    ring(x,23,57,c+'80',1.4)
+    line([sign*79,1,0],[x-sign*78,1,0],c+'24',5*scale)
+  }
+}
+function rack(i){
+  const x=i?length:-length,c=color(i)
+  // Recessed drive bays, beveled lid and side cooling fins.
+  block(x,22,0,106,108,84,'#304966','#112940','#192e43','#7196b1')
+  for(let n=0;n<5;n++){
+    const y=25+n*21
+    block(x,y,4,103,18,84,'#557692','#284760','#203750','#56738a')
+    block(x,y+3,47,94,12,3,'#172335','#071625','#101b2c')
+    for(let k=0;k<8;k++)line([x-41+k*6,y+6,49],[x-41+k*6,y+12,49],'#536e82',2*scale)
+    line([x+21,y+9,49],[x+36,y+9,49],c,2*scale)
+    disc(...point(x+41,y+9,49),2*scale,c)
+  }
+  block(x,130,0,108,5,90,'#547797','#36536e','#24405c','#83a9bf')
+  for(let k=0;k<7;k++)line([x-29,136,-21+6*k],[x+29,136,-21+6*k],'#304e68',2*scale)
+  for(let k=0;k<8;k++)line([x-54,42,-30+k*7],[x-54,116,-30+k*7],'#101f32',2*scale)
+  glow(...point(x+32,77,50),49*scale,c,'35')
+}
+function wall(near){
+  const c=external(1)?amber:cyan
+  // Two piers leave a real opening along the packet path.
+  function bricks(start,end,row){
+    const colors=['#c35145','#df6751','#d15c49','#b94542','#e06c55']
+    let z=start
+    for(let k=0;z<end;k++){
+      const span=Math.min(k===0 && row%2?25:50,end-z)
+      if(span>2)block(0,7+row*20,z+span/2,44,18.5,span-2,
+        '#ff9972',near?'#a73935':'#973b39',colors[(row*7+k*3)%colors.length],'#ff98704a')
+      z+=span
+    }
+  }
+  if(!near){
+    block(0,0,0,64,6,267,'#553638','#372937','#543039','#be6256')
+    for(let j=0;j<5;j++)bricks(-128,-60,j)
+    block(0,6,-59,46,99,4,c,'#143347',c)
+    glow(...point(0,62,-38),78*scale,c,'44')
+  }else{
+    for(let j=0;j<5;j++)bricks(60,128,j)
+    for(let j=5;j<8;j++)bricks(-128,128,j)
+    block(0,166,0,48,5,260,'#ffb48e','#da624c','#e97459','#ffbb81')
+    block(0,6,59,46,99,4,c,'#823732',c)
+    block(0,103,0,48,4,120,c,'#632e32',c)
+    const outline=[[-24,7,-60],[-24,104,-60],[-24,104,60],[-24,7,60]]
+    ctx.shadowColor=c;ctx.shadowBlur=10*ratio
+    path(outline.map(p=>point(...p)),c,2.4*scale)
+    ctx.shadowBlur=0
+    // Shield emblem inset in the lintel.
+    const shield=[[-21,155],[0,161],[21,155],[19,132],[12,123],[0,116],[-12,123],[-19,132]]
+    path(shield.map(([z,y])=>point(-24,y,z)),'#ffd3b1',1.5*scale,'#632e32')
+    path([[-9,139],[-2,132],[10,146]].map(([z,y])=>point(-24,y,z)),'#fff0d4',2.2*scale)
+  }
+}
+function rails(i){
+  const sign=i?1:-1,c=color(i)
+  const start=sign*(length-(external(i)?38:54))
+  for(const z of [-14,14])line([start,52,z],[0,52,z],c+'60',1.1)
+  if(external(i))ctx.setLineDash([9*scale,6*scale])
+  line([start,52,0],[0,52,0],c,2.2*scale)
+  ctx.setLineDash([])
+  for(let k=86;k<length-80;k+=67){
+    const x=sign*k
+    path([[x-6,52,-9],[x+5,52,0],[x-6,52,9]].map(p=>point(...p)),c,2.6*scale)
+  }
+}
+function prepare(layer){
+  layer.width=canvas.width;layer.height=canvas.height
+  ctx=layer.getContext('2d')
+  ctx.setTransform(ratio,0,0,ratio,0,0)
+  ctx.lineJoin='round'
+}
+function rebuild(){
+  dirty=false
+  sinY=Math.sin(yaw);cosY=Math.cos(yaw);sinP=Math.sin(pitch);cosP=Math.cos(pitch)
+  const compact=width<=820
+  const top=compact?100:88,bottom=compact?93:106
+  const available=Math.max(100,height-top-bottom)
+  scale=Math.min(width/990,available/(342+Math.max(0,sinP*sinY-.18)*430))
+  length=Math.min(540,width*.35/scale,available*.51/Math.max(.15,sinP*sinY))
+  center=top+available*(.68-Math.max(0,sinP*sinY-.18)*.34)
+  prepare(base)
+  terrain()
+  wall(false)
+  for(let i=0;i<2;i++){
+    rails(i)
+    if(!external(i))rack(i)
+  }
+  prepare(front)
+  wall(true)
+  ctx=surface
+  $('badge').style.top=Math.max(compact?44:12,point(0,172,-112)[1]-$('badge').offsetHeight-14)+'px'
+}
+// Visible hemisphere of a rotating wire globe. Meridians are clipped at the limb.
+function globe(i,time){
+  const x=i?length:-length
+  const [u,v]=point(x,94,0), r=scale*66*(i ? .97 : 1.08)
+  glow(u,v,r*1.6,amber,'55')
+  const grad=ctx.createRadialGradient(u-.36*r,v-.4*r,0,u,v,r)
+  grad.addColorStop(0,'#a76732');grad.addColorStop(.8,'#492d22');grad.addColorStop(1,'#291e20')
+  disc(u,v,r,grad,amber,1.7)
+  ctx.save()
+  ctx.translate(u,v);ctx.rotate(-.27)
+  for(let n=-3;n<=3;n++){
+    const lat=n*Math.PI/8, span=Math.cos(lat)*r,y=Math.sin(lat)*r
+    path([[-span,y],[span,y]],'#ffd284aa',1)
+  }
+  for(let n=0;n<10;n++){
+    const a=((n/10+time*.06+yaw/Math.PI)%1-.5)*Math.PI
+    ctx.beginPath()
+    for(let j=0;j<=32;j++){
+      const lat=(j/32-.5)*Math.PI
+      ctx.lineTo(r*Math.sin(a)*Math.cos(lat),r*Math.sin(lat))
+    }
+    ctx.strokeStyle='#ffcb70c0';ctx.lineWidth=1;ctx.stroke()
+  }
+  ctx.beginPath();ctx.ellipse(0,0,r*1.24,r*.34,0,0,TAU);ctx.strokeStyle='#ffce78';ctx.stroke()
+  const a=time*1.25
+  const px=r*1.24*Math.cos(a),py=r*.34*Math.sin(a)
+  glow(px,py,12,amber,'ef');disc(px,py,3,'#fff6ce')
+  ctx.restore()
+}
+function packets(time){
+  const run=length-59
+  for(let k=0;k<4;k++){
+    const progress=(time/4+k/4+.12)%1
+    const x=(progress*2-1)*run,i=x>0?1:0,c=color(i)
+    if(!i && !external(0) && x< -length+54+46*Math.tan(yaw))continue
+    if(Math.abs(x)<60){
+      const y=95-(x+60)*.69
+      const edge=[point(-25,y,-56),point(-25,y,56)]
+      path(edge,c+'aa',1.8*scale)
+      glow(...point(-25,y,0),30*scale,c,'88')
+    }
+    for(let j=0;j<12;j++){
+      const tail=Math.max(-run,x-j*3)
+      line([tail,53,0],[tail+3,53,0],c+Math.round(165-j*13).toString(16).padStart(2,'0'),8*scale)
+    }
+    glow(...point(x,53,0),34*scale,c,'ae')
+    block(x,45,0,22,16,16,'#f4ffff',c,c,'#ffffffaa')
+    line([x-3,46,8],[x-3,61,8],'#14283d',2*scale)
+    line([x-3,61,8],[x-3,61,-8],'#45647b',1.5*scale)
+    if(width>=680 && Math.abs(x)>100 && Math.abs(x)<run-35){
+      const [u,v]=point(x,53,0),name=$('port').textContent
+      ctx.font='600 12px ui-monospace,Menlo,monospace'
+      const w=ctx.measureText(name).width+14
+      if(Math.abs(u-width/2)<82*scale+w/2 || Math.abs(u-width/2)>length*scale*cosY-70*scale-w/2)continue
+      ctx.fillStyle='#061322ee';ctx.fillRect(u-w/2,v-39,w,20)
+      ctx.fillStyle=c;ctx.textAlign='center';ctx.fillText(name,u,v-25)
+      path([[u,v-19],[u,v-10]],c+'aa')
+    }
+    if(Math.abs(x)<40)glow(...point(0,55,0),64*scale,c,'bb')
+  }
+}
+function paint(){
+  ctx.setTransform(1,0,0,1,0,0)
+  ctx.clearRect(0,0,canvas.width,canvas.height)
+  if(!selected)return
+  if(dirty)rebuild()
+  ctx.drawImage(base,0,0)
+  ctx.setTransform(ratio,0,0,ratio,0,0)
+  for(let i=0;i<2;i++){
+    const x=i?length:-length,c=color(i),angle=elapsed*1.5+i
+    // The rear half of each orbit is occluded by the hardware.
+    ctx.save()
+    const baseLine=point(x,22,0)[1]
+    ctx.beginPath();ctx.rect(0,baseLine,width,height);ctx.clip()
+    ring(x,2,106,c,2,angle,angle+1.6)
+    const phase=(elapsed+.48*i)%1
+    ring(x,2,94+31*phase,c+Math.round(155*(1-phase)).toString(16).padStart(2,'0'),1.4)
+    ctx.restore()
+    if(external(i))globe(i,elapsed)
+    else{
+      const k=Math.floor(elapsed*3)%5
+      const p=point(x+41,34+k*21,49)
+      glow(...p,14*scale,c,'dd');disc(...p,2.6*scale,'#fff')
+    }
+  }
+  packets(elapsed)
+  ctx.setTransform(1,0,0,1,0,0)
+  ctx.drawImage(front,0,0)
+}
+let visible=true
+function animate(now){
+  request=0
+  if(!visible||document.hidden||!width||!height){clock=0;return}
+  if(!clock || now-clock>=30 || dirty || !playing){
+    if(playing && clock)elapsed+=Math.min(.1,(now-clock)/1000)*speed
+    clock=now
+    paint()
+  }
+  if(playing&&selected)request=requestAnimationFrame(animate)
+}
+function invalidate(){
+  dirty=true
+  if(!request)request=requestAnimationFrame(animate)
+}
+new IntersectionObserver(([entry])=>{
+  visible=entry.isIntersecting
+  if(visible){clock=0;invalidate()}
+}).observe(canvas)
+document.addEventListener('visibilitychange',()=>{clock=0;invalidate()})
+new ResizeObserver(()=>{
+  width=canvas.clientWidth;height=canvas.clientHeight
+  ratio=Math.min(2,window.devicePixelRatio||1)
+  canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio)
+  invalidate()
+}).observe(canvas)
+function rotate(a,b){
+  // Keep the direction left-to-right and both endpoint labels in view.
+  yaw=Math.max(.22,Math.min(.84,a))
+  pitch=Math.max(.16,Math.min(.61,b))
+  invalidate()
+}
+canvas.onpointerdown=e=>{
+  canvas.setPointerCapture(e.pointerId)
+  drag={x:e.clientX,y:e.clientY,yaw,pitch}
+}
+canvas.onpointermove=e=>{
+  if(drag)rotate(drag.yaw+(e.clientX-drag.x)*.004,drag.pitch+(e.clientY-drag.y)*.004)
+}
+canvas.onlostpointercapture=()=>drag=null
+canvas.onkeydown=e=>{
+  const delta={ArrowLeft:[-.07,0],ArrowRight:[.07,0],ArrowUp:[0,-.06],ArrowDown:[0,.06]}[e.key]
+  if(delta){e.preventDefault();rotate(yaw+delta[0],pitch+delta[1])}
+}
+$('reset').onclick=()=>rotate(.55,.31)
+$('speed').onclick=()=>{
+  speed=speed===2 ? .5 : speed*2
+  $('speed').textContent=speed+'×'
+}
+function motion(){
+  $('motion').textContent=playing?'Ⅱ  Pause':'▶  Start'
+  $('motion').setAttribute('aria-pressed',String(playing))
+  clock=0
+  invalidate()
+}
+$('motion').onclick=()=>{playing=!playing;motion()}
+motion()
+addEventListener('message',e=>{
+  if(e.origin!==location.origin||e.source!==parent||e.data?.version!==1)return
+  const msg=e.data
+  if(msg.type==='nutaflow:matrix' && Array.isArray(msg.project?.ruleRows))receive(msg.project.ruleRows)
+  if(msg.type==='nutaflow:focus' && msg.rule){
+    const key=identity(msg.rule),i=rows.findIndex(r=>identity(r)===key)
+    if(i>=0)filter(i,true)
+  }
+})
+receive([])
 </script>
+</body>
+</html>

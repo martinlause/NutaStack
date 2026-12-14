@@ -1,14 +1,11 @@
 """Offline UI regression checks. Run with Playwright, CHROME and the smoke-test PYTHONPATH."""
 import os
-from zipfile import ZipFile
-from app.models.snapshot import Snapshot
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import threading, time
 import uvicorn
 from playwright.sync_api import sync_playwright, expect
 from nutaflow_desktop.app import create_app
-from nutaflow_desktop.updates import CURRENT_TAG
 from nutaflow_desktop.config_store import ConfigStore
 from nutaflow_desktop.launcher import bound_loopback_socket, load_nutadoc
 from nutaflow_desktop.projects import ProjectStore
@@ -46,8 +43,6 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
         raise RuntimeError("Server did not start")
 
     base, service = server()
-    shots = Path(os.environ.get("UI_SHOTS",temp))
-    shots.mkdir(parents=True, exist_ok=True)
     page=browser.new_page(viewport={"width":1366,"height":890})
     page.set_default_timeout(5000)
     errors=[]
@@ -56,30 +51,78 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     page.goto(base+"/desktop/session?token=browser-check")
     page.wait_for_selector(".suite-project")
     page.goto(base+'/nutaflow/')
-    page.evaluate("document.querySelector('#nf3d3d').click()")
+    # Let the real matrix generate both local and vendor paths.
+    page.evaluate("""()=>{
+      for(const [role,value] of Object.entries({
+        PE:'10.0.0.11',PC:'10.0.0.51',Admin:'10.99.0.0/24',AHV:'10.0.0.1'
+      })){
+        const field=document.querySelector('#in-'+role)
+        field.value=value
+        for(const name of ['input','change'])field.dispatchEvent(new Event(name,{bubbles:true}))
+      }
+    }""")
+    page.locator('#sideNav [data-page="rules"]').click()
+    row=page.locator('#preview tbody tr').filter(has_text='download.nutanix.com').filter(has_text='80,443').first
+    row.click()
+    page.locator('#nf3dFromMatrix').click()
     frame=page.frame_locator('#nf3dFrame')
-    expect(frame.locator('#motion')).to_have_text('Pause')
+    expect(frame.locator('#dst')).to_have_attribute('data-zone','internet')
+    expect(frame.locator('#src')).to_have_attribute('data-zone','internal')
+    expect(frame.locator('#port')).to_have_text('TCP 80')
+    frame.get_by_role('button',name='TCP 443',exact=True).click()
+    expect(frame.locator('#port')).to_have_text('TCP 443')
+    scene=frame.locator('#scene')
+    def pixels():
+        return scene.evaluate("node=>node.toDataURL()")
+    before=pixels()
+    page.wait_for_function("""(before)=>document.querySelector('#nf3dFrame').contentDocument
+                           .querySelector('canvas').toDataURL()!==before""",arg=before)
+    frame.locator('#motion').click()
+    scene.evaluate("()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))")
+    before=pixels()
+    scene.press("ArrowRight")
+    scene.evaluate("()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))")
+    assert before!=pixels()
+    frame.locator('#reset').click()
+    frame.locator('#open').click()
+    expect(page.locator('#previewFilter')).to_have_value('80,443')
+    expect(row).to_be_visible()
+    row.click()
+    page.locator('#nf3dFromMatrix').click()
+    expect(frame.locator('#port')).to_have_text('TCP 80')
+    frame.locator('#scope').select_option('internal')
+    expect(frame.locator('#dst')).to_have_attribute('data-zone','internal')
+    frame.locator('#scope').select_option('internet')
+    frame.locator('#query').fill('download.nutanix.com 443')
+    expect(frame.locator('#port')).to_have_text('TCP 443')
+    frame.locator('#query').fill('not-in-matrix')
+    expect(frame.locator('#open')).to_be_disabled()
+    expect(frame.locator('#badge')).to_be_hidden()
+    frame.locator('#clear').click()
     page.evaluate("""()=>{
       const f=document.querySelector('#nf3dFrame').contentWindow
-      const rows=['443','53','22'].map((Port,i)=>({SourceType:'PC',DestinationType:['CVM','DNS','AHV'][i],Port,Protocol:'TCP'}))
+      const base={Source:'192.168.10.8',Destination:'dns.example.org',Protocol:'TCP/UDP',Port:'53'}
+      const rows=[base,{...base,Port:'10000-20000',Protocol:'TCP'},
+        {...base,Protocol:'ICMP',Port:''},{...base,Destination:'8.8.8.8'},
+        {...base,Source:'download.nutanix.com',Destination:'172.22.1.1'}]
       f.postMessage({type:'nutaflow:matrix',version:1,project:{ruleRows:rows}},location.origin)
-      f.postMessage({type:'nutaflow:focus',version:1,rule:rows[1]},location.origin)
     }""")
-    expect(frame.locator('#rule')).to_have_value('1')
-    page.evaluate("""()=>{for(let n=document.querySelector('#nf3dFrame');n;n=n.parentElement)n.style.setProperty('display','block','important')}""")
-    graph=frame.locator('svg')
-    expect(graph.locator('animateMotion')).to_have_count(1)
-    before=graph.locator('g').first.get_attribute('transform')
-    graph.hover()
-    page.mouse.down()
-    page.mouse.move(350,300,steps=6)
-    page.mouse.up()
-    assert graph.locator('g').first.get_attribute('transform')!=before
-    frame.locator('#quiz').click()
-    frame.locator('#answers button',has_text='53').click()
-    expect(frame.locator('#info')).to_contain_text('✓')
-    frame.locator('#quiz').click()
-    frame.locator('#open').click()
-    expect(page.locator('#previewFilter')).to_have_value('53')
+    expect(frame.locator('#dst')).to_have_attribute('data-zone','unknown')
+    frame.locator('#dst select').select_option('internal')
+    frame.get_by_role('button',name='UDP 53',exact=True).click()
+    expect(frame.locator('#port')).to_have_text('UDP 53')
+    frame.get_by_role('button',name='TCP 10000-20000',exact=True).click()
+    expect(frame.locator('#port')).to_have_text('TCP 10000-20000')
+    frame.get_by_role('button',name='ICMP',exact=True).click()
+    expect(frame.locator('#port')).to_have_text('ICMP')
+    expect(frame.locator('#dst')).to_have_attribute('data-zone','internal')
+    frame.locator('#next').click()
+    expect(frame.locator('#dst')).to_have_attribute('data-zone','internet')
+    frame.locator('#next').click()
+    expect(frame.locator('#src')).to_have_attribute('data-zone','internet')
+    expect(frame.locator('#dst')).to_have_attribute('data-zone','internal')
+    page.set_viewport_size({'width':390,'height':808})
+    assert frame.locator('body').evaluate('el=>el.scrollWidth<=el.clientWidth')
     assert not errors, errors
     service.should_exit=True
+    print('3D flow checks passed')
