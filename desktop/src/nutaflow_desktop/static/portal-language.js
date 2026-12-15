@@ -1,28 +1,7 @@
 /* Locale-specific wording for the common portal controls. */
 (() => {
-  const labels = {
-    de: ['Sprache'],
-    en: ['Language'],
-    fr: ['Langue'],
-    es: ['Idioma'],
-    it: ['Lingua'],
-    pt: ['Idioma'],
-    nl: ['Taal'],
-    pl: ['Język'],
-    cs: ['Jazyk'],
-    sv: ['Språk'],
-    da: ['Sprog'],
-    fi: ['Kieli'],
-    el: ['Γλώσσα'],
-    ro: ['Limbă'],
-    hu: ['Nyelv'],
-    uk: ['Мова'],
-    tr: ['Dil'],
-    ru: ['Язык'],
-    zh: ['语言'],
-    hes: ['Sprooch'],
-  };
   const english = {
+    language: 'Language',
     title: 'Workspace',
     tools: 'Tools',
     flowDescription: 'Plan firewall rules, check networks and lay out racks.',
@@ -47,10 +26,9 @@
   );
   function render(code) {
     document.documentElement.lang = code === 'hes' ? 'de' : code;
-    const languageLabel = labels[code][0];
     for (const [element, text] of original) {
       const key = element.dataset.portalLabel;
-      element.textContent = key === 'language' ? languageLabel : window.suiteText(text,english[key] ?? text,code);
+      element.textContent = window.suiteText(text,english[key] ?? text,code);
     }
   }
   render(window.NutaStackLanguage.get());

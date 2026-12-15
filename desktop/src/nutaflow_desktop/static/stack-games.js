@@ -42,10 +42,14 @@ document.addEventListener('DOMContentLoaded',()=>{
   window.addEventListener('nutastack-language-change',localize);
   function open(){if(location.hash==='#minigames'&&!dialog.open){picker();dialog.showModal()}}
   window.addEventListener('hashchange',open);open();
-  document.getElementById('gameClose').textContent=t('Schließen','Close');
+  function localizeDialog(){
+    document.getElementById('gameClose').textContent=t('Schließen','Close');
+    document.getElementById('stack-games-title').textContent=t('Minispiele','Minigames');
+  }
+  localizeDialog();
   document.getElementById('gameClose').onclick=()=>dialog.close();
   dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close()});
   dialog.addEventListener('close',()=>{stop();if(location.hash==='#minigames')history.replaceState(null,'',location.pathname+location.search)});
   window.addEventListener('pagehide',stop);
-  window.addEventListener('nutastack-language-change',()=>{document.getElementById('gameClose').textContent=t('Schließen','Close')});
+  window.addEventListener('nutastack-language-change',localizeDialog);
 });

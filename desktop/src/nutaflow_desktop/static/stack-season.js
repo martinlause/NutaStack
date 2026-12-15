@@ -12,7 +12,10 @@ if(!document.querySelector('.stack-more-menu')||window.StackSeason)return;
 
   var LANGS = { de: 1, en: 1, zh: 1 };
   function lang() { try { var l = window.NutaStackLanguage?.get() || localStorage.getItem('nutastack_lang') || localStorage.getItem('nutaflow_lang'); return LANGS[l] ? l : (l ? 'en' : 'de'); } catch (e) { return 'de'; } }
-  function pick(o) { return o[lang()] || o.en; }
+  function pick(o) {
+    var code = window.NutaStackLanguage?.get() || lang();
+    return o[code] || window.suiteText?.(o.de, o.en, code) || o.en;
+  }
 
   function easter(y) {
     var a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25),

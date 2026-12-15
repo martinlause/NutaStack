@@ -62,6 +62,27 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
         expect(page.locator("html")).to_have_attribute("lang", "de" if code=="hes" else code)
         assert page.locator("h1").inner_text()==page.evaluate("suiteText('Arbeitsbereich','Workspace')")
         assert page.locator("#update-check").inner_text()==page.evaluate("suiteText('Auf Updates prüfen','Check for updates')")
+        assert page.locator('#ai-save').text_content() == page.evaluate("suiteText('Für alle Werkzeuge speichern','Save for all tools')"), (code, page.locator('#ai-save').text_content())
+    for path in ['/nutallm/', '/nutadoc/', '/nutaflow/', '/nutapi/', '/nutapi/live/']:
+        page.goto(base+path)
+        for code in locales:
+            page.select_option('.suite-language',code)
+            lang = page.locator('html').get_attribute('lang').split('-')[0]
+            assert lang == ('de' if code=='hes' else code), (path, code, lang)
+            assert page.locator('.suite-language').get_attribute('aria-label') == page.evaluate("suiteText('Sprache','Language')")
+            if path == '/nutadoc/' and code == 'es':
+                expect(page.locator('.step-pill')).to_have_text(['Inicio','Conectar','Alcance','Recopilar','Resultado'])
+                assert page.evaluate("Alpine.$data(document.querySelector('[x-data]')).reportLanguage") == 'es'
+            if code == 'fr':
+                expect(page.locator('.suite-ai')).to_have_text('Connexion IA')
+                expect(page.locator('#btnSeason')).to_contain_text('Effets saisonniers')
+                if path == '/nutaflow/':
+                    expect(page.locator('#nfHeroTitle')).to_contain_text('Planifier une matrice')
+                if path == '/nutapi/':
+                    expect(page.locator('[data-i18n="simulate"]')).to_have_text('Simuler avec des exemples')
+                if path == '/nutallm/':
+                    assert page.evaluate("NutaStackI18n.t('Senden')") == 'Envoyer'
+            assert not errors, (path, code, errors)
     page.select_option(".suite-language","de")
     page.goto(base+"/nutallm/")
     expect(page.locator(".stack-links a[href='/nutallm/']")).to_have_attribute("aria-current","page")
