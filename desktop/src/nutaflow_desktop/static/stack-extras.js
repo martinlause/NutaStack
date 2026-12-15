@@ -16,7 +16,7 @@ function init(){
   function translate(){
     const title=t('Weitere Optionen','More options');
     menu.querySelector('summary').setAttribute('aria-label',title);menu.querySelector('summary').title=title;
-    document.getElementById('btnGame').textContent=t('Nothing to do? · Minigames','Nothing to do? · Minigames');
+    document.getElementById('btnGame').textContent=t('Minispiele','Minigames');
     document.getElementById('btnHelp').textContent=t('Technische Details','Technical details');
   }
   translate();window.addEventListener('nutastack-language-change',translate);

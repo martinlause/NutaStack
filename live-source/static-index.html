@@ -8996,8 +8996,19 @@ NKP / Kubernetes\tspäter\tnoch keine Details` }
     zh:{kicker:'NUTAFLOW / 工作区',title1:'规划防火墙矩阵',title2:'规划清晰。',intro:'从 Nutanix 产品到完整的防火墙矩阵：选择产品、填写网络信息，并通过图表或规则集检查通信。',start:'配置项目  ↗',diagram:'查看流量图  →'}
   };
   function translate(){
-    var lang=(document.documentElement.lang||'de').slice(0,2),dict=words[lang]||words.en;
-    document.querySelectorAll('[data-nf-i18n]').forEach(function(el){el.textContent=dict[el.getAttribute('data-nf-i18n')]||''});
+    const code = window.NutaStackLanguage?.get() || document.documentElement.lang.slice(0,2);
+    const dict = words[code] || words.en;
+    document.querySelectorAll('[data-nf-i18n]').forEach(el => {
+      const key = el.dataset.nfI18n;
+      if (!window.suiteText || code === 'zh') {
+        el.textContent = dict[key] || '';
+        return;
+      }
+      const suffix = key === 'start' ? '  ↗' : key === 'diagram' ? '  →' : '';
+      const label = key === 'kicker' ? 'NUTAFLOW / ' + window.suiteText('Arbeitsbereich','Workspace',code).toUpperCase()
+        : window.suiteText(words.de[key].replace(suffix,''), words.en[key].replace(suffix,''), code) + suffix;
+      if (el.textContent !== label) el.textContent = label;
+    });
   }
   function init(){
     translate();

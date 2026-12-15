@@ -14,9 +14,12 @@ window.addEventListener('nutastack-language-change',()=>showStatus(currentConnec
 function showStatus(connection) {
   currentConnection=connection;
   const de=['de','hes'].includes(window.NutaStackLanguage.get());
-  const labels = de ? {ready: 'Verbunden',
-    loading: 'Prism-Daten werden eingelesen …', failed: 'Verbindung fehlgeschlagen.'} :
-    {ready:'Connected', loading:'Loading Prism data …', failed:'Connection failed.'};
+  const t = window.suiteText;
+  const labels = {
+    ready: t('Verbunden','Connected'),
+    loading: t('Prism-Daten werden eingelesen …','Loading Prism data …'),
+    failed: t('Verbindung fehlgeschlagen.','Connection failed.'),
+  };
   statusLine.textContent = labels[connection?.status] || window.suiteText('Nicht verbunden','Disconnected');
   if (connection?.errors?.length) statusLine.textContent += (de?' Fehlgeschlagen: ':' Failed: ') + connection.errors.join(', ');
   statusLine.dataset.state = {ready: connection?.errors?.length ? 'error' : 'ok', loading: 'busy', failed: 'error'}[connection?.status] || 'missing';

@@ -238,13 +238,22 @@
         updateTitle();
         window.addEventListener('nutastack-language-change',updateTitle);
         launch.onclick=()=>open(page);
-        row.append(launch,el('time',new Date(p.activity?.time||p.updated_at).toLocaleString()));
+        function timestamp(tag, stamp, prefix=''){
+          const node=el(tag);
+          function refresh(){
+            const locale=window.NutaStackLanguage.htmlLang();
+            node.textContent=prefix+(stamp==='draft'?t('Entwurf','Draft'):new Date(stamp).toLocaleString(locale));
+          }
+          refresh();
+          window.addEventListener('nutastack-language-change',refresh);
+          return node;
+        }
+        row.append(launch,timestamp('time',p.activity?.time||p.updated_at));
         const details=el('details');
-        details.append(label('summary','Datenstand','Sources'),el('p','NutaFlow · '+new Date(p.updated_at).toLocaleString()));
+        details.append(label('summary','Datenstand','Sources'),timestamp('p',p.updated_at,'NutaFlow · '));
         for(const [label,stamp] of [['NutaDoc',data.exports[p.id]],['Matrix',p.matrix]]){
           if(!stamp)continue;
-          const previous=stamp==='draft'?t('Entwurf','Draft'):new Date(stamp).toLocaleString();
-          details.append(el('p',label+' ← NutaFlow · '+previous));
+          details.append(timestamp('p',stamp,label+' ← NutaFlow · '));
           if(stale(p,stamp)){
             const action=el('button');
             action.dataset.prefix=label+' · ';

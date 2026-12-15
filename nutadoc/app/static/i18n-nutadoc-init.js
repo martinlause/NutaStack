@@ -1,7 +1,7 @@
-/* Die Dokumentsprache folgt der gewaehlten Oberflaechensprache (Deutsch/English/中文); danach bleibt sie frei waehlbar.
+/* Die Dokumentsprache folgt der gewaehlten Oberflaechensprache (Deutsch/English/Español/中文); danach bleibt sie frei waehlbar.
    Gesammelte Daten, Kundennamen und eigene Texte werden von der Sprachumschaltung nie angefasst (nur exakte Treffer). */
 (function () {
-  var MAP = { de: "de", en: "en", zh: "zh" };
+  var MAP = { de: "de", hes: "de", en: "en", es: "es", zh: "zh" };
   function sync(lang) {
     var target = MAP[lang];
     var root = document.querySelector("[x-data]");

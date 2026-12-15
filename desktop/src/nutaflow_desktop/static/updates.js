@@ -42,7 +42,14 @@ let result = null;
 let phase = 'idle';
 
 function copy() {
-    return /^(de|hes)$/.test(window.NutaStackLanguage?.get() ?? 'de') ? updateCopy.de : updateCopy.en;
+    return Object.fromEntries(Object.entries(updateCopy.en).map(([key, en]) => {
+        const de = updateCopy.de[key];
+        if (typeof en === 'function') {
+            const template = window.suiteText(de('{0}'), en('{0}'));
+            return [key, version => template.replace('{0}', () => version)];
+        }
+        return [key, window.suiteText(de, en)];
+    }));
 }
 
 function updateLink(label, url) {
@@ -60,7 +67,7 @@ function renderUpdate() {
     checkButton.disabled = busy;
     installButton.disabled = busy;
     installButton.hidden = !result?.can_install;
-    installButton.textContent = result?.status === 'ready' ? text.restart : window.suiteText(updateCopy.de.install,updateCopy.en.install);
+    installButton.textContent = result?.status === 'ready' ? text.restart : text.install;
     updateLinks.replaceChildren();
     if (updateCopy.de[phase] && typeof text[phase] === 'string') {
         updateStatus.textContent = text[phase];

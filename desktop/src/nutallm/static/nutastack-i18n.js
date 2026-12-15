@@ -34,7 +34,7 @@
   function available() { return CATALOG.filter(function (c) { return c[0] === 'de' || dicts[c[0]]; }); }
   /* Feste Sprache einer exportierten Datei: <html data-ns-lang="en"> gewinnt gegen die gespeicherte Wahl (kein Auswahlfeld noetig). */
   function fixed() { var v = document.documentElement && document.documentElement.getAttribute('data-ns-lang'); return v && codes().indexOf(v) >= 0 ? v : null; }
-  function read() { var f = fixed(); if (f) return f; try { var v = localStorage.getItem(KEY); return v && codes().indexOf(v) >= 0 ? v : 'de'; } catch (e) { return 'de'; } }
+  function read() { var f = fixed(); if (f) return f; try { var v = window.NutaStackLanguage?.get() || localStorage.getItem(KEY); return v && codes().indexOf(v) >= 0 ? v : 'de'; } catch (e) { return 'de'; } }
   function norm(s) { return s.replace(/\s+/g, ' ').trim(); }
   function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
@@ -165,6 +165,7 @@
 
   function setLang(code, persist) {
     if (fixed()) return;
+    if (persist !== false && window.NutaStackLanguage) { window.NutaStackLanguage.set(code); return; }
     lang = codes().indexOf(code) >= 0 ? code : 'de';
     try { if (persist !== false) localStorage.setItem(KEY, lang); } catch (e) { }
     var sel = document.getElementById('nsLangSel'); if (sel) sel.value = lang;

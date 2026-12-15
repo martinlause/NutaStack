@@ -23,7 +23,10 @@
   let current = stored() || (desktop && supported.has(desktop.saved) ? desktop.saved : 'de');
   if (desktop) cache(current);
 
+  const htmlLang = () => current === 'hes' ? 'de' : current;
+  document.documentElement.lang = htmlLang();
   function notify(code) {
+    document.documentElement.lang = htmlLang();
     window.dispatchEvent(new CustomEvent('nutastack-language-change', { detail: code }));
   }
 
@@ -51,7 +54,7 @@
       notify(current);
     }
   });
-  window.NutaStackLanguage = { catalog, get: () => current, set };
+  window.NutaStackLanguage = { catalog, htmlLang, get: () => current, set };
 
   document.addEventListener('DOMContentLoaded', () => {
     const info = document.querySelector('.stack-version');
@@ -89,7 +92,7 @@
     select.addEventListener('change', async () => {
       const saved = await set(select.value);
       const status = document.querySelector('[data-stack-language-status]');
-      if (status) status.textContent = saved ? '' : 'Sprache konnte nicht gespeichert werden. / Could not save language.';
+      if (status) status.textContent = saved ? '' : window.suiteText('Sprache nicht gespeichert','Language could not be saved');
     });
   });
 })();
