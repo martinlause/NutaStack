@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from app.hardware import ordered_inventory, model_vendor
+
 import io
 import re
 import zipfile
@@ -34,6 +36,7 @@ def _sheet(name: str, rows: Iterable[dict[str, Any]]) -> tuple[str, list[dict[st
 
 
 def _nutanix(s: Snapshot) -> list[tuple[str, list[dict[str, Any]]]]:
+    s = ordered_inventory(s)
     clusters = {c.uuid: c.name for c in s.clusters}
 
     def vm_row(vm: Any) -> dict[str, Any]:
@@ -63,7 +66,7 @@ def _nutanix(s: Snapshot) -> list[tuple[str, list[dict[str, Any]]]]:
         _sheet("Clusters", (_row(c) for c in s.clusters)),
         _sheet(
             "Hosts",
-            (_row(h, cluster=c.name, cluster_uuid=c.uuid) for c in s.clusters for h in c.hosts),
+            (_row(h, cluster=c.name, cluster_uuid=c.uuid, hardware_vendor=h.hardware_vendor, vendor_from_model=model_vendor(h), node_serial=h.node_serial) for c in s.clusters for h in c.hosts),
         ),
         _sheet(
             "Disks",
@@ -170,6 +173,7 @@ def _nutanix(s: Snapshot) -> list[tuple[str, list[dict[str, Any]]]]:
 
 
 def _vmware(s: AnySnapshot) -> list[tuple[str, list[dict[str, Any]]]]:
+    s = ordered_inventory(s)
     hosts = {h.id: h.name for h in s.hosts}
     networks = {n.id: n.name for n in s.networks}
     cluster_ids = {h.id:h.cluster_id for h in s.hosts}
@@ -282,13 +286,21 @@ LINK_FIELDS = {"host_uuid": "Hosts", "cluster_uuid": "Clusters", "host_id": "vHo
                "vm_uuid": "VMs", "network_id": "vNetworks"}
 
 
-def _worksheet(rows: list[dict[str, Any]], links: str = "") -> str:
+def _heading(key: str, language: str) -> str:
+    from app.renderers.report_labels import EXCEL
+
+    label = key.replace("_", " ").title()
+    words = EXCEL.get(language, {})
+    return words.get(label, words.get(label.capitalize(), label))
+
+
+def _worksheet(rows: list[dict[str, Any]], links: str = "", *, language: str = "en") -> str:
     headers = list(dict.fromkeys(k for row in rows for k in row)) or ["Information"]
     body = []
     body.append(
         '<row r="1" ht="24">'
         + "".join(
-            _cell(f"{_col(i)}1", h.replace("_", " ").title(), 1) for i, h in enumerate(headers, 1)
+            _cell(f"{_col(i)}1", _heading(h, language), 1) for i, h in enumerate(headers, 1)
         )
         + "</row>"
     )
@@ -307,7 +319,7 @@ def _worksheet(rows: list[dict[str, Any]], links: str = "") -> str:
     return f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>{widths}</cols><sheetData>{"".join(body)}</sheetData><autoFilter ref="A1:{last_col}{last_row}"/>{links}</worksheet>"""
 
 
-def render_excel(snapshot: AnySnapshot, baseline: AnySnapshot | None = None) -> bytes:
+def render_excel(snapshot: AnySnapshot, baseline: AnySnapshot | None = None, *, language: str = "en") -> bytes:
     sheets = (
         _vmware(snapshot) if getattr(snapshot, "platform", None) == "vmware" else _nutanix(snapshot)
     )
@@ -398,5 +410,5 @@ def render_excel(snapshot: AnySnapshot, baseline: AnySnapshot | None = None) -> 
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="10"/><name val="Aptos"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="10"/><name val="Aptos"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF173B57"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf fontId="1" fillId="2" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>',
         )
         for i, (name, rows) in enumerate(sheets, 1):
-            book.writestr(f"xl/worksheets/sheet{i}.xml", _worksheet(rows, _links(name, rows, targets)))
+            book.writestr(f"xl/worksheets/sheet{i}.xml", _worksheet(rows, _links(name, rows, targets), language=language))
     return out.getvalue()

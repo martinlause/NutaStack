@@ -902,6 +902,7 @@ function nutadocApp() {
         html: { url: "api/export/html", ext: "html" },
         word: { url: "api/export/word", ext: "docx" },
         pdf: { url: "api/export/pdf", ext: "pdf" },
+        handover: { url: "api/export/handover", ext: "zip" },
         excel: { url: "api/export/excel", ext: "xlsx" },
         physicalSvg: { url: "api/export/topology/physical.svg", ext: "svg" },
         physicalPng: { url: "api/export/topology/physical.png", ext: "png" },

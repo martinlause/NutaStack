@@ -2579,10 +2579,42 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
     srcdst:    ['Source','SrcVLAN','Destination','DstVLAN','Protocol','Port','Product','Service','Verified','SourceType','DestinationType','Notes'],
     protofirst:['Protocol','Port','Source','SrcVLAN','Destination','DstVLAN','Product','Service','Verified','SourceType','DestinationType','Notes'],
   };
+  // Visible matrix headings. The keys used by buildMatrix and filters are stable.
+  const matrixKeys = ['Product','Source','Destination','Protocol','Service','Verified','Notes','Umgebung','Type','Title','Port'];
+  const matrixLabels = {
+    de:'Produkt|Quelle|Ziel|Protokoll|Dienst|Geprüft|Hinweise|Umgebung|Typ|Firewall-Matrix|Port',
+    en:'Product|Source|Destination|Protocol|Service|Verified|Notes|Environment|Type|Firewall Matrix|Port',
+    fr:'Produit|Source|Destination|Protocole|Service|Vérifié|Notes|Environnement|Type|Matrice de pare-feu|Port',
+    es:'Producto|Origen|Destino|Protocolo|Servicio|Verificado|Notas|Entorno|Tipo|Matriz de cortafuegos|Puerto',
+    it:'Prodotto|Origine|Destinazione|Protocollo|Servizio|Verificato|Note|Ambiente|Tipo|Matrice firewall|Porta',
+    pt:'Produto|Origem|Destino|Protocolo|Serviço|Verificado|Notas|Ambiente|Tipo|Matriz de firewall|Porta',
+    nl:'Product|Bron|Doel|Protocol|Dienst|Gecontroleerd|Opmerkingen|Omgeving|Type|Firewallmatrix|Poort',
+    pl:'Produkt|Źródło|Cel|Protokół|Usługa|Zweryfikowano|Uwagi|Środowisko|Typ|Macierz zapory|Port',
+    cs:'Produkt|Zdroj|Cíl|Protokol|Služba|Ověřeno|Poznámky|Prostředí|Typ|Matice firewallu|Port',
+    sv:'Produkt|Källa|Mål|Protokoll|Tjänst|Verifierad|Anteckningar|Miljö|Typ|Brandväggsmatris|Port',
+    da:'Produkt|Kilde|Destination|Protokol|Tjeneste|Kontrolleret|Noter|Miljø|Type|Firewallmatrix|Port',
+    fi:'Tuote|Lähde|Kohde|Protokolla|Palvelu|Vahvistettu|Huomautukset|Ympäristö|Tyyppi|Palomuurimatriisi|Portti',
+    el:'Προϊόν|Πηγή|Προορισμός|Πρωτόκολλο|Υπηρεσία|Επαληθεύτηκε|Σημειώσεις|Περιβάλλον|Τύπος|Πίνακας τείχους προστασίας|Θύρα',
+    ro:'Produs|Sursă|Destinație|Protocol|Serviciu|Verificat|Note|Mediu|Tip|Matrice firewall|Port',
+    hu:'Termék|Forrás|Cél|Protokoll|Szolgáltatás|Ellenőrizve|Megjegyzések|Környezet|Típus|Tűzfalmátrix|Port',
+    uk:'Продукт|Джерело|Призначення|Протокол|Служба|Перевірено|Примітки|Середовище|Тип|Матриця міжмережевого екрана|Порт',
+    tr:'Ürün|Kaynak|Hedef|Protokol|Hizmet|Doğrulandı|Notlar|Ortam|Tür|Güvenlik duvarı matrisi|Bağlantı noktası',
+    ru:'Продукт|Источник|Назначение|Протокол|Служба|Проверено|Примечания|Среда|Тип|Матрица межсетевого экрана|Порт',
+    zh:'产品|源|目标|协议|服务|已验证|备注|环境|类型|防火墙矩阵|端口',
+    hes:'Produkt|Quell|Ziel|Protokoll|Dienscht|Geprüft|Hinweis|Umgebbung|Typ|Firewall-Matrix|Port'
+  };
+  function matrixLabel(key){
+    const labels = (matrixLabels[LANG] || matrixLabels.de).split('|');
+    const index = matrixKeys.indexOf(key);
+    if (index >= 0) return labels[index];
+    if (key === 'SourceType' || key === 'DestinationType') return matrixLabel(key.slice(0,-4))+' · '+matrixLabel('Type');
+    if (key === 'SrcVLAN' || key === 'DstVLAN') return 'VLAN · '+matrixLabel(key === 'SrcVLAN' ? 'Source' : 'Destination');
+    return key;
+  }
   function currentHeader(){ return LAYOUTS[$('#layout').value] || LAYOUTS.standard; }
   function renderThead(){
     const tr = $('#theadRow'); tr.innerHTML='';
-    currentHeader().forEach(h => { const th=document.createElement('th'); th.textContent=h; tr.appendChild(th); });
+    currentHeader().forEach(h => { const th=document.createElement('th'); th.textContent=matrixLabel(h); tr.appendChild(th); });
   }
   // header-Parameter optional (Default: aktuelles Layout) — explizit übergebbar, damit
   // dieselbe Funktion 1:1 (per .toString()) in den interaktiven Kunden-Export übernommen
@@ -2923,7 +2955,7 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
     const archMarkup = $('#archWrap').innerHTML;  // immer alle Umgebungen, unabhängig vom Filter unten
     const cssText = document.querySelector('style').textContent;
     const header = currentHeader();
-    const theadHtml = header.map(h => `<th>${esc(h)}</th>`).join('');
+    const theadHtml = header.map(h => `<th>${esc(matrixLabel(h))}</th>`).join('');
 
     // Je Umgebung eigene Daten sammeln: Regelzeilen + Diagramm-Varianten je (in dieser Umgebung
     // tatsächlich aktivem) Produkt. Bewusst KEIN erzwungenes Kreuzprodukt über Produkte, die in
@@ -3120,7 +3152,7 @@ ${cssText}
     envIds.forEach(function(id){
       var d = envData[id];
       var ws = wb.addWorksheet(sheetName(envIds.length>1 ? d.name : '${esc(trText('Alle'))}'));
-      ws.addRow(header);
+      ws.addRow(${JSON.stringify(header.map(matrixLabel))});
       var h1 = ws.getRow(1);
       h1.font = { bold:true, color:{argb:'FFFFFFFF'} };
       h1.fill = { type:'pattern', pattern:'solid', fgColor:{argb:'FF1F2937'} };
@@ -3180,7 +3212,7 @@ ${cssText}
 
     function addTableSheet(name, rws, tabColor){
       const ws = wb.addWorksheet(cleanSheetName(name), tabColor ? {properties:{tabColor:{argb:'FF'+tabColor.replace('#','')}}} : undefined);
-      ws.addRow(header);
+      ws.addRow(header.map(matrixLabel));
       const h1 = ws.getRow(1);
       h1.font = { bold:true, color:{argb:'FFFFFFFF'} };
       h1.fill = { type:'pattern', pattern:'solid', fgColor:{argb:'FF1F2937'} };
@@ -3794,8 +3826,8 @@ ${cssText}
     // Anzeige-Header separat von den Objekt-Keys \u00FCbersetzen \u2014 "Umgebung" bleibt intern der
     // stabile Property-Key f\u00FCr die r[h]-Lookups unten, nur die sichtbare Titelzeile wird
     // \u00FCbersetzt (sonst w\u00FCrde die Zeilen-Zuordnung bei aktiviertem Englisch brechen).
-    const displayHeader = header.map(h => h === 'Umgebung' ? trText('Umgebung') : h);
-    const lines = [displayHeader.join(';'), ...allRows.map(r=>header.map(h=>escCsv(r[h])).join(';'))];
+    const displayHeader = header.map(matrixLabel);
+    const lines = [displayHeader.map(escCsv).join(';'), ...allRows.map(r=>header.map(h=>escCsv(r[h])).join(';'))];
     const blob = new Blob(['\uFEFF'+lines.join('\r\n')], {type:'text/csv;charset=utf-8'});
     if(!record.environments.length)captureMatrix(record,buildMatrix());
     triggerDownload(blob, 'NutaFlow_FirewallMatrix.csv');
@@ -7183,7 +7215,7 @@ function rackWorkbookGraphics(data){
   $('#btnPreview').addEventListener('click', refreshAll);
   $('#previewFilter').addEventListener('input', ()=> renderPreview(buildMatrix()));
   $('#previewReset').addEventListener('click',()=>{ $('#previewFilter').value=''; ['previewProduct','previewSource','previewDestination','previewProtocol'].forEach(id=>$('#'+id).value=''); previewSort.key=''; renderPreview(buildMatrix()); });
-  $('#previewCsv').addEventListener('click',()=>{ const rows=previewFilteredRows(), header=currentHeader(), quote=v=>{ const x=String(v??''); return /[;"\r\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x; }; const csv='\ufeff'+[header.join(';'),...rows.map(r=>header.map(k=>quote(r[k])).join(';'))].join('\r\n'); triggerDownload(new Blob([csv],{type:'text/csv;charset=utf-8'}),'NutaFlow_GefilterteRegeln.csv'); });
+  $('#previewCsv').addEventListener('click',()=>{ const rows=previewFilteredRows(), header=currentHeader(), quote=v=>{ const x=String(v??''); return /[;"\r\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x; }; const csv='\ufeff'+[header.map(matrixLabel).map(quote).join(';'),...rows.map(r=>header.map(k=>quote(r[k])).join(';'))].join('\r\n'); triggerDownload(new Blob([csv],{type:'text/csv;charset=utf-8'}),'NutaFlow_GefilterteRegeln.csv'); });
   ['previewProduct','previewSource','previewDestination','previewProtocol'].forEach(id=>$('#'+id).addEventListener('change',()=>renderPreview(buildMatrix())));
   $('#theadRow').addEventListener('click',ev=>{ const th=ev.target.closest('th'); if(!th)return; const i=[...th.parentNode.children].indexOf(th), key=currentHeader()[i]; previewSort.dir=previewSort.key===key?-previewSort.dir:1; previewSort.key=key; renderPreview(buildMatrix()); });
   new MutationObserver(()=>document.querySelectorAll('#theadRow th').forEach(th=>th.classList.add('sortable'))).observe($('#theadRow'),{childList:true});
@@ -7535,12 +7567,11 @@ function nutaflowMatrixReport(format, title, columns, rows, lang) {
           }
         }
       }
-      const translate = text => typeof trText === 'function' ? trText(text) : text;
-      const label = columns.map(key => key === 'Umgebung' ? translate(key) : key);
+      const label = columns.map(matrixLabel);
       const project = typeof configurationName === 'function' ? configurationName() :
         (document.getElementById('customerName')?.value || '').trim();
       const lang = document.documentElement.lang || 'de';
-      const reportName = /^de(?:-|$)/.test(lang) ? 'Firewall-Matrix' : 'Firewall Matrix';
+      const reportName = matrixLabel('Title');
       const title = 'NutaFlow | ' + reportName + (project ? ' | ' + project : '');
       const data = nutaflowMatrixReport(format, title, label, allRows.map(row => columns.map(key => row[key])), lang);
       const type = format === 'md' ? 'text/markdown;charset=utf-8' : 'text/html;charset=utf-8';
@@ -8931,6 +8962,7 @@ NKP / Kubernetes\tspäter\tnoch keine Details` }
     document.documentElement.lang = i18nHtmlLang();
     i18nUpdateButton();
     i18nApply(document.body);
+    if (document.querySelector("#theadRow th")) renderThead();
   }
 
   // Deckt automatisch auch alle künftig per innerHTML/textContent neu erzeugten

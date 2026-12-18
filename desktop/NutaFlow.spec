@@ -15,6 +15,7 @@ nutadoc_root = root / "nutadoc"
 nutapi_root = root / "nutapi-web"
 nutapi_design = nutapi_root.parent / "assets" / "nutastack-design.css"
 datas = [
+    (str(root / "desktop/src/nutallm/static"), "nutallm/static"),
     (str(root / "live-source" / "static-index.html"), "nutaflow_ui"),
     (str(root / "live-source" / "nutaflow-logo-full.webp"), "nutaflow_ui"),
     (str(root / "desktop" / "src" / "nutaflow_desktop" / "static"), "nutaflow_desktop_assets"),
@@ -39,7 +40,7 @@ if public_key and not browser:
 binaries = []
 hiddenimports = ["ai_extract", "app.main", "nutallm.main"]
 packages = (
-    "nutallm", "keyring", "jinja2", "docx", "PIL", "resvg_py",
+    "keyring", "jinja2", "docx", "PIL", "resvg_py",
     "asyncssh", "pyVmomi", "structlog", "pydantic_settings", "reportlab",
 )
 for package in packages + (() if browser else ("webview",)):
@@ -81,6 +82,7 @@ if compat.is_darwin and not browser:
         info_plist={
             "NSHighResolutionCapable": True,
             "LSMinimumSystemVersion": "13.0",
-            "CFBundleShortVersionString": "0.5.7",
+            "CFBundleShortVersionString": "0.6.0",
+            "CFBundleVersion": "20261218.3",
         },
     )

@@ -4,6 +4,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+ReportLanguage = Literal[
+    "de", "en", "fr", "es", "it", "pt", "nl", "pl", "cs", "sv", "da", "fi", "el", "ro", "hu", "uk", "tr", "ru", "zh", "hes"
+]
+
 
 class OperationalOptions(BaseModel):
     enabled_rules: list[
@@ -26,7 +30,7 @@ class ReportOptions(BaseModel):
     extra_masks: list[str] = Field(default_factory=list, max_length=100)
 
     profile: Literal["compact", "handover", "complete"] = "complete"
-    language: Literal["de", "en", "es", "zh"] = "de"
+    language: ReportLanguage = "de"
     included_sections: list[str] | None = Field(default=None, max_length=40)
     include_topology: bool = True
     include_detailed_physical_topology: bool = False

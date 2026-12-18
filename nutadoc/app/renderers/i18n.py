@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.renderers.report_labels import LABELS
 from app.renderers.i18n_es import EXACT_ES, LABELS_ES, PHRASES_ES, REGEX_ES, STATUS_ES
 from app.renderers.i18n_zh import (
     EXACT_ZH,
@@ -30,6 +31,8 @@ def tr(language: str, de: str, en: str, es: str) -> str:
     Chinese is looked up by the German literal (``TR_ZH`` / ``EXACT_ZH``) so the existing
     three-language call sites stay unchanged; an unknown literal falls back to English.
     """
+    if language in LABELS:
+        return LABELS[language].get(de, de if language == "hes" else en)
     if language == "zh":
         return TR_ZH.get(de) or EXACT_ZH.get(de) or en
     return {"en": en, "es": es}.get(language, de)
@@ -38,7 +41,7 @@ def tr(language: str, de: str, en: str, es: str) -> str:
 def translate_status(status: str, language: str) -> str:
     """Localise the well-known document status values; free text stays untouched."""
     table = {"en": _STATUS_EN, "es": STATUS_ES, "zh": STATUS_ZH}.get(language, {})
-    return table.get(status, status)
+    return LABELS.get(language, table).get(status, status) if status in _STATUS_EN else status
 
 
 EXACT_EN = {
@@ -575,6 +578,16 @@ def _flag_cell(text: str, exact: dict[str, str]) -> str | None:
 
 
 def translate_generated(text: str, language: str) -> str:
+    if text == "Hersteller":
+        return {"de":"Hersteller","hes":"Hersteller","en":"Manufacturer","es":"Fabricante",
+                "fr":"Fabricant","it":"Produttore","pt":"Fabricante","nl":"Fabrikant",
+                "pl":"Producent","cs":"Výrobce","sv":"Tillverkare","da":"Producent",
+                "fi":"Valmistaja","el":"Κατασκευαστής","ro":"Producător","hu":"Gyártó",
+                "uk":"Виробник","tr":"Üretici","ru":"Производитель","zh":"制造商"}.get(language, text)
+    if language in LABELS:
+        if text in LABELS[language]:
+            return LABELS[language][text]
+        return text if language == "hes" else translate_generated(text, "en")
     if language not in ("en", "es", "zh") or not text:
         return text
     if language == "en":
@@ -600,7 +613,7 @@ def translate_generated(text: str, language: str) -> str:
 
 
 def localize_sections(sections: list[Any], language: str) -> list[Any]:
-    if language not in ("en", "es", "zh"):
+    if language not in ("en", "es", "zh") and language not in LABELS:
         return sections
     for section in sections:
         section.title = translate_generated(section.title, language)
@@ -611,6 +624,8 @@ def localize_sections(sections: list[Any], language: str) -> list[Any]:
                 block.title = translate_generated(block.title, language)
             if hasattr(block, "headers"):
                 block.headers = [translate_generated(v, language) for v in block.headers]
+                if language in LABELS:
+                    continue  # Keep inventory values, free text and names verbatim.
                 block.rows = [
                     [translate_generated(str(v), language) for v in row] for row in block.rows
                 ]

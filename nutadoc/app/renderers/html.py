@@ -93,7 +93,7 @@ def render_html(
     document_status = translate_status(m.document_status, language)
     toc_label = tr(language, "Inhaltsverzeichnis", "Table of contents", "Índice")
     return (
-        f'<!doctype html><html lang="{"zh-CN" if language == "zh" else language}"><head><meta charset="utf-8">'
+        f'<!doctype html><html lang="{"zh-CN" if language == "zh" else "de" if language == "hes" else language}"><head><meta charset="utf-8">'
         f'<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{product_title(snapshot)} {escape(m.customer_name)}</title><style>{_STYLE}</style></head>"
         f'<body><main><header class="cover"><p class="eyebrow">NutaDoc · As Built</p>'

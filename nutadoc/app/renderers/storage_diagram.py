@@ -2,18 +2,10 @@
 
 from __future__ import annotations
 
-from PIL import Image, ImageDraw
-
 from app.models.snapshot import NutaFlowDiagram, Snapshot
-from app.nutaflow.diagram import _font, _png, diagram_language
+from app.nutaflow.diagram import diagram_language
 from app.renderers.i18n import tr
-
-
-def _fit(draw: ImageDraw.ImageDraw, text: str, width: int, font: object) -> str:
-    value = " ".join(text.split()) or "—"
-    while len(value) > 1 and draw.textlength(value, font=font) > width:
-        value = value[:-2].rstrip("…") + "…"
-    return value
+from app.renderers.schematics import count_label, Sheet, chunks, INK, TEAL, MUTED, WHITE, LINE
 
 
 def _capacity(value: int | None) -> str:
@@ -32,112 +24,65 @@ def render_storage_overviews(snapshot: Snapshot, *, language: str = "de") -> lis
         containers = sorted(cluster.storage_containers, key=lambda item: (item.name, item.uuid))
         if not pools and not containers:
             continue
-        pool_ids = {pool.uuid for pool in pools}
-        unassigned = [c for c in containers if c.storage_pool_uuid not in pool_ids]
-        rows = len(pools) + bool(unassigned)
-        width, height = 1200, 115 + rows * 144
-        image = Image.new("RGB", (width, height), "#f5f6f8")
-        draw = ImageDraw.Draw(image)
-        title_font = _font(23, bold=True, cjk=language == "zh")
-        label_font = _font(16, bold=True, cjk=language == "zh")
-        body_font = _font(13, cjk=language == "zh")
-        small_font = _font(11, cjk=language == "zh")
+        ids = {p.uuid for p in pools if p.uuid}
+        disks = [d for h in cluster.hosts for d in h.disks]
         title = tr(language, "Storage-Übersicht", "Storage overview", "Resumen de storage")
-        draw.text((25, 20), _fit(draw, f"{title} / {cluster.name}", 1150, title_font),
-                  fill="#111827", font=title_font)
-        note = tr(
-            language,
-            "Container werden nur bei gemeldeter Pool-UUID verbunden; "
-            "Maximalwerte werden nicht addiert.",
-            "Containers connect only by reported pool UUID; maximum values are not summed.",
-            "Los contenedores solo se conectan por UUID del pool; no se suman los máximos.",
+        missing = tr(
+            language, "Keine Pool-Zuordnung gemeldet", "No pool assignment reported", "Sin asignación de pool informada"
         )
-        draw.text((25, 56), _fit(draw, note, 1150, body_font),
-                  fill="#64748b", font=body_font)
-        disks = [disk for host in cluster.hosts for disk in host.disks]
-        for index, pool in enumerate(pools):
-            y = 90 + index * 144
+        for pool in [*pools, None]:
             linked = [
-                container for container in containers if container.storage_pool_uuid == pool.uuid
+                c
+                for c in containers
+                if (pool.uuid and c.storage_pool_uuid == pool.uuid if pool else c.storage_pool_uuid not in ids)
             ]
-            disk_count = sum(disk.storage_pool_uuid == pool.uuid for disk in disks)
-            draw.rounded_rectangle((20, y, 1180, y + 126), radius=10,
-                                   fill="#ffffff", outline="#cbd5e1", width=2)
-            draw.rounded_rectangle((36, y + 16, 406, y + 109), radius=8, fill="#eef4fa")
-            draw.text((50, y + 25), _fit(draw, pool.name, 330, label_font),
-                      fill="#111827", font=label_font)
-            capacity = pool.capacity_bytes
-            used = pool.used_bytes
-            valid = (capacity is not None and capacity > 0 and used is not None
-                     and 0 <= used <= capacity)
-            usage = f"{_capacity(used)} / {_capacity(capacity)}" if valid else tr(
-                language, "Nutzung nicht gemeldet", "Usage not reported", "Uso no informado"
-            )
-            draw.text((50, y + 52), _fit(draw, usage, 330, body_font),
-                      fill="#475569", font=body_font)
-            if valid:
-                draw.rounded_rectangle((50, y + 83, 370, y + 92), radius=4, fill="#dbe4ea")
-                if used:
-                    draw.rounded_rectangle(
-                        (50, y + 83, 50 + max(3, int(320 * used / capacity)), y + 92),
-                        radius=4, fill="#0f766e",
-                    )
-            if linked:
-                draw.line((406, y + 63, 432, y + 63), fill="#0f766e", width=3)
-            draw.text(
-                (448, y + 20),
-                tr(
-                    language, "Zugeordnete Container", "Linked containers",
-                    "Contenedores asociados",
-                ),
-                fill="#64748b", font=small_font,
-            )
-            for position, container in enumerate(linked[:3]):
-                x = 448 + position * 235
-                draw.rounded_rectangle((x, y + 43, x + 220, y + 88), radius=7,
-                                       fill="#e6f4f1", outline="#0f766e", width=2)
-                draw.text((x + 9, y + 55), _fit(draw, container.name, 200, body_font),
-                          fill="#111827", font=body_font)
-            if len(linked) > 3:
-                draw.text((1150, y + 55), f"+{len(linked) - 3}", fill="#0f766e",
-                          font=body_font, anchor="ra")
-            if not linked:
-                draw.text((448, y + 54), tr(language, "Keine Pool-Zuordnung gemeldet",
-                                               "No pool assignment reported",
-                                               "Sin asignación de pool informada"),
-                          fill="#92400e", font=body_font)
-            if pool.disk_count is not None:
-                count_label = tr(language, "Gemeldete Disks", "Reported disks", "Discos informados")
-                disks_note = f"{count_label}: {pool.disk_count}"
-            elif any(disk.storage_pool_uuid for disk in disks):
-                count_label = tr(
-                    language, "Disks mit dieser Pool-ID", "Disks with this pool ID",
-                    "Discos con este ID de pool",
+            if not linked and pool is None:
+                continue
+            for page, group in enumerate(chunks(linked or [None], 8)):
+                suffix = f" · {page + 1}/{(len(linked) + 7) // 8}" if len(linked) > 8 else ""
+                height = max(440, 150 + len(group) * 79)
+                s = Sheet(
+                    f"{title} / {cluster.name}" + suffix,
+                    height,
+                    language,
+                    "storage",
+                    TEAL,
+                    count_label(len(linked), "Container", language),
                 )
-                disks_note = f"{count_label}: {disk_count}"
-            else:
-                disks_note = tr(
-                    language, "Disk-Zuordnung nicht gemeldet", "Disk assignment not reported",
-                    "Asignación de discos no informada",
-                )
-            draw.text((448, y + 100), disks_note,
-                      fill="#64748b", font=small_font)
-        if unassigned:
-            y = 90 + len(pools) * 144
-            draw.rounded_rectangle((20, y, 1180, y + 126), radius=10,
-                                   fill="#fff7ed", outline="#92400e", width=2)
-            unknown = tr(language, "Pool-Zuordnung unbekannt", "Pool assignment unknown",
-                         "Asignación de pool desconocida")
-            draw.text((38, y + 17), unknown, fill="#92400e", font=label_font)
-            names = ", ".join(container.name for container in unassigned)
-            draw.text((38, y + 53), _fit(draw, names, 1100, body_font),
-                      fill="#111827", font=body_font)
-            draw.text((38, y + 94), f"{len(unassigned)} Container", fill="#64748b",
-                      font=small_font)
-        source = pools[0].source if pools else containers[0].source
-        draw.text((25, height - 19),
-                  f"{source.namespace} {source.api_version} / {source.collected_at.isoformat()}",
-                  fill="#64748b", font=small_font)
-        result.append(NutaFlowDiagram(title=f"{title} / {cluster.name}",
-                                      png_base64=_png(image), width=width, height=height))
+                mid = (height + 88) // 2
+                s.box(24, 112, 418, height - 136, WHITE, LINE)
+                if pool:
+                    s.text(46, 143, pool.name, 375, 21, INK, True)
+                    cap, used = pool.capacity_bytes, pool.used_bytes
+                    valid = cap and cap > 0 and used is not None and 0 <= used <= cap
+                    rect = (124, 2 * mid - 160, 444, 2 * mid + 160)
+                    s.d.ellipse(rect, outline="#DFEBEF", width=30)
+                    if valid and used:
+                        s.d.arc(rect, -90, -90 + 360 * used / cap, TEAL, width=30)
+                    s.text(142, mid, f"{used / cap:.0%}" if valid else "—", 126, 28, TEAL, True)
+                    s.text(248, mid - 48, tr(language, "Belegt", "Used", "Usado"), 174, 16, MUTED)
+                    s.text(248, mid - 21, _capacity(used), 174, 21, INK, True)
+                    s.text(248, mid + 23, tr(language, "Kapazität", "Capacity", "Capacidad"), 174, 16, MUTED)
+                    s.text(248, mid + 50, _capacity(cap), 174, 21, INK, True)
+                    count = pool.disk_count
+                    if count is None and pool.uuid and any(d.storage_pool_uuid for d in disks):
+                        count = sum(d.storage_pool_uuid == pool.uuid for d in disks)
+                    s.text(46, height - 54, f"Disks   /   {count if count is not None else '—'}", 360, 18, MUTED, True)
+                else:
+                    s.icon("storage", 46, mid - 60, MUTED)
+                    s.text(46, mid + 10, missing, 380, 18, MUTED, True)
+                for i, c in enumerate(group):
+                    y = mid - (len(group) - 1) * 39.5 + 79 * i
+                    if pool and c:
+                        s.wire([(442, mid), (484, mid), (484, y), (528, y)], TEAL)
+                    s.box(530, y - 33, 646, 66, WHITE, LINE)
+                    if not c:
+                        s.text(550, y, missing, 600, 18, MUTED)
+                        continue
+                    s.icon("storage", 548, y - 18, TEAL)
+                    s.text(604, y, c.name, 332, 19, INK, True)
+                    s.text(1050, y, _capacity(c.capacity_bytes), 110, 16, MUTED, right=True)
+                    s.box(1068, y - 18, 90, 36, "#E3F5F1", radius=8)
+                    s.text(1084, y, f"RF {c.replication_factor or '—'}", 68, 17, TEAL, True)
+                result.append(s.finish())
     return result

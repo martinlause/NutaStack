@@ -6,6 +6,8 @@ Only snapshot values are reported; absent data is never described as disabled.
 
 from __future__ import annotations
 
+from app.hardware import ordered_inventory, model_vendor
+
 from collections import defaultdict
 from dataclasses import dataclass, field
 
@@ -16,7 +18,6 @@ from app.nutaflow.diagram import (
     FlowEdge,
     render_flow_diagrams,
     render_hardware_diagram,
-    render_platform_architecture,
 )
 from app.renderers.common import bool_de, bytes_to_gib, group_chapters, join_or_dash
 from app.renderers.i18n import localize_sections, tr
@@ -29,8 +30,8 @@ from app.renderers.physical_topology import (
     render_node_port_layout,
     render_physical_topology,
     render_site_rack_overview,
-    render_virtual_topology,
 )
+from app.renderers.schematics import architecture_pages, network_pages
 from app.renderers.storage_diagram import render_storage_overviews
 
 
@@ -118,6 +119,7 @@ def build_report(
     baseline: Snapshot | None = None,
     options: ReportOptions | None = None,
 ) -> list[Section]:
+    snapshot = ordered_inventory(snapshot)
     options = options or ReportOptions()
     m = snapshot.metadata
     evidence_rows = evidence(snapshot)
@@ -172,10 +174,10 @@ def build_report(
     )
     if m.installation_notes:
         overview.blocks += [Heading("Installationshinweise"), Paragraph(m.installation_notes)]
-    architecture = render_platform_architecture(snapshot, language=options.language)
-    if architecture:
+    for index, architecture in enumerate(architecture_pages(snapshot, language=options.language)):
+        if index == 0:
+            overview.blocks.append(Heading("Plattformarchitektur"))
         overview.blocks += [
-            Heading("Plattformarchitektur"),
             ImageBlock(
                 title=architecture.title,
                 png_base64=architecture.png_base64,
@@ -550,6 +552,18 @@ def build_report(
             ] += 1
         b += [
             Heading(c.name),
+            Heading("Hardware", 3),
+            Table(
+                ["Host", "Hersteller", "Modell", "Node S/N", "Block S/N", "Position"],
+                [[h.name, h.hardware_vendor or (f"{model_vendor(h)} *" if model_vendor(h) else "—"),
+                  value(h.model), value(h.node_serial), value(h.serial), value(h.node_position)]
+                 for h in c.hosts],
+                [1.35, 1.15, 1.45, 1.25, 1.25, 0.75],
+            ),
+            *([Paragraph("* " + tr(options.language, "Hersteller aus Modellreihe abgeleitet",
+                                    "Manufacturer inferred from model family",
+                                    "Fabricante deducido de la familia del modelo"))]
+              if any(model_vendor(h) for h in c.hosts) else []),
             Heading("Hostadressen und Hypervisor", 3),
             Table(
                 ["Host", "Hypervisor IP", "CVM IP", "IPMI IP"],
@@ -1771,12 +1785,7 @@ def build_report(
             )
         )
         discovery_sections.add("netzwerk")
-    virtual_topology = (
-        render_virtual_topology(snapshot, language=options.language)
-        if options.include_topology
-        else None
-    )
-    if virtual_topology:
+    for virtual_topology in (network_pages(snapshot, language=options.language) if options.include_topology else ()):
         by_id["netzwerk"].blocks.append(
             ImageBlock(
                 title=virtual_topology.title,

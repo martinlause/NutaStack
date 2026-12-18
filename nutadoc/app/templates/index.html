@@ -424,6 +424,22 @@
                 <option value="en">English</option>
                 <option value="es">Español</option>
                 <option value="zh">中文</option>
+                <option value="fr">Français</option>
+                <option value="it">Italiano</option>
+                <option value="pt">Português</option>
+                <option value="nl">Nederlands</option>
+                <option value="pl">Polski</option>
+                <option value="cs">Čeština</option>
+                <option value="sv">Svenska</option>
+                <option value="da">Dansk</option>
+                <option value="fi">Suomi</option>
+                <option value="el">Ελληνικά</option>
+                <option value="ro">Română</option>
+                <option value="hu">Magyar</option>
+                <option value="uk">Українська</option>
+                <option value="tr">Türkçe</option>
+                <option value="ru">Русский</option>
+                <option value="hes">Hessisch</option>
               </select>
             </div>
             <div>
@@ -510,6 +526,14 @@
             <button class="btn secondary" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('html')">🌐 HTML</button>
             <button class="btn" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('word')">📄 Word-Dokument (.docx)</button>
             <button class="btn" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('pdf')">PDF-Dokument (.pdf)</button>
+            <button type="button" class="btn secondary" @click="$refs.presentation.showModal()">Präsentationsmodus</button>
+            <dialog x-ref="presentation" style="border:none;border-radius:20px;background:#102338;color:#ddfff9;padding:5vw;width:75vw;box-shadow:0 0 0 100vmax #102338">
+              <small>NUTASTACK / INVENTORY</small>
+              <h2 style="font-size:4vw;color:white" x-text="(snapshot?.clusters?.length ?? '–')+' Cluster · '+(snapshot?.vms?.length ?? '–')+' VMs'"></h2>
+              <template x-for="(c,i) in snapshot?.clusters || []"><p x-text="'Cluster '+(i+1)+' · '+(c.hosts?.length ?? '–')+' Hosts'"></p></template>
+              <button type="button" class="btn" @click="$refs.presentation.close()">Schließen</button>
+            </dialog>
+            <button type="button" class="btn" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('handover')">Customer Handover (.zip)</button>
             <button class="btn secondary" x-show="platform === 'nutanix'" :disabled="exporting" @click="exportAs('physicalSvg')">Netztopologie (.svg)</button>
             <button class="btn secondary" x-show="platform === 'nutanix'" :disabled="exporting" @click="exportAs('physicalPng')">Netztopologie (.png)</button>
           </div>
@@ -1172,6 +1196,7 @@
   <script defer src="static/vendor/alpine.min.js"></script>
   <script defer src="static/nutastack-i18n.js"></script>
   <script defer src="static/i18n-nutadoc.js"></script>
+  <script defer src="static/report-labels.js"></script>
   <script defer src="static/i18n-nutadoc-init.js"></script>
 </body>
 </html>

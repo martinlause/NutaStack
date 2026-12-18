@@ -7,9 +7,6 @@ from nutaflow_desktop.launcher import run
 
 
 def main() -> None:
-    if sys.stdout is not None and sys.stderr is not None:
-        run()
-        return
 
     # Windowed builds can start without standard streams. Uvicorn expects
     # a stream for its logging formatter, even with access logging disabled.
@@ -17,10 +14,11 @@ def main() -> None:
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with log_path.open("w", encoding="utf-8", buffering=1) as startup_log:
         previous_stdout, previous_stderr = sys.stdout, sys.stderr
-        sys.stdout = sys.stdout or startup_log
-        sys.stderr = sys.stderr or startup_log
+        sys.stdout = startup_log
+        sys.stderr = startup_log
         try:
-            run()
+            print("NutaStack 0.6.0 Xmas 2026")
+            run(browser='--browser' in sys.argv)
         except Exception:
             traceback.print_exc(file=startup_log)
             if os.name == "nt":

@@ -53,6 +53,20 @@ def _fonts(language: str) -> tuple[str, str]:
         if "STSong-Light" not in pdfmetrics.getRegisteredFontNames():
             pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
         return "STSong-Light", "STSong-Light"
+    # Vera lacks Cyrillic and Greek. Use installed Unicode fonts without redistributing them.
+    for directory, regular, bold in (
+        ("/usr/share/fonts/truetype/dejavu", "DejaVuSans.ttf", "DejaVuSans-Bold.ttf"),
+        ("/usr/share/fonts/dejavu", "DejaVuSans.ttf", "DejaVuSans-Bold.ttf"),
+        ("/System/Library/Fonts/Supplemental", "Arial.ttf", "Arial Bold.ttf"),
+        ("C:/Windows/Fonts", "arial.ttf", "arialbd.ttf"),
+    ):
+        paths = (Path(directory) / regular, Path(directory) / bold)
+        if all(path.is_file() for path in paths):
+            names = ("NutaDocUnicode", "NutaDocUnicodeBold")
+            for name, path in zip(names, paths):
+                if name not in pdfmetrics.getRegisteredFontNames():
+                    pdfmetrics.registerFont(TTFont(name, str(path)))
+            return names
     font_dir = Path(reportlab.__file__).parent / "fonts"
     if "NutaDocVera" not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(TTFont("NutaDocVera", str(font_dir / "Vera.ttf")))

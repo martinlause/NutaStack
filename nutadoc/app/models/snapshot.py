@@ -124,6 +124,8 @@ class Host(BaseModel):
     hypervisor_ip: str | None = None
     cvm_ip: str | None = None
     ipmi_ip: str | None = None
+    hardware_vendor: str | None = None
+    node_serial: str | None = None
     model: str | None = None  # hardware model, e.g. "NX-8170-G9"
     serial: str | None = None
     cpu_model: str | None = None
@@ -145,6 +147,9 @@ class Host(BaseModel):
     @model_serializer(mode="wrap")
     def _serialize_discovery(self, handler):
         data = handler(self)
+        for key in ("hardware_vendor", "node_serial"):
+            if getattr(self, key) is None:
+                data.pop(key, None)
         if self.physical_nics is None:
             data.pop("physical_nics", None)
         if self.gpus is None:

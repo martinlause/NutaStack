@@ -27,7 +27,7 @@ def build_standalone_html(output: Path, *, render_only: bool = False) -> Path:
     switch_js = (app_path / "static" / "nutastack-switch.js").read_text(encoding="utf-8")
     i18n_scripts = {
         name: (app_path / "static" / name).read_text(encoding="utf-8")
-        for name in ("nutastack-i18n.js", "i18n-nutadoc.js", "i18n-nutadoc-init.js")
+        for name in ("nutastack-i18n.js", "i18n-nutadoc.js", "report-labels.js", "i18n-nutadoc-init.js")
     }
     html = html.replace(
         '<link rel="stylesheet" href="static/style.css" />', f"<style>{css}</style>"

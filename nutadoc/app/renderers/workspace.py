@@ -62,7 +62,7 @@ def selected_rows(groups, excluded):
 ADDRESS = re.compile(r"(?<![\w:])(?:[a-fA-F0-9]{0,4}:){2,7}[a-fA-F0-9]{0,4}(?![\w:])|(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?!\d)")
 CONTACT = re.compile(r"[\w.+-]+@[\w.-]+|\b(?:[\w-]+\.)+[A-Za-z]{2,}\b")
 SENSITIVE = {"name","hostname","host_name","fqdn","customer_name","project_name","site",
-             "created_by","contact","serial_number","username","display_name","domain","host",
+             "created_by","contact","serial_number","serial","node_serial","username","display_name","domain","host",
              "cluster_name","switch_name","system_name","node_name","server","address","ip"}
 
 

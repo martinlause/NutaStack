@@ -143,6 +143,11 @@ def create_app(
     shared_lock = asyncio.Lock()
     shared: dict[str, Any] = {}
 
+    def session_cookie(request: Request) -> str:
+        # Browsers share cookies across ports on the same host.
+        port = request.url.port
+        return f"nutaflow_desktop_{port}" if port else "nutaflow_desktop"
+
     @app.middleware("http")
     async def desktop_guard(request: Request, call_next):  # type: ignore[no-untyped-def]
         host = request.headers.get("host", "")
@@ -153,10 +158,23 @@ def create_app(
             return Response("Forbidden origin", status_code=403)
         public = request.url.path in {"/healthz", "/desktop/session", "/", "/desktop.js", "/desktop.css", "/stack.css"}
         protected_api = request.url.path.startswith(("/api/", "/nutaflow/api/", "/nutadoc/api/", "/nutapi/api/", "/nutallm/"))
-        if protected_api and not public:
-            cookie = request.cookies.get("nutaflow_desktop")
-            if not cookie or not hmac.compare_digest(cookie, request.app.state.session_token):
-                return Response("Forbidden", status_code=403)
+        document = request.headers.get("sec-fetch-dest") == "document" or (
+            "text/html" in request.headers.get("accept", "") and request.method == "GET"
+        )
+        if (protected_api and not public) or (document and request.url.path not in {"/desktop/session", "/healthz"}):
+            cookie = request.cookies.get(session_cookie(request), "")
+            if not cookie.isascii() or not hmac.compare_digest(cookie, request.app.state.session_token):
+                message = "Die lokale NutaStack-Sitzung fehlt oder ist abgelaufen."
+                if document:
+                    return HTMLResponse(
+                        '<!doctype html><html lang="de"><meta charset="utf-8"><title>NutaStack</title>'
+                        '<main style="font:18px/1.6 system-ui;max-width:36em;margin:12vh auto;padding:2em">'
+                        '<h1>NutaStack</h1><p>' + message + '</p>'
+                        '<p>Beende NutaStack und starte die Anwendung erneut. '
+                        'Verwende den automatisch geöffneten Tab.</p></main></html>',
+                        status_code=403, headers={"Cache-Control": "no-store"},
+                    )
+                return JSONResponse({"detail": message}, status_code=403)
         if request.url.path.startswith('/nutallm/'):
             request.scope['headers'] = [(k,v) for k,v in request.scope['headers'] if k.lower()!=b'x-forwarded-user'] + [(b'x-forwarded-user',b'desktop')]
         response = await call_next(request)
@@ -240,7 +258,7 @@ def create_app(
             raise HTTPException(403, "Ungültige Desktop-Sitzung")
         response = RedirectResponse("/", status_code=302)
         response.set_cookie(
-            "nutaflow_desktop", token, httponly=True, samesite="strict", secure=False, path="/", max_age=12 * 60 * 60
+            session_cookie(request), token, httponly=True, samesite="strict", secure=False, path="/", max_age=12 * 60 * 60
         )
         return response
 

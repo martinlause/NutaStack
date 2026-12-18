@@ -19,7 +19,69 @@
         <select id="stack-language" data-stack-language></select>
         <span data-stack-language-status role="status"></span>
       </div>
-    </header>
+    </header><section id="winter">
+<style>
+#winter{padding:24px;border-radius:20px;background:radial-gradient(circle at 90% 0,#17575e,#102338 65%);color:white;margin:20px 0}
+#winter small{color:#8ce5cd;letter-spacing:2px}#winter h2{color:white;margin:10px 0;font-size:26px}
+#winter button,#winter a,#winter label{font:inherit;cursor:pointer;display:inline-block;background:#ffffff16;border:1px solid #ffffff36;color:white;padding:9px 14px;border-radius:10px;margin:4px;text-decoration:none}
+#winter a:first-of-type{background:#96ead5;color:#103033;font-weight:650}
+#winter dialog{background:#11283c;color:white;border:1px solid #548088;border-radius:18px;width:min(510px,85vw)}
+#winter input[type=search]{width:100%;padding:14px;border-radius:10px}
+#winter dialog::backdrop{background:#071123bb}
+</style>
+<small>NUTASTACK · X-MAS 2026</small>
+<h2 id="wish">Customer Handover</h2>
+<p>Neu in NutaDoc · Snapshot laden, optional einen früheren Stand ergänzen und unter Export das Übergabepaket wählen.</p>
+<a href="/nutadoc/">Übergabe vorbereiten ↗</a>
+<button id="findTool">Suche ⌘ K</button>
+<button id="saveAll">Projekte sichern</button>
+<label>Als Kopien importieren<input hidden type="file" id="restoreAll" accept=".json"></label>
+<button id="rescue">❄ Save the Cluster</button>
+<div role="status" id="winterStatus"></div>
+<dialog id="finder"><input type="search" placeholder="Werkzeug oder Projekt suchen" id="term"><div id="hits"></div><form method="dialog"><button>Schließen</button></form></dialog>
+</section>
+<script>
+(()=>{
+const id=x=>document.getElementById(x),status=x=>id('winterStatus').textContent=x;
+const greetings='de:Frohe Weihnachten|en:Merry Christmas|fr:Joyeux Noël|es:Feliz Navidad|it:Buon Natale|pt:Feliz Natal|nl:Fijne kerstdagen|pl:Wesołych Świąt|cs:Veselé Vánoce|sv:God jul|da:Glædelig jul|fi:Hyvää joulua|el:Καλά Χριστούγεννα|ro:Crăciun fericit|hu:Boldog karácsonyt|uk:Веселого Різдва|tr:Mutlu Noeller|ru:С Рождеством|zh:圣诞快乐|hes:Scheene Weihnachte';
+function greet(){const winter=new Date().getMonth()===11;
+id('wish').textContent=winter?'🎄 '+(Object.fromEntries(greetings.split('|').map(v=>v.split(':')))[localStorage.getItem('nutastack_lang')]||'Frohe Weihnachten'):'Customer Handover';
+id('rescue').hidden=!winter;if(!winter)id('rescue').style.display='none'}
+greet();window.addEventListener('nutastack-language-change',greet);
+async function api(path='',data){
+const r=await fetch('/api/desktop/projects'+path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{});
+if(!r.ok)throw Error('Projektzugriff fehlgeschlagen');return r.json()}
+let entries=[];
+function draw(){
+const hits=id('hits');hits.replaceChildren();
+for(const [title,url] of entries.filter(([n])=>n.toLowerCase().includes(id('term').value.toLowerCase()))){
+const a=document.createElement('a');a.textContent=title;a.href=url;hits.append(a)}}
+id('term').oninput=draw;
+id('findTool').onclick=async()=>{
+entries=[['NutaDoc · Customer Handover / TimeMachine','/nutadoc/'],['NutaFlow','/nutaflow/'],['NutAPI','/nutapi/'],['NutaLLM','/nutallm/']];
+id('term').value='';draw();id('finder').showModal();id('term').focus();
+try{for(const p of await api())entries.push([p.name+' ↓','/api/desktop/projects/'+encodeURIComponent(p.id)+'/export']);draw()}catch(e){status(e.message)}};
+window.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();id('findTool').click()}});
+id('saveAll').onclick=async()=>{try{
+const projects=[];for(const p of await api())projects.push({name:p.name,data:await api('/'+encodeURIComponent(p.id)+'/export')});
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'NS-projects-1',projects})],{type:'application/json'}));a.download='NutaStack-Projects.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);status(projects.length+' Projekte als bereinigte Kopien exportiert.')}catch(e){status(e.message)}};
+id('restoreAll').onchange=async e=>{let count=0;try{
+const pack=JSON.parse(await e.target.files[0].text());
+if(pack.format!=='NS-projects-1'||!Array.isArray(pack.projects)||!pack.projects.every(p=>typeof p.name==='string'&&p.data&&typeof p.data==='object'&&!Array.isArray(p.data)))throw Error();
+for(const p of pack.projects){await api('',{name:('Import · '+p.name).slice(0,200),data:p.data});count++}
+status(count+' Kopien angelegt.')}catch{status('Import gestoppt. Angelegte Kopien: '+count)}finally{e.target.value=''}};
+id('rescue').onclick=()=>{
+const board=document.createElement('div');id('winterStatus').replaceChildren(board);
+const nodes=Array.from({length:9},()=>document.createElement('button'));
+let bits=0,moves=0;
+function flip(i){for(let j=0;j<9;j++)if(Math.abs(i%3-j%3)+Math.abs(Math.floor(i/3)-Math.floor(j/3))<=1)bits^=1<<j}
+function paint(){nodes.forEach((b,i)=>b.textContent=(bits>>i&1?'🔴 ':'🟢 ')+(i+1));if(!bits)status('Cluster online · '+moves+' Züge')}
+board.append('Bringe alle Nodes auf Grün. Ein Klick schaltet auch direkte Nachbarn um.');
+nodes.forEach((b,i)=>{if(i%3===0)board.append(document.createElement('br'));board.append(b);b.onclick=()=>{flip(i);moves++;paint()}});
+[0,4,7].forEach(flip);paint()};
+})();
+</script>
+
     <div class="workspace">
       <section class="panel" aria-labelledby="tools-title">
         <h2 id="tools-title" data-portal-label="tools">Werkzeuge</h2>

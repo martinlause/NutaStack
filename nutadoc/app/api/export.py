@@ -5,14 +5,13 @@ the full snapshot it already holds and gets a file back.
 
 from __future__ import annotations
 
-from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
 
 from app.models.any_snapshot import AnySnapshot
-from app.models.report import ReportOptions
+from app.models.report import ReportLanguage, ReportOptions
 from app.renderers import render_excel, render_html, render_markdown, render_pdf, render_word
 from app.renderers.enhancements import action_items
 from app.renderers.insights import findings
@@ -69,7 +68,7 @@ async def list_actions(snapshot: AnySnapshot) -> list[dict[str, str]]:
 
 
 @router.get("/word-template")
-async def download_word_template(language: Literal["de", "en", "es", "zh"] = "de") -> Response:
+async def download_word_template(language: ReportLanguage = "de") -> Response:
     content = render_word_style_template(language=language)
     headers = {"Content-Disposition": 'attachment; filename="NutaDoc-Word-Vorlage-v1.docx"'}
     return Response(content=content, media_type=_WORD_MEDIA_TYPE, headers=headers)
@@ -132,7 +131,7 @@ async def export_pdf(body: AnySnapshot | ExportRequest) -> Response:
 @router.post("/excel")
 async def export_excel(body: AnySnapshot | ExportRequest) -> Response:
     snapshot, _baseline, _options = _unpack(body)
-    content = render_excel(snapshot, _baseline)
+    content = render_excel(snapshot, _baseline, language=_options.language)
     customer = _slug(snapshot.metadata.customer_name)
     headers = {"Content-Disposition": f'attachment; filename="nutaview-{customer}.xlsx"'}
     return Response(content=content, media_type=_EXCEL_MEDIA_TYPE, headers=headers)
@@ -164,3 +163,11 @@ async def export_physical_topology_png(body: AnySnapshot | ExportRequest) -> Res
     return Response(
         content=base64.b64decode(diagram.png_base64), media_type="image/png", headers=headers
     )
+
+
+@router.post("/handover")
+def handover(body: ExportRequest) -> Response:
+    from app.renderers.handover import package
+    snapshot, baseline, options = _unpack(body)
+    return Response(package(snapshot, baseline, options), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="NutaStack-Handover.zip"'})

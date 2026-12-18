@@ -11,6 +11,8 @@ Only snapshot values are reported; absent data is never described as disabled.
 
 from __future__ import annotations
 
+from app.hardware import ordered_inventory
+
 from collections import Counter, defaultdict
 
 from app.diff.vmware_compare import compare_vmware_snapshots
@@ -79,6 +81,7 @@ def build_vmware_report(
     baseline: VmwareSnapshot | None = None,
     options: ReportOptions | None = None,
 ) -> list[Section]:
+    snapshot = ordered_inventory(snapshot)
     options = options or ReportOptions()
     lang = options.language
 

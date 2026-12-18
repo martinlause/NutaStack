@@ -71,10 +71,11 @@ def bound_loopback_socket() -> tuple[socket.socket, int]:
 
 
 def wait_until_ready(url: str, timeout: float = 20) -> None:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(url, timeout=0.5) as response:  # noqa: S310 - fixed loopback URL
+            with opener.open(url, timeout=0.5) as response:  # noqa: S310 - fixed loopback URL
                 if response.status == 200:
                     return
         except OSError:
@@ -177,13 +178,28 @@ def run(*, browser: bool = False) -> None:
             while thread.is_alive():
                 thread.join(timeout=0.5)
         else:
-            import webview
-
-            window = webview.create_window("NutaStack", start_url, width=1440, height=900, min_size=(1040, 680))
-            if updates:
-                threading.Thread(target=updates.check_in_background, name="nutastack-update", daemon=True).start()
-            webview.settings["ALLOW_DOWNLOADS"] = True
-            webview.start(debug=False, private_mode=False)
+            import traceback
+            import webbrowser
+            shown = threading.Event()
+            try:
+                import webview
+                window = webview.create_window("NutaStack", start_url, width=1440, height=900, min_size=(1040, 680))
+                def mark_visible():
+                    shown.set()
+                window.events.shown += mark_visible
+                if updates:
+                    threading.Thread(target=updates.check_in_background, name="nutastack-update", daemon=True).start()
+                webview.settings["ALLOW_DOWNLOADS"] = True
+                webview.start(debug=False, private_mode=False)
+            except Exception:
+                traceback.print_exc()
+                shown.clear()
+            if not shown.is_set():
+                print("Desktop window unavailable, opening local browser")
+                if not webbrowser.open(start_url):
+                    raise RuntimeError("Browser konnte nicht geöffnet werden")
+                while thread.is_alive():
+                    thread.join(timeout=0.5)
     except KeyboardInterrupt:
         if not browser:
             raise

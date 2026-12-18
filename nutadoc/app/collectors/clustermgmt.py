@@ -133,6 +133,28 @@ def _cluster_from_v4(entity: dict[str, Any], *, source: SourceInfo) -> Cluster:
     )
 
 
+def _fact(record, *keys):
+    for key in keys:
+        v = record.get(key)
+        if isinstance(v, str) and v.strip().casefold() not in ("", "unknown", "n/a", "none", "not specified", "default string", "to be filled by o.e.m."):
+            return v.strip()
+    return None
+
+
+def _server_model(record, *keys):
+    for key in keys:
+        model = _fact(record, key)
+        if model and model.casefold() != "uselayout":
+            return model
+    return None
+
+
+def _vendor(record):
+    return _fact(record, "hardwareVendor", "hardware_vendor", "systemManufacturer",
+                 "system_manufacturer", "blockManufacturer", "block_manufacturer",
+                 "nodeManufacturer", "node_manufacturer", "manufacturer", "vendor")
+
+
 def _host_from_v4(entity: dict[str, Any], *, source: SourceInfo) -> Host:
     hypervisor = entity.get("hypervisor") or {}
     controller_vm = entity.get("controllerVm") or {}
@@ -148,7 +170,9 @@ def _host_from_v4(entity: dict[str, Any], *, source: SourceInfo) -> Host:
         hypervisor_ip=_ipv4_value(hypervisor.get("externalAddress")),
         cvm_ip=_ipv4_value(controller_vm.get("externalAddress")) or _ipv4_value(controller_vm),
         ipmi_ip=ipmi_ip,
-        model=entity.get("blockModel"),
+        hardware_vendor=_vendor(entity),
+        node_serial=_fact(entity, "nodeSerial", "nodeSerialNumber", "node_serial"),
+        model=_server_model(entity, "blockModel", "blockModelName", "hardwareModel", "nodeModel"),
         serial=entity.get("blockSerial"),
         node_position=entity.get("nodePosition") or entity.get("node_position"),
         cpu_model=entity.get("cpuModel"),
@@ -341,6 +365,11 @@ def _apply_host_hardware(
     ]
     return host.model_copy(
         update={
+            "hardware_vendor": host.hardware_vendor or _vendor(hardware),
+            "model": host.model or _server_model(hardware, "block_model_name", "block_model", "hardware_model", "node_model"),
+            "serial": host.serial or _fact(hardware, "block_serial", "block_serial_number"),
+            "node_serial": host.node_serial or _fact(hardware, "node_serial", "node_serial_number", "nodeSerial"),
+            "node_position": host.node_position or _fact(hardware, "node_position"),
             "bios_version": hardware.get("bios_version"),
             "bios_model": hardware.get("bios_model") or hardware.get("block_model_name"),
             "bmc_version": hardware.get("bmc_version"),
@@ -637,9 +666,12 @@ async def collect(client: PrismClient, *, clock: Clock = utcnow) -> ClustermgmtR
                 for pe_host in pe_hosts:
                     host_uuid = pe_host.get("uuid") or pe_host.get("host_uuid")
                     pe_psus = _raw_power_supplies(pe_host)
-                    if isinstance(host_uuid, str) and host_uuid in missing_psu_ids and pe_psus:
+                    if isinstance(host_uuid, str) and host_uuid in missing_psu_ids:
                         merged = {**pe_host, **cluster_hardware_by_uuid.get(host_uuid, {})}
-                        merged["power_supply_list"] = pe_psus
+                        if pe_psus:
+                            merged["power_supply_list"] = pe_psus
+                        if not _vendor(merged) and _vendor(pe_host):
+                            merged["hardware_vendor"] = _vendor(pe_host)
                         cluster_hardware_by_uuid[host_uuid] = merged
             except PrismError as exc:
                 errors.append(

@@ -1,9 +1,7 @@
-/* Die Dokumentsprache folgt der gewaehlten Oberflaechensprache (Deutsch/English/Español/中文); danach bleibt sie frei waehlbar.
-   Gesammelte Daten, Kundennamen und eigene Texte werden von der Sprachumschaltung nie angefasst (nur exakte Treffer). */
+/* Use the active UI language as the document default. */
 (function () {
-  var MAP = { de: "de", hes: "de", en: "en", es: "es", zh: "zh" };
   function sync(lang) {
-    var target = MAP[lang];
+    var target = lang;
     var root = document.querySelector("[x-data]");
     if (!target || !root || !window.Alpine || !Alpine.$data) return;
     var data = Alpine.$data(root);
