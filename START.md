@@ -1,0 +1,100 @@
+# NutaStack Standalone mit Docker
+
+NutaFlow, NutaDoc inklusive NutaView, NutAPI und NutaLLM laufen in einem Linux-Container.
+Diese Edition ist für eine Person gedacht. Sie benötigt weder Kubernetes noch eine lokale Python-Installation.
+Ein KI-Modell ist separat bereitzustellen. Clusterzugriffe benötigen eine Netzwerkverbindung vom Container zum Ziel.
+
+## Installation mit Docker Compose v2
+
+Docker Engine für Linux oder Docker Desktop im Linux-Container-Modus starten.
+Auf Windows die Shell-Befehle in WSL ausführen. Auf macOS und Linux das Terminal verwenden.
+Der Standardport 8080 muss frei sein.
+
+### Aus der Registry
+
+```sh
+mkdir -p nutastack && cd nutastack
+curl -fL https://github.com/martinlause/NutaStack/releases/download/v0.6.0/compose.yaml -o compose.yaml
+docker compose pull
+docker compose up -d --wait
+docker compose exec nutastack cat /data/access-key
+```
+
+[Anmeldung öffnen](http://127.0.0.1:8080) und den Zugangsschlüssel aus dem Terminal einfügen.
+Den Schlüssel privat halten. Er gilt für den gesamten Datenbestand. Nach zwölf Stunden oder einem Neustart
+über die Startseite erneut anmelden. Die Adresse `localhost` ist alternativ möglich. Beim gewählten Hostnamen bleiben.
+
+### Aus einem Release-Archiv
+
+Unter [Releases](https://github.com/martinlause/NutaStack/releases/tag/v0.6.0) die Datei
+`compose.yaml`, das passende Image und die Datei `SHA256SUMS-containers.txt` in denselben Ordner laden.
+Das Image nicht entpacken.
+
+| Plattform des Docker-Hosts | Archiv |
+| --- | --- |
+| Linux auf Intel oder AMD, Intel-Mac, Windows x64 mit Docker Desktop | `nutastack-0.6.0-linux-amd64.tar.gz` |
+| Linux ARM64, Apple Silicon | `nutastack-0.6.0-linux-arm64.tar.gz` |
+
+Im Download-Ordner ausführen. Für ARM64 in der ersten Zeile `amd64` durch `arm64` ersetzen.
+Bei einem Prüffehler abbrechen.
+
+```sh
+arch=amd64
+file="nutastack-0.6.0-linux-$arch.tar.gz"
+grep -F "  $file" SHA256SUMS-containers.txt | shasum -a 256 -c - &&
+grep -F '  compose.yaml' SHA256SUMS-containers.txt | shasum -a 256 -c - &&
+docker load -i "$file" &&
+docker tag nutastack-standalone:0.6.0 ghcr.io/martinlause/nutastack:0.6.0 &&
+docker compose up --pull never -d --wait &&
+docker compose exec nutastack cat /data/access-key
+```
+
+### Aus Quellcode bauen
+
+Im Checkout mit Dockerfile und compose.yaml ausführen. Das Desktop-Tag v0.6.0 entstand vor dem Docker-Build.
+Der Build lädt das Basisimage, Debian-Pakete und Python-Abhängigkeiten und prüft die Anwendung mit temporären Daten.
+
+```sh
+docker build -t nutastack-standalone:0.6.0 .
+NUTASTACK_IMAGE=nutastack-standalone:0.6.0 docker compose up --pull never -d --wait
+docker compose exec nutastack cat /data/access-key
+```
+
+## Betrieb und Schutz der Daten
+
+- Die Portfreigabe ist auf 127.0.0.1 beschränkt. Keine direkte Freigabe im LAN oder Internet. Für einen entfernten Docker-Host etwa `ssh -N -L 8080:127.0.0.1:8080 user@server` nutzen.
+- Vor dem Start kann in einer Datei `.env` mit `NUTASTACK_PORT=8787` ein anderer freier Port festgelegt werden. Im Browser und SSH-Tunnel denselben Port verwenden.
+- Das Volume `nutastack_data` enthält Projekte, Profile, die lokale Datenbank und den Zugangsschlüssel. Nur eine Instanz pro Volume betreiben. Browserdaten können an Hostname und Port gebunden sein.
+- Der zentrale Profilstore hält Prism-Passwörter und KI-Schlüssel nur im Arbeitsspeicher. Nach einem Neustart erneut eingeben. Das gilt auch, wenn die Oberfläche Speichern anbietet.
+- Status mit `docker compose ps` prüfen. Bei Startproblemen `docker compose logs --tail=80 nutastack` verwenden. Protokolle vor Weitergabe auf interne Daten prüfen.
+- Zum Stoppen `docker compose down` verwenden. **Die Option -v löscht auch das Datenvolume.**
+
+## Backup und Updates
+
+Vor einem Wechsel laufende Arbeiten speichern, den Dienst stoppen und das gesamte Volume sichern.
+Das folgende Beispiel erzeugt ein vertrauliches Archiv im aktuellen Ordner. Den Sicherungspfad außerhalb des Build-Kontexts aufbewahren.
+
+```sh
+umask 077
+docker compose stop
+docker compose run --rm --no-deps -T --entrypoint tar nutastack -C /data -czf - . > "nutastack-$(date +%Y%m%d-%H%M%S).tar.gz"
+docker compose start
+```
+
+Die Compose-Datei verwendet standardmäßig die feste Version 0.6.0. Für ein Upgrade die Compose-Datei des neuen Releases verwenden oder in `.env` die gewünschte Image-Version als `NUTASTACK_IMAGE=ghcr.io/martinlause/nutastack:latest` festlegen. Anschließend diese Befehle ausführen.
+
+```sh
+docker compose pull
+docker compose up -d --wait
+docker compose ps
+```
+
+`latest` wird erst beim Abruf aktualisiert. Die automatische Desktop-Installation gilt nur für die Desktop-App.
+Bei Offline-Installationen stattdessen das neue Archiv mit der passenden Compose-Datei laden.
+Für einen Rückwechsel das vorherige Image mit der dazugehörigen Datensicherung verwenden.
+
+## Veröffentlichung auf GitHub
+
+Der [Container-Workflow](.github/workflows/container.yml) baut für Linux AMD64 und ARM64 bei Veröffentlichung eines stabilen GitHub-Releases. Das Release-Tag muss zur Version in pyproject.toml passen. Alternativ ist der manuelle Start auf main möglich. Beide Plattformen durchlaufen den Build und einen Compose-Starttest. Erst danach veröffentlicht der Workflow die Versionsnummer und latest als gemeinsame Plattformliste unter ghcr.io/martinlause/nutastack.
+
+Vor einer neuen Version auch die feste Version in compose.yaml anpassen. Die Offline-Archive liegen sieben Tage als Workflow-Artefakte bereit. Für die dauerhafte Bereitstellung die Archive mit compose.yaml und den SHA-256-Prüfsummen separat an das Release anhängen. Die Containerdateien für 0.6.0 stammen aus [Commit fe97084](https://github.com/martinlause/NutaStack/commit/fe97084ef9d7704becb17c03b4cf137db5a3afd0).

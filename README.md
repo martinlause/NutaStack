@@ -1,10 +1,30 @@
 # NutaStack
 
-NutaStack combines NutaFlow, NutaDoc and NutAPI in one desktop app.
+NutaStack combines NutaFlow, NutaDoc, NutAPI and NutaLLM in a desktop app or a standalone Linux container.
 
 - NutaFlow creates firewall matrices and imports Prism Central inventories.
 - NutaDoc documents Prism Central and VMware vCenter environments.
 - NutAPI builds, simulates and runs read-only Prism queries.
+- NutaLLM connects to a separately configured AI provider.
+
+## Standalone container
+
+[Docker setup, backup and updates (Deutsch)](START.md) · [Release downloads](https://github.com/martinlause/NutaStack/releases/tag/v0.6.0)
+
+Docker Compose v2 selects Linux AMD64 or ARM64 automatically. Run these commands from a new directory:
+
+```sh
+curl -fL https://github.com/martinlause/NutaStack/releases/download/v0.6.0/compose.yaml -o compose.yaml
+docker compose pull
+docker compose up -d --wait
+docker compose exec nutastack cat /data/access-key
+```
+
+Open [NutaStack](http://127.0.0.1:8080) and enter the key privately. This is a single-user workspace bound to loopback.
+Projects persist in the `nutastack_data` volume. Shared profile passwords and AI keys must be re-entered after restart.
+Back up the volume before changing versions. Container upgrades use Docker Compose, independently of desktop updates.
+
+## Desktop
 
 Download the macOS or Windows archive from GitHub Releases. Extract it and
 open the NutaStack application. Windows uses the Microsoft Edge WebView2 runtime.
