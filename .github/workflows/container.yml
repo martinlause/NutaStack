@@ -1,0 +1,88 @@
+name: Standalone container
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: nutastack-container-publish
+  cancel-in-progress: false
+env:
+  IMAGE: ghcr.io/martinlause/nutastack
+jobs:
+  build:
+    if: github.repository == 'martinlause/NutaStack' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'release' && !github.event.release.prerelease))
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check release version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')
+          test -z "$TAG" || test "$TAG" = "v$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Build and verify standalone service
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -eu
+          export NUTASTACK_IMAGE="nutastack-standalone:$VERSION"
+          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$NUTASTACK_IMAGE" .
+          test "$(docker image inspect "$NUTASTACK_IMAGE" --format '{{.Architecture}}')" = "$ARCH"
+          trap 'docker compose down -v' EXIT
+          docker compose up -d --wait --wait-timeout 120 || { docker compose logs; exit 1; }
+          curl -fsS http://127.0.0.1:8080/healthz
+          curl -fsSL http://127.0.0.1:8080/ | grep -q 'Zugangsschlüssel'
+          docker compose exec -T nutastack python -m container.check
+          docker tag "$NUTASTACK_IMAGE" "$IMAGE:build-$GITHUB_RUN_ID-$ARCH"
+          docker save "$NUTASTACK_IMAGE" | gzip -1 > "nutastack-$VERSION-linux-$ARCH.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: container-${{ matrix.arch }}
+          path: nutastack-*-linux-*.tar.gz
+          retention-days: 7
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: docker push "$IMAGE:build-$GITHUB_RUN_ID-${{ matrix.arch }}"
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish multi-platform manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "v$version"
+          docker buildx imagetools create -t "$IMAGE:$version" -t "$IMAGE:latest" \
+            "$IMAGE:build-$GITHUB_RUN_ID-amd64" "$IMAGE:build-$GITHUB_RUN_ID-arm64"
+          for tag in "$version" latest; do
+            docker buildx imagetools inspect "$IMAGE:$tag" --raw | jq -e '[.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]'
+          done
