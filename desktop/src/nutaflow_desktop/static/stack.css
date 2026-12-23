@@ -185,3 +185,18 @@ footer { padding: 4px 0 28px; color: var(--suite-muted); }
   .unit-grip { width: 32px; }
   #shared-prism { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Christmas edition, with a quiet alternative in the same position. */
+.notice .edition {display:flex; align-items:center; gap:14px}
+.edition-tree {width:50px; height:56px; flex:none; color:var(--suite-ok)}
+.edition-title {color:var(--suite-ok); font:700 13px/1.5 var(--suite-font); letter-spacing:.11em; text-transform:uppercase}
+.notice .edition h2 {margin:0; font:750 24px/1.1 var(--suite-head)}
+.notice .grinch-toggle {order:1}
+html[data-grinch] :is(.edition-title,.edition-tree) {display:none}
+html[data-grinch] .notice .edition h2 {min-width:0}
+@media (max-width:660px) {
+  .notice .edition {flex:1}
+  .notice .grinch-toggle {order:0}
+  .notice p {flex-basis:100%; order:1}
+  .notice-actions {order:2}
+}

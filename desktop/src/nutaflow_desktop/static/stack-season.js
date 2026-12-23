@@ -76,9 +76,15 @@ if(!document.querySelector('.stack-more-menu')||window.StackSeason)return;
   if (qs && PREVIEW[qs]) cur = { fx: PREVIEW[qs][1], g: PREVIEW[qs][0], preview: true };
   else cur = plan(new Date());
 
-  function enabled() { try { return localStorage.getItem(KEY) !== 'off'; } catch (e) { return true; } }
-  var reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function light() { return document.documentElement.getAttribute('data-theme') === 'light'; }
+  const root = document.documentElement;
+  const grinch = () => root.hasAttribute('data-grinch');
+  function enabled() {
+    if (grinch()) return false;
+    try { return localStorage.getItem(KEY) !== 'off'; } catch (e) { return false; }
+  }
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const reduced = () => window.StackMotion?.calm() ?? motion.matches;
+  function light() { return root.dataset.theme === 'light'; }
 
   // ---- Partikel ----
   var cv = document.createElement('canvas'), ctx = cv.getContext('2d');
@@ -245,7 +251,7 @@ if(!document.querySelector('.stack-more-menu')||window.StackSeason)return;
     ctx.globalAlpha = 1;
   }
   function start() {
-    if (running || reduced || !enabled()) return;
+    if (running || reduced() || !enabled()) return;
     if (!cv.parentNode) document.body.appendChild(cv);
     running = true; resize(); lastT = performance.now(); raf = requestAnimationFrame(frame);
   }
@@ -264,10 +270,30 @@ if(!document.querySelector('.stack-more-menu')||window.StackSeason)return;
   item.type = 'button'; item.className = 'menu-item'; item.id = 'btnSeason';
   var game = document.getElementById('btnGame');
   if (game && game.parentNode) game.parentNode.insertBefore(item, game.nextSibling);
+  const switchItem = document.createElement('button');
+  switchItem.type = 'button';
+  switchItem.className = 'grinch-toggle';
+  switchItem.setAttribute('role', 'switch');
+  item.before(switchItem);
+  const switches = document.querySelectorAll('.grinch-toggle');
   function label() {
-    item.textContent = '✨ ' + pick({ de: 'Saison-Effekte', en: 'Seasonal effects', zh: '季节特效' }) + ': ' +
+    for (const control of switches) {
+      control.hidden = false;
+      control.setAttribute('aria-checked', String(grinch()));
+      if (!control.firstChild) {
+        const track = document.createElement('span');
+        track.className = 'switch-track';
+        track.setAttribute('aria-hidden', 'true');
+        control.append(document.createTextNode(''), track);
+      }
+      control.firstChild.textContent = pick({de:'Grinch-Modus', en:'Grinch mode'});
+      control.title = pick({de:'Weihnachtsdeko ausblenden', en:'Hide festive decorations'});
+    }
+    item.disabled = grinch();
+    item.setAttribute('aria-pressed', String(enabled()));
+    item.textContent = pick({ de: 'Saison-Effekte', en: 'Seasonal effects', zh: '季节特效' }) + ': ' +
       (enabled() ? pick({ de: 'an', en: 'on', zh: '开' }) : pick({ de: 'aus', en: 'off', zh: '关' })) +
-      (reduced ? ' ' + pick({ de: '(Bewegung reduziert)', en: '(reduced motion)', zh: '(已减少动效)' }) : '');
+      (reduced() ? ' ' + pick({ de: '(Bewegung reduziert)', en: '(reduced motion)', zh: '(已减少动效)' }) : '');
     item.title = pick({ de: 'Je nach Datum und Jahreszeit: Schnee, Laub, Feuerwerk … (reine Deko)', en: 'By date and season: snow, leaves, fireworks … (decoration only)', zh: '按日期和季节显示:雪、落叶、烟花……(仅装饰)' });
   }
   function toggle(force) {
@@ -277,7 +303,36 @@ if(!document.querySelector('.stack-more-menu')||window.StackSeason)return;
     greet(); label();
   }
   item.addEventListener('click', function () { toggle(); });
-  document.addEventListener('nutastack-look', function () { if (enabled()) start(); else stop(); greet(); label(); });
+  function refresh() {
+    if (enabled() && !reduced()) start(); else stop();
+    greet(); label();
+  }
+  function applyGrinch(on) {
+    root.toggleAttribute('data-grinch', on);
+    refresh();
+    window.dispatchEvent(new CustomEvent('nutastack-grinch-change'));
+  }
+  for (const control of switches) control.addEventListener('click', async () => {
+    const next = !grinch();
+    for (const button of switches) button.disabled = true;
+    applyGrinch(next);
+    try {
+      // Desktop ports can change on restart. Store the preference alongside the theme.
+      if (window.nutaStackDesktopLanguage) await window.StackWorkspace.save('', undefined, {grinch:next});
+      try { localStorage.setItem('nutastack_grinch', next ? 'on' : 'off'); } catch {}
+    } catch (error) {
+      applyGrinch(!next);
+      window.StackMotion?.toast(error.message, {kind:'error'});
+    } finally {
+      for (const button of switches) button.disabled = false;
+    }
+  });
+  window.addEventListener('storage', event => {
+    if (event.key === 'nutastack_grinch') applyGrinch(event.newValue === 'on');
+    if (event.key === KEY) refresh();
+  });
+  motion.addEventListener('change', refresh);
+  document.addEventListener('nutastack-look', refresh);
   window.addEventListener('nutastack-language-change',function(){greet();label()});
   greet(); label(); start();
   window.StackSeason = { plan: plan, current: function () { return cur; }, toggle: toggle };

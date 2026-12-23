@@ -3,6 +3,72 @@
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const ease = 'cubic-bezier(.2,.8,.2,1)';
 
+  // Animate individual scale/translate properties so tools can still position controls with transform.
+  function wire(doc) {
+    const running = new WeakMap();
+    function play(node, frames, duration) {
+      if (!node?.animate || calm()) return;
+      running.get(node)?.cancel();
+      const effect = node.animate(frames, {duration, easing:ease});
+      running.set(node, effect);
+    }
+    function press(event) {
+      const button = event.target.closest?.('button,summary,[role="button"],.stack-links a,.notice-actions a,.button');
+      if (!button || button.matches(':disabled,[aria-disabled="true"],.unit-grip') || button.closest('svg')) return;
+      play(button, [
+        {scale:'1'}, {scale:'.96', offset:.23}, {scale:'1.012', offset:.72}, {scale:'1'},
+      ], 245);
+    }
+    doc.addEventListener('pointerdown', event => {
+      if (event.isPrimary && event.button === 0) press(event);
+    }, true);
+    doc.addEventListener('click', event => {
+      if (event.detail === 0) press(event); // keyboard or assistive activation
+    }, true);
+
+    function reveal(node) {
+      play(node, [{opacity:0,translate:'0 -6px'}, {opacity:1,translate:'0 0'}], 190);
+    }
+    doc.addEventListener('toggle', event => {
+      const panel = event.target;
+      if (!panel.open) return;
+      if (panel.matches('dialog')) reveal(panel);
+      if (panel.matches('details')) {
+        for (const child of panel.children) {
+          if (!child.matches('summary,script,style,[hidden]')) reveal(child);
+        }
+      }
+    }, true);
+    // Older tool menus use a class instead of a native disclosure.
+    const watchMenus = () => {
+      for (const menu of doc.querySelectorAll('.menu-wrap .menu')) {
+        new MutationObserver(() => {
+          if (menu.classList.contains('open')) reveal(menu);
+        }).observe(menu, {attributes:true, attributeFilter:['class']});
+      }
+    };
+    if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', watchMenus, {once:true});
+    else watchMenus();
+  }
+  wire(document);
+
+  // Draw the tree once when the edition is first shown or its decoration is restored.
+  function trimTree() {
+    const tree = document.querySelector('.edition-tree');
+    if (!tree || calm() || document.documentElement.hasAttribute('data-grinch')) return;
+    const outline = tree.querySelector('path');
+    const length = outline.getTotalLength();
+    outline.animate([
+      {strokeDasharray:length, strokeDashoffset:length},
+      {strokeDasharray:length, strokeDashoffset:0},
+    ], {duration:520, easing:ease});
+    tree.querySelectorAll('circle').forEach((lamp,index) => {
+      lamp.animate([{opacity:0}, {opacity:1}], {delay:300+index*90, duration:160, fill:'backwards'});
+    });
+  }
+  window.addEventListener('nutastack-shell-ready', trimTree, {once:true});
+  window.addEventListener('nutastack-grinch-change', trimTree);
+
   /* Theme change: the new palette is drawn over the old one from the top edge down. */
   function wipe(apply) {
     const root = document.documentElement;
@@ -257,5 +323,5 @@
     return toggle;
   }
 
-  window.StackMotion = {calm, wipe, decode, odometer, toast, collapse, sortable, swipe};
+  window.StackMotion = {calm, wire, wipe, decode, odometer, toast, collapse, sortable, swipe};
 })();

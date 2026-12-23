@@ -16,13 +16,15 @@
     tr: 'Mutlu Noeller', ru: 'С Рождеством', zh: '圣诞快乐', hes: 'Scheene Weihnachte'};
   const winter = new Date().getMonth() === 11;
   function greet(first) {
-    const text = winter ? greetings[window.NutaStackLanguage.get()] || greetings.de : 'Customer Handover';
-    if (first === true && !store.get('sessionStorage', 'nutastack_greeted')) motion.decode(id('wish'), text);
+    const festive = !document.documentElement.hasAttribute('data-grinch');
+    const text = festive && winter ? greetings[window.NutaStackLanguage.get()] || greetings.de : 'NutaDoc';
+    if (festive && winter && first === true && !store.get('sessionStorage', 'nutastack_greeted')) motion.decode(id('wish'), text);
     else { clearInterval(id('wish').decoding); id('wish').removeAttribute('aria-label'); id('wish').textContent = text; }
     store.set('sessionStorage', 'nutastack_greeted', '1');
   }
   id('rescue').hidden = !winter;
-  greet(true);
+  window.addEventListener('nutastack-grinch-change', () => greet());
+  window.addEventListener('nutastack-shell-ready', () => greet(true), {once:true});
 
   /* Projects */
   async function projects(path = '', data) {

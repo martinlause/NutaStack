@@ -133,6 +133,7 @@ footer{padding-block:6px}
  .filters{gap:4px}
 }
 </style>
+<link rel="stylesheet" href="/stack-shell.css">
 </head>
 <body>
 <div id="products" role="group"></div>
@@ -184,7 +185,19 @@ const host = parent === window ? document.documentElement : parent.document.docu
 const de = host.lang.startsWith('de') || host.lang === 'hes'
 const t = (german, english) => de ? german : english
 document.documentElement.lang = de ? 'de' : 'en'
-document.documentElement.dataset.theme = host.dataset.theme || 'dark'
+function syncPalette(){
+  const root = document.documentElement
+  root.dataset.theme = host.dataset.stackMode || host.dataset.theme || 'dark'
+  root.dataset.stackMode = root.dataset.theme
+  root.dataset.suite = 'FlowExplorer'
+}
+syncPalette()
+if (parent !== window) {
+  parent.StackMotion?.wire(document)
+  const paletteObserver = new MutationObserver(syncPalette)
+  paletteObserver.observe(host,{attributes:true,attributeFilter:['data-stack-mode','data-theme']})
+  window.addEventListener('pagehide',()=>paletteObserver.disconnect(),{once:true})
+}
 const zoneNames = {internet:'Internet', internal:t('Intern','Internal'), unknown:t('Unklar','Unknown')}
 const endpoints = ['Source','Destination']
 const label = (id,text) => {

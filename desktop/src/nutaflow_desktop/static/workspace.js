@@ -3,6 +3,7 @@
   try {
     const last=localStorage.getItem('nutastack_mode');
     if(last)document.documentElement.dataset.stackMode=last;
+    document.documentElement.toggleAttribute('data-grinch',localStorage.getItem('nutastack_grinch')==='on');
   } catch { /* Storage can be disabled. */ }
   const api = '/api/desktop/workspace';
   const byId = id => document.getElementById(id);
@@ -52,7 +53,14 @@
       a.href=url;
       a.dataset.tool=name;
       if(name===current)a.setAttribute('aria-current','page');
-      a.prepend(icon(name));
+      const mark=icon(name);
+      if(name==='NutaStack'){
+        const star=document.createElementNS(mark.namespaceURI,'path');
+        star.setAttribute('d','M12 -5v5M9.5 -2.5h5');
+        star.classList.add('edition-star');
+        mark.append(star);
+      }
+      a.prepend(mark);
       links.append(a);
     }
     const version=nav.querySelector('.stack-version');
@@ -133,6 +141,10 @@
     if(!nav)return;
     const data = await state || {projects:[],templates:[],theme:'auto'};
     const {projects,active,environment} = data;
+    if (typeof data.grinch === 'boolean') {
+      document.documentElement.toggleAttribute('data-grinch', data.grinch);
+      try { localStorage.setItem('nutastack_grinch',data.grinch?'on':'off'); } catch {}
+    }
     let id = active?.id || '';
     const bar = el('div');
     bar.className = 'stack-context';
@@ -175,8 +187,9 @@
       const root=document.documentElement;
       root.dataset.theme=root.dataset.stackMode;
       try { localStorage.setItem('nutastack_mode',root.dataset.stackMode); } catch { /* Storage can be disabled. */ }
-      // The legacy Neo diagram palette is dark-only. Preserve the user's saved choice.
-      if(window.NutaStack?.getLook)root.dataset.look=light?'classic':window.NutaStack.getLook();
+      // In the suite both themes use the full diagram controls. Keep the standalone look preference intact.
+      if(root.dataset.suite==='NutaFlow')root.dataset.look='neo';
+      else if(window.NutaStack?.getLook)root.dataset.look=light?'classic':window.NutaStack.getLook();
     }
     const wipe=()=>window.StackMotion?StackMotion.wipe(theme):theme();
     mode.onchange = () => { wipe(); save('',undefined,{theme:mode.value}).catch(e=>info.textContent=e.message); };

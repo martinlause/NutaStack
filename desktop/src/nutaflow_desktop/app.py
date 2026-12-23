@@ -220,7 +220,7 @@ def create_app(
         information = f'''<details class="stack-version" data-no-i18n>
           <summary aria-label="Über NutaStack" title="Über NutaStack">?</summary>
           <div class="stack-version-panel">
-            <strong>NutaStack Desktop</strong>
+            <strong>NutaStack · X-Mas Edition</strong>
             <p>Version <span class="stack-version-number">{version}</span></p>
             <a href="/#software-updates" data-stack-version-updates>Software-Updates</a>
           </div>
@@ -297,6 +297,10 @@ def create_app(
             }:
                 raise HTTPException(422, "Invalid activity")
             state.setdefault("activities", {})[key] = {"page": activity, "time": utc_now()}
+        elif "grinch" in data:
+            if not isinstance(data["grinch"], bool):
+                raise HTTPException(422, "Invalid holiday preference")
+            state["grinch"] = data["grinch"]
         elif "theme" in data:
             if data["theme"] not in ("light", "dark", "auto"):
                 raise HTTPException(422, "Invalid theme")
@@ -377,6 +381,7 @@ def create_app(
             if history.exists():
                 project["matrix"] = json.loads(history.read_text())["revision"]
         return {"projects": projects, "active": active, "environment": environment, "source":source,
+                "grinch": state.get("grinch", False),
                 "theme": state.get("theme", "auto"), "exports": state.get("exports", {}),
                 "templates": state.get("templates", {}).get(key, []) if active else []}
 

@@ -130,6 +130,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
         page.locator('.stack-more summary').click()
         expect(page.locator('#btnSeason')).to_be_visible()
         expect(page.locator('#btnHelp')).to_be_visible()
+        expect(page.locator('.stack-more .grinch-toggle')).to_have_attribute('role','switch')
         page.locator('.stack-more summary').click()
     page.goto(base+'/')
     page.set_viewport_size(dict(width=390,height=890))
@@ -187,6 +188,50 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     page.keyboard.press('Escape')
     page.goto(base+'/')
     print('Shared extras, four games, season setting, technical details and workflow link OK',flush=True)
+    # The desktop app can change its local port between launches. The workspace holds the switch.
+    switch = page.locator('.notice .grinch-toggle')
+    expect(page.locator('.edition-title')).to_have_text('X-Mas Edition')
+    expect(switch).to_have_accessible_name('Grinch-Modus')
+    assert page.request.put(base+'/api/desktop/workspace', data={'grinch':'false'}).status == 422
+    with page.expect_response(lambda r:r.url.endswith('/api/desktop/workspace') and r.request.method=='PUT') as response:
+        switch.press('Space')
+    assert response.value.ok
+    expect(switch).to_have_attribute('aria-checked','true')
+    expect(page.locator('.edition-tree')).to_be_hidden()
+    page.evaluate("localStorage.removeItem('nutastack_grinch')")
+    page.goto(base+'/nutaflow/')
+    page.locator('.stack-more summary').click()
+    expect(page.locator('#btnSeason')).to_be_disabled()
+    other = page.locator('.stack-more .grinch-toggle')
+    expect(other).to_have_attribute('aria-checked','true')
+    with page.expect_response(lambda r:r.url.endswith('/api/desktop/workspace') and r.request.method=='PUT') as response:
+        other.click()
+    assert response.value.ok
+    page.goto(base+'/')
+    expect(switch).to_have_attribute('aria-checked','false')
+    expect(page.locator('.edition-tree')).to_be_visible()
+    # Observe the triggered animations rather than relying on a delay shorter than the effect.
+    for preference in ('no-preference', 'reduce'):
+        page.emulate_media(reduced_motion=preference)
+        effects = page.evaluate('''async () => {
+          const menu = document.querySelector('.stack-more')
+          const button = menu.querySelector('summary')
+          const box = menu.querySelector('.stack-more-menu')
+          const toggled = () => new Promise(resolve => menu.addEventListener('toggle', resolve, {once:true}))
+          const opened = toggled()
+          button.click()
+          const pressed = button.getAnimations().some(a => a.effect.getKeyframes().some(k => k.scale))
+          await opened
+          const shown = box.getAnimations().some(a => a.effect.getKeyframes().some(k => k.translate))
+          const closed = toggled()
+          menu.open = false
+          await closed
+          await Promise.all([button,box].flatMap(n => n.getAnimations().map(a => a.finished.catch(()=>{}))))
+          return [pressed, shown]
+        }''')
+        assert effects == [preference=='no-preference']*2, (preference,effects)
+    page.emulate_media(reduced_motion='no-preference')
+    print('Christmas edition, cross-tool Grinch preference and reduced motion OK',flush=True)
     page.locator("#prism-title").click()
     expect(page.locator("#shared-prism")).to_be_visible()
     for name in ["Alpha","Beta"]:

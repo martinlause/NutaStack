@@ -9,12 +9,12 @@ NutaStack combines NutaFlow, NutaDoc, NutAPI and NutaLLM in a desktop app or a s
 
 ## Standalone container
 
-[Docker setup, backup and updates (Deutsch)](START.md) · [Release downloads](https://github.com/martinlause/NutaStack/releases/tag/v0.6.1)
+[Docker setup, backup and updates (Deutsch)](START.md) · [Release downloads](https://github.com/martinlause/NutaStack/releases/tag/v0.6.2)
 
 Docker Compose v2 selects Linux AMD64 or ARM64 automatically. Run these commands from a new directory:
 
 ```sh
-curl -fL https://github.com/martinlause/NutaStack/releases/download/v0.6.1/compose.yaml -o compose.yaml
+curl -fL https://github.com/martinlause/NutaStack/releases/download/v0.6.2/compose.yaml -o compose.yaml
 docker compose pull
 docker compose up -d --wait
 docker compose exec nutastack cat /data/access-key

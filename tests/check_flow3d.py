@@ -61,11 +61,24 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
         for(const name of ['input','change'])field.dispatchEvent(new Event(name,{bubbles:true}))
       }
     }""")
+    page.locator('#sideNav [data-page="diagram"]').click()
+    for mode in ('dark','light'):
+        page.select_option('.suite-mode',mode)
+        page.wait_for_function('m=>document.documentElement.dataset.stackMode===m',arg=mode)
+        expect(page.locator('#nfDiagSearch')).to_be_visible()
+        expect(page.locator('#nf3d2d')).to_have_attribute('aria-pressed','true')
+        page.locator('[data-nf-view="vlan"]').click()
+        expect(page.locator('#diagView')).to_have_value('vlan')
+        page.locator('[data-nf-view="overview"]').click()
+        assert page.locator('#diagramWrap').evaluate('n=>getComputedStyle(n).backgroundImage')=='none'
     page.locator('#sideNav [data-page="rules"]').click()
     row=page.locator('#preview tbody tr').filter(has_text='download.nutanix.com').filter(has_text='80,443').first
     row.click()
     page.locator('#nf3dFromMatrix').click()
     frame=page.frame_locator('#nf3dFrame')
+    expect(frame.locator('html')).to_have_attribute('data-stack-mode','light')
+    page.select_option('.suite-mode','dark')
+    expect(frame.locator('html')).to_have_attribute('data-stack-mode','dark')
     expect(frame.locator('#dst')).to_have_attribute('data-zone','internet')
     expect(frame.locator('#src')).to_have_attribute('data-zone','internal')
     expect(frame.locator('#port')).to_have_text('TCP 80')
