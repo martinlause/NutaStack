@@ -14,97 +14,45 @@
         <h1 data-portal-label="title">Arbeitsbereich</h1>
         <p class="lead" data-portal-label="intro">Öffne ein Werkzeug oder verbinde dich mit Prism Central.</p>
       </div>
+      <button type="button" class="finder-open" id="findTool"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg><span data-suite-de="Werkzeug oder Projekt suchen" data-suite-en="Find a tool or project">Werkzeug oder Projekt suchen</span><kbd>Ctrl K</kbd></button>
       <div class="stack-language">
         <label for="stack-language" data-portal-label="language">Sprache</label>
         <select id="stack-language" data-stack-language></select>
         <span data-stack-language-status role="status"></span>
       </div>
-    </header><section id="winter">
-<style>
-#winter{padding:24px;border-radius:20px;background:radial-gradient(circle at 90% 0,#17575e,#102338 65%);color:white;margin:20px 0}
-#winter small{color:#8ce5cd;letter-spacing:2px}#winter h2{color:white;margin:10px 0;font-size:26px}
-#winter button,#winter a,#winter label{font:inherit;cursor:pointer;display:inline-block;background:#ffffff16;border:1px solid #ffffff36;color:white;padding:9px 14px;border-radius:10px;margin:4px;text-decoration:none}
-#winter a:first-of-type{background:#96ead5;color:#103033;font-weight:650}
-#winter dialog{background:#11283c;color:white;border:1px solid #548088;border-radius:18px;width:min(510px,85vw)}
-#winter input[type=search]{width:100%;padding:14px;border-radius:10px}
-#winter dialog::backdrop{background:#071123bb}
-</style>
-<small>NUTASTACK · X-MAS 2026</small>
-<h2 id="wish">Customer Handover</h2>
-<p>Neu in NutaDoc · Snapshot laden, optional einen früheren Stand ergänzen und unter Export das Übergabepaket wählen.</p>
-<a href="/nutadoc/">Übergabe vorbereiten ↗</a>
-<button id="findTool">Suche ⌘ K</button>
-<button id="saveAll">Projekte sichern</button>
-<label>Als Kopien importieren<input hidden type="file" id="restoreAll" accept=".json"></label>
-<button id="rescue">❄ Save the Cluster</button>
-<div role="status" id="winterStatus"></div>
-<dialog id="finder"><input type="search" placeholder="Werkzeug oder Projekt suchen" id="term"><div id="hits"></div><form method="dialog"><button>Schließen</button></form></dialog>
-</section>
-<script>
-(()=>{
-const id=x=>document.getElementById(x),status=x=>id('winterStatus').textContent=x;
-const greetings='de:Frohe Weihnachten|en:Merry Christmas|fr:Joyeux Noël|es:Feliz Navidad|it:Buon Natale|pt:Feliz Natal|nl:Fijne kerstdagen|pl:Wesołych Świąt|cs:Veselé Vánoce|sv:God jul|da:Glædelig jul|fi:Hyvää joulua|el:Καλά Χριστούγεννα|ro:Crăciun fericit|hu:Boldog karácsonyt|uk:Веселого Різдва|tr:Mutlu Noeller|ru:С Рождеством|zh:圣诞快乐|hes:Scheene Weihnachte';
-function greet(){const winter=new Date().getMonth()===11;
-id('wish').textContent=winter?'🎄 '+(Object.fromEntries(greetings.split('|').map(v=>v.split(':')))[localStorage.getItem('nutastack_lang')]||'Frohe Weihnachten'):'Customer Handover';
-id('rescue').hidden=!winter;if(!winter)id('rescue').style.display='none'}
-greet();window.addEventListener('nutastack-language-change',greet);
-async function api(path='',data){
-const r=await fetch('/api/desktop/projects'+path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{});
-if(!r.ok)throw Error('Projektzugriff fehlgeschlagen');return r.json()}
-let entries=[];
-function draw(){
-const hits=id('hits');hits.replaceChildren();
-for(const [title,url] of entries.filter(([n])=>n.toLowerCase().includes(id('term').value.toLowerCase()))){
-const a=document.createElement('a');a.textContent=title;a.href=url;hits.append(a)}}
-id('term').oninput=draw;
-id('findTool').onclick=async()=>{
-entries=[['NutaDoc · Customer Handover / TimeMachine','/nutadoc/'],['NutaFlow','/nutaflow/'],['NutAPI','/nutapi/'],['NutaLLM','/nutallm/']];
-id('term').value='';draw();id('finder').showModal();id('term').focus();
-try{for(const p of await api())entries.push([p.name+' ↓','/api/desktop/projects/'+encodeURIComponent(p.id)+'/export']);draw()}catch(e){status(e.message)}};
-window.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();id('findTool').click()}});
-id('saveAll').onclick=async()=>{try{
-const projects=[];for(const p of await api())projects.push({name:p.name,data:await api('/'+encodeURIComponent(p.id)+'/export')});
-const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'NS-projects-1',projects})],{type:'application/json'}));a.download='NutaStack-Projects.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);status(projects.length+' Projekte als bereinigte Kopien exportiert.')}catch(e){status(e.message)}};
-id('restoreAll').onchange=async e=>{let count=0;try{
-const pack=JSON.parse(await e.target.files[0].text());
-if(pack.format!=='NS-projects-1'||!Array.isArray(pack.projects)||!pack.projects.every(p=>typeof p.name==='string'&&p.data&&typeof p.data==='object'&&!Array.isArray(p.data)))throw Error();
-for(const p of pack.projects){await api('',{name:('Import · '+p.name).slice(0,200),data:p.data});count++}
-status(count+' Kopien angelegt.')}catch{status('Import gestoppt. Angelegte Kopien: '+count)}finally{e.target.value=''}};
-id('rescue').onclick=()=>{
-const board=document.createElement('div');id('winterStatus').replaceChildren(board);
-const nodes=Array.from({length:9},()=>document.createElement('button'));
-let bits=0,moves=0;
-function flip(i){for(let j=0;j<9;j++)if(Math.abs(i%3-j%3)+Math.abs(Math.floor(i/3)-Math.floor(j/3))<=1)bits^=1<<j}
-function paint(){nodes.forEach((b,i)=>b.textContent=(bits>>i&1?'🔴 ':'🟢 ')+(i+1));if(!bits)status('Cluster online · '+moves+' Züge')}
-board.append('Bringe alle Nodes auf Grün. Ein Klick schaltet auch direkte Nachbarn um.');
-nodes.forEach((b,i)=>{if(i%3===0)board.append(document.createElement('br'));board.append(b);b.onclick=()=>{flip(i);moves++;paint()}});
-[0,4,7].forEach(flip);paint()};
-})();
-</script>
-
+    </header>
+    <section class="notice" aria-labelledby="wish">
+      <h2 id="wish">Customer Handover</h2>
+      <p data-suite-de="Neu in NutaDoc: Aus einem Snapshot wird ein Übergabepaket für den Kunden." data-suite-en="New in NutaDoc: turn a snapshot into a customer handover package.">Neu in NutaDoc: Aus einem Snapshot wird ein Übergabepaket für den Kunden.</p>
+      <div class="notice-actions">
+        <a href="/nutadoc/" data-suite-de="Übergabe vorbereiten" data-suite-en="Prepare handover">Übergabe vorbereiten</a>
+        <button type="button" id="rescue" hidden>Save the Cluster</button>
+      </div>
+    </section>
     <div class="workspace">
-      <section class="panel" aria-labelledby="tools-title">
+      <div class="bay">
+      <section class="rack" aria-labelledby="tools-title">
         <h2 id="tools-title" data-portal-label="tools">Werkzeuge</h2>
         <ul class="tool-list">
-          <li><a class="tool" href="/nutaflow/">
-            <h3>NutaFlow</h3><p data-portal-label="flowDescription">Firewall-Regeln planen, Netzwerke prüfen und Racks belegen.</p>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
-          </a></li>
-          <li><a class="tool" href="/nutadoc/">
-            <h3>NutaDoc</h3><p data-portal-label="docDescription">Berichte und Excel-Inventare mit NutaView erstellen.</p>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
-          </a></li>
-          <li><a class="tool" href="/nutapi/">
-            <h3>NutAPI</h3><p data-portal-label="apiDescription">Abfragen simulieren oder Prism Central nur lesend abfragen.</p>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
-          </a></li>
-        <li><a class="tool" href="/nutallm/">
-            <h3>NutaLLM</h3><p data-suite-de="Support-Assistent mit deiner KI-Anbindung oder lokalem Ollama." data-suite-en="Support assistant using your AI connection or local Ollama.">Support-Assistent mit deiner KI-Anbindung oder lokalem Ollama.</p>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
-          </a></li>
+          <li data-tool="flow">
+            <button type="button" class="unit-grip"><svg viewBox="0 0 12 20" aria-hidden="true"><path d="M3 3v14M9 3v14"/></svg></button>
+            <a class="tool" href="/nutaflow/"><h3>NutaFlow</h3><p data-portal-label="flowDescription">Firewall-Regeln planen, Netzwerke prüfen und Racks belegen.</p></a>
+          </li>
+          <li data-tool="doc">
+            <button type="button" class="unit-grip"><svg viewBox="0 0 12 20" aria-hidden="true"><path d="M3 3v14M9 3v14"/></svg></button>
+            <a class="tool" href="/nutadoc/"><h3>NutaDoc</h3><p data-portal-label="docDescription">Berichte und Excel-Inventare mit NutaView erstellen.</p></a>
+          </li>
+          <li data-tool="api">
+            <button type="button" class="unit-grip"><svg viewBox="0 0 12 20" aria-hidden="true"><path d="M3 3v14M9 3v14"/></svg></button>
+            <a class="tool" href="/nutapi/"><h3>NutAPI</h3><p data-portal-label="apiDescription">Abfragen simulieren oder Prism Central nur lesend abfragen.</p></a>
+          </li>
+          <li data-tool="llm">
+            <button type="button" class="unit-grip"><svg viewBox="0 0 12 20" aria-hidden="true"><path d="M3 3v14M9 3v14"/></svg></button>
+            <a class="tool" href="/nutallm/"><h3>NutaLLM</h3><p data-suite-de="Support-Assistent mit deiner KI-Anbindung oder lokalem Ollama." data-suite-en="Support assistant using your AI connection or local Ollama.">Support-Assistent mit deiner KI-Anbindung oder lokalem Ollama.</p></a>
+          </li>
         </ul>
       </section>
-      <details class="panel connection">
+      <details class="connection" data-port="prism">
         <summary id="prism-title">Prism Central <span id="prism-status" role="status"></span></summary>
         <form id="shared-prism">
           <label class="field field-wide"><span data-portal-label="profile">Profil</span><select name="profile"><option value="" data-portal-label="oneTime">Einmalige Verbindung</option></select></label>
@@ -118,8 +66,7 @@ nodes.forEach((b,i)=>{if(i%3===0)board.append(document.createElement('br'));boar
           </div>
         </form>
       </details>
-    </div>
-    <details id="ai-settings" class="panel connection ai-settings">
+    <details id="ai-settings" class="connection ai-settings" data-port="ai">
       <summary><span data-ai-de="KI-Anbindung" data-ai-en="AI connection">KI-Anbindung</span><span id="ai-summary" role="status"></span></summary>
       <p data-ai-de="Eine gemeinsame Verbindung für NutaStack, NutaFlow und NutaLLM. Änderungen gelten ab der nächsten Anfrage." data-ai-en="One shared connection for NutaStack, NutaFlow and NutaLLM. Changes apply to the next request.">Eine gemeinsame Verbindung für NutaStack, NutaFlow und NutaLLM. Änderungen gelten ab der nächsten Anfrage.</p>
       <form id="global-ai-form">
@@ -134,7 +81,29 @@ nodes.forEach((b,i)=>{if(i%3===0)board.append(document.createElement('br'));boar
       </form>
       <p id="ai-status" role="status" aria-live="polite"></p>
     </details>
-    <section id="software-updates" class="panel updates" aria-labelledby="updates-title">
+        <svg class="cables" aria-hidden="true"></svg>
+      </div>
+      <aside class="projects">
+        <div id="recent-projects"></div>
+        <div class="project-tools">
+          <button type="button" id="saveAll" data-suite-de="Projekte sichern" data-suite-en="Back up projects">Projekte sichern</button>
+          <button type="button" id="restoreAll" data-suite-de="Kopien importieren" data-suite-en="Import copies">Kopien importieren</button>
+          <input hidden type="file" id="restoreFile" accept=".json">
+        </div>
+      </aside>
+    </div>
+    <dialog class="finder" id="finder" aria-labelledby="finder-title">
+      <h2 id="finder-title" class="sr-only" data-suite-de="Werkzeug oder Projekt suchen" data-suite-en="Find a tool or project">Werkzeug oder Projekt suchen</h2>
+      <input type="text" id="term" autocomplete="off">
+      <div id="hits"></div>
+    </dialog>
+    <dialog class="rescue" id="rescueGame" aria-labelledby="rescue-title">
+      <h2 id="rescue-title">Save the Cluster</h2>
+      <p data-suite-de="Bringe alle Nodes online. Ein Klick schaltet auch die direkten Nachbarn um." data-suite-en="Bring every node online. A click also switches the direct neighbours.">Bringe alle Nodes online. Ein Klick schaltet auch die direkten Nachbarn um.</p>
+      <div class="rescue-board"></div>
+      <form method="dialog"><button class="button secondary" data-suite-de="Schließen" data-suite-en="Close">Schließen</button></form>
+    </dialog>
+    <section id="software-updates" class="updates" aria-labelledby="updates-title">
       <h2 id="updates-title" data-portal-label="softwareUpdates">Software-Updates</h2>
       <div class="update-actions">
         <button type="button" class="button secondary" id="update-check" data-portal-label="updates">Auf Updates prüfen</button>
@@ -147,11 +116,11 @@ nodes.forEach((b,i)=>{if(i%3===0)board.append(document.createElement('br'));boar
       <span data-portal-label="local">Alle Projektdaten bleiben lokal.</span>
       <span id="build">NutaStack __NUTASTACK_BUILD__</span>
       <div class="footer-links">
-        <a href="/#ai-settings" data-portal-label="ai">KI-Anbindung</a>
         <a href="/license" data-portal-label="license">MIT-Lizenz</a>
       </div>
     </footer>
   </main>
+  <script defer src="/stack-home.js"></script>
   <script defer src="/stack-prism.js"></script>
   <script defer src="/updates.js"></script>
   <script defer src="/ai-settings.js"></script>

@@ -238,6 +238,15 @@ def create_app(
     async def global_ai_script(request: Request) -> Response:
         return Response((request.app.state.assets_path/'ai-settings.js').read_text(encoding='utf-8'), media_type='application/javascript')
 
+    @app.get('/fonts/{name}')
+    async def font(name: str, request: Request) -> Response:
+        fonts = {path.name: path for path in (request.app.state.assets_path / 'fonts').glob('*.woff2')}
+        if name not in fonts:
+            raise HTTPException(404, 'Schrift nicht gefunden')
+        return Response(fonts[name].read_bytes(), media_type='font/woff2',
+                        headers={'Cache-Control': 'private, max-age=604800'})
+
+    @app.get('/stack-home.js')
     @app.get('/stack-extras.css')
     @app.get('/stack-extras.js')
     @app.get('/stack-season.js')
@@ -377,6 +386,7 @@ def create_app(
         settings = json.dumps({"saved": saved if saved in language_codes else None})
         script = (request.app.state.assets_path / "stack-language.js").read_text(encoding="utf-8")
         script += "\n;" + (request.app.state.assets_path / "suite-text.js").read_text(encoding="utf-8")
+        script += "\n;" + (request.app.state.assets_path / "stack-motion.js").read_text(encoding="utf-8")
         script += "\n;" + (request.app.state.assets_path / "workspace.js").read_text(encoding="utf-8")
         return Response(f"window.nutaStackDesktopLanguage = {settings};\n{script}",
                         media_type="application/javascript", headers={"Cache-Control": "no-store"})
