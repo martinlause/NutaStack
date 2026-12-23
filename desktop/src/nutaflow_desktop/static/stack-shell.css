@@ -1,22 +1,46 @@
 /* Shared on desktop and NKP. Keep tool-specific colours for diagrams and status. */
+/* Sofia Sans, SIL Open Font License 1.1, see licenses/SofiaSans.txt. Other scripts use the system font. */
+@font-face {font-family:"Sofia Sans"; font-weight:100 900; font-display:swap; src:url(/fonts/sofia-sans-latin-wght-normal.woff2) format("woff2"); unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face {font-family:"Sofia Sans"; font-weight:100 900; font-display:swap; src:url(/fonts/sofia-sans-latin-ext-wght-normal.woff2) format("woff2"); unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face {font-family:"Sofia Sans"; font-weight:100 900; font-display:swap; src:url(/fonts/sofia-sans-cyrillic-wght-normal.woff2) format("woff2"); unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face {font-family:"Sofia Sans"; font-weight:100 900; font-display:swap; src:url(/fonts/sofia-sans-cyrillic-ext-wght-normal.woff2) format("woff2"); unicode-range:U+0460-052F,U+1C80-1C8A,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F}
+@font-face {font-family:"Sofia Sans"; font-weight:100 900; font-display:swap; src:url(/fonts/sofia-sans-greek-wght-normal.woff2) format("woff2"); unicode-range:U+0370-0377,U+037A-037F,U+0384-038A,U+038C,U+038E-03A1,U+03A3-03FF}
+@font-face {font-family:"Sofia Sans Condensed"; font-weight:100 900; font-display:swap; src:url(/fonts/sofia-sans-condensed-latin-wght-normal.woff2) format("woff2"); unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face {font-family:"Sofia Sans Condensed"; font-weight:100 900; font-display:swap; src:url(/fonts/sofia-sans-condensed-latin-ext-wght-normal.woff2) format("woff2"); unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face {font-family:"Sofia Sans Condensed"; font-weight:100 900; font-display:swap; src:url(/fonts/sofia-sans-condensed-cyrillic-wght-normal.woff2) format("woff2"); unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face {font-family:"Sofia Sans Condensed"; font-weight:100 900; font-display:swap; src:url(/fonts/sofia-sans-condensed-cyrillic-ext-wght-normal.woff2) format("woff2"); unicode-range:U+0460-052F,U+1C80-1C8A,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F}
+@font-face {font-family:"Sofia Sans Condensed"; font-weight:100 900; font-display:swap; src:url(/fonts/sofia-sans-condensed-greek-wght-normal.woff2) format("woff2"); unicode-range:U+0370-0377,U+037A-037F,U+0384-038A,U+038C,U+038E-03A1,U+03A3-03FF}
+/* Graphite, one ink and four cable colours. The colour names the tool, green and red only report a state. */
 :root[data-suite] {
-  --suite-bg:#0a111c; --suite-panel:#111c2a; --suite-raised:#182638;
-  --suite-line:#2a3a4e; --suite-field:#0d1724;
-  --suite-ink:#eff5fc; --suite-muted:#aabbd0;
-  --suite-action:#63ded0; --suite-on:#062927; --suite-selected:#163739;
-  --suite-font:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --suite-bg:#17181a; --suite-panel:#1f2123; --suite-raised:#2a2d30;
+  --suite-line:#3d4145; --suite-field:#121314;
+  --suite-ink:#f1f1ed; --suite-muted:#b2b6b8;
+  --cable-flow:#f0c330; --cable-doc:#7fb6ff; --cable-api:#ff9a69; --cable-llm:#f29ac6;
+  --wire-flow:var(--cable-flow); --wire-doc:var(--cable-doc); --wire-api:var(--cable-api); --wire-llm:var(--cable-llm);
+  --suite-ok:#82d69c; --suite-bad:#ff9288;
+  --suite-action:var(--suite-ink); --suite-on:#17181a;
+  --suite-selected:color-mix(in srgb,var(--suite-action) 15%,var(--suite-panel));
+  --suite-font:"Sofia Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --suite-head:"Sofia Sans Condensed","Sofia Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
   --suite-gutter:clamp(16px,3vw,44px);
-  --suite-radius:14px;
+  --suite-radius:4px;
   color-scheme:dark;
   scroll-padding-top:84px;
 }
 :root[data-suite][data-stack-mode=light] {
-  --suite-bg:#f3f6fa; --suite-panel:#fff; --suite-raised:#edf3f8;
-  --suite-line:#ccd8e3; --suite-field:#f9fbfd;
-  --suite-ink:#142438; --suite-muted:#485e73;
-  --suite-action:#00695f; --suite-on:#fff; --suite-selected:#ddf4ef;
+  --suite-bg:#dfe2e1; --suite-panel:#f3f5f4; --suite-raised:#e6e9e8;
+  --suite-line:#b7bdbb; --suite-field:#fff;
+  --suite-ink:#17191a; --suite-muted:#495053;
+  --cable-flow:#6b5200; --cable-doc:#1b54b0; --cable-api:#9c3b0b; --cable-llm:#a02169;
+  --wire-flow:#b38600; --wire-doc:#2a6bd6; --wire-api:#d9571a; --wire-llm:#cc3a86;
+  --suite-ok:#1c6b3a; --suite-bad:#a9261d;
+  --suite-on:#fff;
   color-scheme:light;
 }
+:root[data-suite=NutaFlow] {--suite-action:var(--cable-flow)}
+:root[data-suite]:is([data-suite=NutaDoc],[data-suite=NutaView]) {--suite-action:var(--cable-doc)}
+:root[data-suite=NutAPI] {--suite-action:var(--cable-api)}
+:root[data-suite=NutaLLM] {--suite-action:var(--cable-llm)}
 :root[data-suite][data-stack-mode] {
   --canvas:var(--suite-bg); --bg:var(--suite-bg); --panel:var(--suite-panel);
   --panel2:var(--suite-raised); --surface:var(--suite-panel); --surface-2:var(--suite-raised);
@@ -40,7 +64,7 @@ html[data-suite] .stack-navigation {
   --stack-text:var(--suite-ink); --stack-muted:var(--suite-muted); --stack-line:var(--suite-line);
   --stack-accent:var(--suite-action); --stack-bg:var(--suite-panel);
   display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center;
-  position:sticky; top:0; z-index:90; padding:10px var(--suite-gutter);
+  position:sticky; top:0; z-index:90; padding:0 var(--suite-gutter);
   background:var(--suite-panel); color:var(--suite-ink); border-bottom:1px solid var(--suite-line);
   font:550 14px/1.35 var(--suite-font); box-sizing:border-box;
 }
@@ -51,21 +75,26 @@ html[data-suite] .stack-navigation {
   fill:none; stroke-linecap:round; stroke-linejoin:round;
 }
 .stack-navigation .stack-links a {
-  display:flex; align-items:center; gap:8px; padding:0 12px; min-height:38px;
-  font:inherit; border-radius:9px; color:var(--suite-muted); text-decoration:none;
+  display:flex; align-items:center; gap:8px; padding:0 12px; min-height:52px;
+  font:600 16px/1.3 var(--suite-head); border-radius:0; color:var(--suite-muted); text-decoration:none;
 }
 .stack-navigation .stack-links a:first-child {
-  font-size:17px; font-weight:730; letter-spacing:-.035em; color:var(--suite-ink);
+  font-size:20px; font-weight:800; letter-spacing:0; color:var(--suite-ink);
   margin-right:12px; padding-left:6px;
 }
-.stack-links a:first-child svg {color:var(--suite-action); width:24px; height:24px}
+.stack-links a:first-child svg {width:22px; height:22px}
 .stack-navigation .stack-links a:hover {color:var(--suite-ink); background:var(--suite-raised)}
-.stack-navigation .stack-links a[aria-current] {background:var(--suite-selected); color:var(--suite-action)}
+.stack-links a[data-tool=NutaFlow] {--tool:var(--wire-flow)}
+.stack-links a[data-tool=NutaDoc],.stack-links a[data-tool=NutaView] {--tool:var(--wire-doc)}
+.stack-links a[data-tool=NutAPI] {--tool:var(--wire-api)}
+.stack-links a[data-tool=NutaLLM] {--tool:var(--wire-llm)}
+.stack-links a .stack-icon {color:var(--tool,currentColor)}
+.stack-navigation .stack-links a[aria-current] {color:var(--suite-ink); box-shadow:inset 0 -3px var(--tool,var(--suite-ink))}
 .stack-navigation .stack-context {margin-left:auto; flex:1; justify-content:flex-end; gap:8px}
 html[data-suite] .stack-context :is(select,button), .stack-recent button {
   display:block; font:550 13px/1.4 var(--suite-font);
   min-height:36px; height:auto; width:auto; min-width:0; max-width:100%;
-  margin:0; padding:6px 9px; border:1px solid var(--suite-line); border-radius:8px;
+  margin:0; padding:6px 9px; border:1px solid transparent; border-radius:var(--suite-radius);
   background:var(--suite-field); color:var(--suite-ink); cursor:pointer; overflow-wrap:anywhere;
   box-shadow:none; text-transform:none; letter-spacing:normal;
 }
@@ -124,7 +153,7 @@ html[data-suite] .stack-context :is(.suite-mode,.suite-language) {flex:none}
   .stack-navigation .stack-links a:first-child {margin:0}
 }
 @media(max-width:1050px) {
-  html[data-suite] .stack-navigation {gap:6px 10px; padding-block:8px}
+  html[data-suite] .stack-navigation {gap:2px 10px; padding-block:0 8px}
   .stack-navigation .stack-context {order:2; flex:1 0 calc(100% - 52px); justify-content:flex-start; flex-wrap:wrap}
   .stack-navigation .suite-mode {margin-left:auto!important}
   /* Keep help next to the other settings instead of alone on the first row. */
@@ -155,29 +184,8 @@ html[data-suite] .stack-context :is(.suite-mode,.suite-language) {flex:none}
 }
 
 /* Portal */
-[data-suite=NutaStack] .overview {padding:36px 0 24px}
-[data-suite=NutaStack] .overview h1 {font-size:clamp(27px,3vw,34px)}
-[data-suite=NutaStack] .overview .lead {font-size:15px; margin-top:6px}
-[data-suite=NutaStack] .stack-language label {display:none}
-[data-suite=NutaStack] .workspace {gap:18px; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch}
-[data-suite=NutaStack] .workspace > section:only-of-type {grid-column:1/-1}
-[data-suite=NutaStack] .panel {padding:20px; border-radius:var(--suite-radius); border:1px solid var(--suite-line); background:var(--suite-panel)}
-[data-suite=NutaStack] .tool-list .tool {grid-template-columns:42px minmax(0,1fr) auto; gap:2px 14px; padding:15px 8px; border-radius:10px}
-[data-suite=NutaStack] .tool-list .tool .stack-icon {
-  grid-column:1; grid-row:1/3; width:42px; height:42px; padding:10px;
-  background:var(--suite-selected); border-radius:12px;
-}
-[data-suite=NutaStack] .tool-list .tool svg:last-child {grid-column:3; color:var(--suite-muted)}
-[data-suite=NutaStack] .tool-list .tool p {grid-column:2; line-height:1.45}
-[data-suite=NutaStack] .tool-list .tool:hover svg:last-child {color:var(--suite-action)}
-[data-suite=NutaStack] .connection {grid-column:1/-1}
-[data-suite=NutaStack] .connection summary {font-weight:650}
-[data-suite=NutaStack] .updates {display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:18px}
-[data-suite=NutaStack] .update-actions {margin:0 0 0 auto}
-[data-suite=NutaStack] .updates p {flex-basis:100%; margin:0}
-[data-suite=NutaStack] .updates p:empty {display:none}
 .stack-recent {font:500 14px/1.5 var(--suite-font); min-width:0; overflow-wrap:anywhere}
-.stack-recent h2 {margin:0; font-size:18px}
+.stack-recent h2 {margin:0; font:700 24px/1.1 var(--suite-head)}
 .stack-recent>div:first-of-type {display:grid; grid-template-columns:repeat(4,1fr); gap:8px; padding:14px 0}
 .stack-metric {display:grid; align-content:start; color:var(--suite-muted); font-size:13px}
 .stack-metric strong {font-size:23px; font-variant-numeric:tabular-nums; color:var(--suite-ink)}
@@ -189,14 +197,10 @@ html[data-suite] .stack-context :is(.suite-mode,.suite-language) {flex:none}
 .stack-recent summary {font-size:13px; padding:6px 0}
 html[data-suite=NutaStack][data-stack-mode] body .ns-main {padding-top:0}
 html[data-suite=NutaStack][data-stack-mode] body .ns-main .hero {margin:0; min-height:0;padding-block:26px; background:none; box-shadow:none}
-[data-suite=NutaStack] .ns-main .hero h1 {font:700 30px/1.2 var(--suite-font); color:var(--suite-ink); letter-spacing:-.03em}
+[data-suite=NutaStack] .ns-main .hero h1 {font:750 36px/1.08 var(--suite-head); color:var(--suite-ink); letter-spacing:0}
 [data-suite=NutaStack] .hero .ns-eyebrow {display:none}
 [data-suite=NutaStack] .ns-main .stack-recent {margin:0 0 20px}
 @media(max-width:840px) {
-  [data-suite=NutaStack] .workspace {grid-template-columns:minmax(0,1fr)}
-  [data-suite=NutaStack] .overview {padding:22px 0 16px}
-  [data-suite=NutaStack] .panel {padding:16px}
-  [data-suite=NutaStack] .update-actions {margin:0}
   .stack-recent>div:first-of-type {grid-template-columns:repeat(2,1fr)}
   .stack-metric {display:flex; align-items:center; gap:8px}
 }
@@ -212,17 +216,17 @@ html[data-suite=NutaFlow][data-stack-mode] body>header {
   box-shadow:none; backdrop-filter:none; flex-wrap:wrap;
 }
 html[data-suite][data-stack-mode] :is(.ns-title,body>header h1) {
-  font:700 19px/1.3 var(--suite-font); letter-spacing:-.03em; color:var(--suite-ink);
+  font:700 21px/1.25 var(--suite-head); letter-spacing:0; color:var(--suite-ink);
   background:none; -webkit-text-fill-color:currentColor; margin:0;
 }
 html[data-suite][data-stack-mode] :is(.ns-btn,.btn):not(.warn,.danger,.remove,.error) {
   font-family:var(--suite-font); font-weight:600; letter-spacing:0;
-  border-radius:9px; box-shadow:none; transform:none;
+  border-radius:var(--suite-radius); box-shadow:none; transform:none;
 }
 html[data-suite][data-stack-mode] :is(.ns-btn,.btn).secondary,
 html[data-suite=NutaFlow] .nf-lab-trigger {
   background:var(--suite-raised); border:1px solid var(--suite-line);
-  color:var(--suite-ink); font:550 13px/1.4 var(--suite-font); padding:8px 12px; border-radius:9px;
+  color:var(--suite-ink); font:550 13px/1.4 var(--suite-font); padding:8px 12px; border-radius:var(--suite-radius);
 }
 html[data-suite][data-stack-mode] :is(.ns-btn,.btn).secondary:hover:not(:disabled) {
   background:var(--suite-selected); border-color:var(--suite-action); color:var(--suite-action)
@@ -235,7 +239,7 @@ html[data-suite][data-stack-mode] body .card::before,
 html[data-suite][data-stack-mode] body .card::after,
 html[data-suite][data-stack-mode] body .card>h2::before {display:none}
 html[data-suite][data-stack-mode] body :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file]),textarea,select) {
-  color:var(--suite-ink); background-color:var(--suite-field); border-color:var(--suite-line); border-radius:8px;
+  color:var(--suite-ink); background-color:var(--suite-field); border-color:var(--suite-line); border-radius:var(--suite-radius);
 }
 html[data-suite] :is(input,textarea)::placeholder {color:var(--suite-muted); opacity:.92}
 
@@ -248,7 +252,7 @@ html[data-suite=NutaFlow] #sideNav {
 }
 html[data-suite=NutaFlow] #sideNav .navitem {
   color:var(--suite-muted); border:1px solid transparent; font:550 13px/1.4 var(--suite-font);
-  min-height:42px; border-radius:9px; transform:none;
+  min-height:42px; border-radius:var(--suite-radius); transform:none;
 }
 html[data-suite=NutaFlow] #sideNav .navitem:hover {background:var(--suite-raised); color:var(--suite-ink)}
 html[data-suite=NutaFlow] #sideNav .navitem.on {background:var(--suite-selected); color:var(--suite-action); box-shadow:none}
@@ -265,8 +269,8 @@ html[data-suite=NutaFlow] .nf-hero-copy {
 html[data-suite=NutaFlow] .nf-hero-copy h2,
 html[data-suite=NutAPI] main :is(.intro,.hero) h1,
 html[data-suite=NutaView] #title {
-  margin:0; font:710 clamp(24px,2.4vw,30px)/1.22 var(--suite-font);
-  letter-spacing:-.035em; color:var(--suite-ink); max-width:none;
+  margin:0; font:750 clamp(28px,3vw,38px)/1.08 var(--suite-head);
+  letter-spacing:0; color:var(--suite-ink); max-width:none;
 }
 html[data-suite=NutaFlow] .nf-hero-actions {display:flex; flex-wrap:wrap; gap:8px; margin:0}
 html[data-suite=NutaFlow] .nf-hero-actions .nf-secondary {
@@ -274,12 +278,12 @@ html[data-suite=NutaFlow] .nf-hero-actions .nf-secondary {
 }
 html[data-suite=NutaFlow] .nf-hero-actions .nf-primary,
 html[data-suite=NutAPI] :is(#simulate,#run) {
-  background:var(--suite-action); color:var(--suite-on); border:1px solid transparent; border-radius:9px;
+  background:var(--suite-action); color:var(--suite-on); border:1px solid transparent; border-radius:var(--suite-radius);
 }
 html[data-suite=NutaFlow] #flowStrip {background:none; box-shadow:none; padding:0; border:0}
 html[data-suite=NutaFlow] #flowStrip .fs-step {
   background:var(--suite-panel); border:1px solid var(--suite-line); box-shadow:none;
-  color:var(--suite-ink); border-radius:10px;
+  color:var(--suite-ink); border-radius:var(--suite-radius);
 }
 html[data-suite=NutaFlow] #flowStrip :is(.fs-d,.fs-head) {color:var(--suite-muted)}
 html[data-suite=NutaFlow] #flowStrip .fs-n {background:var(--suite-selected); color:var(--suite-action)}
@@ -294,12 +298,12 @@ html[data-suite=NutaDoc] body.ns .app {padding-top:26px}
 html[data-suite=NutaDoc] .steps {gap:6px; flex-wrap:wrap}
 html[data-suite=NutaDoc] .steps .step-pill {
   font:550 13px/1.5 var(--suite-font); color:var(--suite-muted);
-  background:none; border:0; border-radius:8px; padding:7px 10px;
+  background:none; border:0; border-radius:var(--suite-radius); padding:7px 10px;
 }
 html[data-suite=NutaDoc] .steps .step-pill.active {color:var(--suite-action); background:var(--suite-selected); font-weight:700}
-html[data-suite=NutaDoc] .card:is(.suite-entry,.nkp-entry)>h2 {font-size:23px; margin-bottom:6px; letter-spacing:-.03em}
+html[data-suite=NutaDoc] .card:is(.suite-entry,.nkp-entry)>h2 {font-size:23px; margin-bottom:6px; letter-spacing:0}
 html[data-suite=NutaDoc] .nkp-entry-grid {gap:16px; margin-top:20px}
-html[data-suite=NutaDoc] .nkp-entry-grid>section {background:var(--suite-field); border:1px solid var(--suite-line); padding:18px; border-radius:12px}
+html[data-suite=NutaDoc] .nkp-entry-grid>section {background:var(--suite-field); border:1px solid var(--suite-line); padding:18px; border-radius:var(--suite-radius)}
 html[data-suite=NutaDoc] .nkp-entry-grid .actions {display:grid; gap:10px; margin:14px 0 0}
 html[data-suite=NutaDoc] .nkp-entry-grid .actions .btn {
   display:flex; align-items:center; justify-content:space-between; text-align:left; padding-inline:14px; width:100%;
@@ -320,16 +324,16 @@ html[data-suite=NutAPI] main :is(.hero,.intro) {
 }
 html[data-suite=NutAPI] main :is(.hero,.intro)>div:first-child {max-width:none}
 html[data-suite=NutAPI] main :is(.hero,.intro) p {font:400 15px/1.5 var(--suite-font); color:var(--suite-muted); margin:6px 0 0}
-html[data-suite=NutAPI] main .hero .notice {background:var(--suite-selected); border:none; padding:12px 16px; border-radius:12px}
+html[data-suite=NutAPI] main .hero .notice {background:var(--suite-selected); border:none; padding:12px 16px; border-radius:var(--suite-radius)}
 html[data-suite=NutAPI] main .hero .notice p {font-size:13px; color:var(--suite-ink)}
 html[data-suite=NutAPI] .panel {padding:clamp(16px,2vw,24px); min-width:0}
-html[data-suite=NutAPI] .panel h2 {font:670 19px/1.3 var(--suite-font); color:var(--suite-ink); letter-spacing:-.02em}
+html[data-suite=NutAPI] .panel h2 {font:700 22px/1.2 var(--suite-head); color:var(--suite-ink); letter-spacing:0}
 html[data-suite=NutAPI] :is(.hint,.optional,.section-title p,.empty,footer,th,.tabs button) {color:var(--suite-muted)}
 html[data-suite=NutAPI] :is(.method,.badge) {color:var(--suite-action); background:var(--suite-selected)}
-html[data-suite=NutAPI] :is(.tabs button[aria-pressed=true],a:not(.stack-links a),.request summary,#status) {color:var(--suite-action)}
+html[data-suite=NutAPI] :is(.tabs button[aria-pressed=true],a:not(.stack-navigation a),.request summary,#status) {color:var(--suite-action)}
 html[data-suite=NutAPI] :is(.tools-box,td,th,fieldset,.tabs){border-color:var(--suite-line)}
 html[data-suite=NutAPI] :is(.secondary,.remove,.heading button) {
-  background:var(--suite-raised); color:var(--suite-ink); border:1px solid var(--suite-line); border-radius:8px;
+  background:var(--suite-raised); color:var(--suite-ink); border:1px solid var(--suite-line); border-radius:var(--suite-radius);
 }
 html[data-suite=NutAPI] .section-title {flex-wrap:wrap}
 html[data-suite=NutAPI] .section-title .tool-row {justify-content:flex-start}
@@ -339,10 +343,9 @@ html[data-suite=NutAPI] .stack-context:not(.stack-navigation *) button {flex:1 1
 #json-path {display:flex; flex-wrap:wrap; gap:8px; overflow-wrap:anywhere; padding:10px}
 #table td[role=button] {cursor:pointer}
 #table td[role=button]:focus-visible {outline:2px solid var(--suite-action)}
-.connection #prism-status {margin:0 0 0 12px; font-size:14px; font-weight:450}
-.suite-query-mode {position:sticky; z-index:8; display:inline-flex; gap:4px; background:var(--suite-raised); padding:4px; border-radius:11px; margin-bottom:18px}
+.suite-query-mode {position:sticky; z-index:8; display:inline-flex; gap:4px; background:var(--suite-raised); padding:4px; border-radius:var(--suite-radius); margin-bottom:18px}
 html[data-suite=NutAPI] body main .suite-query-mode a {
-  font:600 14px/1.5 var(--suite-font); padding:7px 14px; border-radius:8px;
+  font:600 14px/1.5 var(--suite-font); padding:7px 14px; border-radius:var(--suite-radius);
   color:var(--suite-muted); text-decoration:none;
 }
 html[data-suite=NutAPI] body main .suite-query-mode a:is(:hover,[aria-current]) {
@@ -412,17 +415,15 @@ html[data-suite=NutaView] .search {min-width:0}
 
 html[data-suite] .stack-context a.suite-ai {
   display:inline-flex; align-items:center; min-height:36px; padding:6px 10px;
-  border:1px solid var(--suite-line); border-radius:8px; color:var(--suite-ink);
+  border:1px solid var(--suite-line); border-radius:var(--suite-radius); color:var(--suite-ink);
   background:var(--suite-field); text-decoration:none; white-space:nowrap; font:550 13px/1.4 var(--suite-font);
 }
 html[data-suite] .stack-context a.suite-ai:hover {border-color:var(--suite-action);background:var(--suite-selected)}
-html[data-suite] .ai-settings {margin:20px 0}
-html[data-suite] .ai-settings summary {cursor:pointer;font-weight:650;min-height:44px}
 html[data-suite] .ai-settings>p {color:var(--suite-muted);margin:16px 0}
 html[data-suite] #global-ai-form {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 html[data-suite] #global-ai-form .field {display:grid;gap:6px}
 html[data-suite] #global-ai-form .field-wide {grid-column:1/-1}
-html[data-suite] #global-ai-form input:not([type=checkbox]),html[data-suite] #global-ai-form select {width:100%;min-height:44px;min-width:0;padding:10px 12px;border:1px solid var(--suite-line);border-radius:8px;background:var(--suite-field);color:var(--suite-ink);font:inherit}
+html[data-suite] #global-ai-form input:not([type=checkbox]),html[data-suite] #global-ai-form select {width:100%;min-height:44px;min-width:0;padding:10px 12px;border:1px solid var(--suite-line);border-radius:var(--suite-radius);background:var(--suite-field);color:var(--suite-ink);font:inherit}
 html[data-suite] #global-ai-form .tls {display:flex;align-items:center;gap:8px}
 html[data-suite] #global-ai-form .form-actions {display:flex;flex-wrap:wrap;gap:10px}
 html[data-suite] #global-ai-form .ai-note {font-size:13px;color:var(--suite-muted);margin:0;overflow-wrap:anywhere}
@@ -432,33 +433,68 @@ html[data-suite] #ai-status {min-height:1.5em;margin-bottom:0}
 /* UX polish: consistent shared navigation, setup status and sidebars. */
 /* Tool stylesheets (e.g. NutaLLM) add margins to every summary; keep the shared bar at one height. */
 html[data-suite] .stack-navigation details>summary {margin:0}
-/* Portal: setup cards read as clickable rows with a clear status. */
-[data-suite=NutaStack] .connection>summary {
-  display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; list-style:none;
-  margin:-20px; padding:20px; border-radius:var(--suite-radius); font-size:17px;
-}
-[data-suite=NutaStack] .connection>summary::-webkit-details-marker {display:none}
-[data-suite=NutaStack] .connection>summary::after {
-  content:""; width:8px; height:8px; margin-left:auto; flex:none;
-  border:solid var(--suite-muted); border-width:0 2px 2px 0; transform:rotate(45deg) translateY(-3px);
-  transition:transform .15s ease;
-}
-[data-suite=NutaStack] .connection[open]>summary::after {transform:rotate(-135deg) translateX(-3px)}
-[data-suite=NutaStack] .connection>summary:hover {background:var(--suite-raised)}
-[data-suite=NutaStack] .connection[open]>summary {margin-bottom:0; border-bottom-left-radius:0; border-bottom-right-radius:0}
-[data-suite=NutaStack] .connection :is(#prism-status,#ai-summary) {
-  display:inline-flex; align-items:center; gap:7px; margin:0; padding:3px 10px 3px 9px;
-  border-radius:999px; background:var(--suite-raised); color:var(--suite-muted);
-  font:550 13px/1.4 var(--suite-font); max-width:100%;
-}
-[data-suite=NutaStack] .connection :is(#prism-status,#ai-summary)::before {
-  content:""; width:8px; height:8px; flex:none; border-radius:50%; background:currentColor; opacity:.7;
-}
-[data-suite=NutaStack] .connection :is(#prism-status,#ai-summary)[data-state=ok] {background:var(--suite-selected); color:var(--suite-action)}
-[data-suite=NutaStack] .connection :is(#prism-status,#ai-summary)[data-state=busy]::before {animation:suite-pulse 1.2s ease-in-out infinite}
-[data-suite=NutaStack] .connection :is(#prism-status,#ai-summary)[data-state=error] {color:#c2413b; background:color-mix(in srgb,#e5534b 14%,transparent)}
 @keyframes suite-pulse {50% {opacity:.2}}
 /* NutaFlow: the sidebar fills the window and long labels keep their step number visible. */
 html[data-suite=NutaFlow] #sideNav {height:calc(100vh - 62px); overflow-y:auto}
 html[data-suite=NutaFlow] #sideNav .navlabel {min-width:0; white-space:normal; line-height:1.25}
 @media(max-width:760px) {html[data-suite=NutaFlow] #sideNav {height:auto}}
+
+/* Tools keep their structure and drop glow, gradients and corner marks. */
+html[data-suite][data-stack-mode]:is([data-suite=NutaDoc],[data-suite=NutaLLM]) {
+  --brand:var(--suite-action); --brand2:var(--suite-action); --brand-text:var(--suite-action); --brand2-text:var(--suite-action);
+  --glow:transparent; --grid:transparent; --glass:var(--suite-panel); --shadow:none; --border:var(--suite-line); --border2:var(--suite-line);
+}
+html[data-suite][data-stack-mode][data-stack-mode] body.ns {background:var(--suite-bg)}
+html[data-suite][data-stack-mode][data-stack-mode] body :is(.ns-btn,.btn,.nf-primary):not(.secondary,.nf-secondary,.warn,.danger,.remove,.error) {
+  background:var(--suite-action); color:var(--suite-on); box-shadow:none; border-radius:var(--suite-radius);
+}
+html[data-suite] body :is(.ns-btn,.btn):hover:not(:disabled) {transform:none}
+html[data-suite][data-stack-mode] body :is(.card>h2,.ns-h2,.modal h2) {font-family:var(--suite-head); font-size:22px; line-height:1.2; letter-spacing:0}
+html[data-suite][data-stack-mode] body :is(.card>h2,.ns-h2) small {font-family:var(--suite-font); font-size:14px}
+
+html[data-suite][data-stack-mode][data-stack-mode] body.ns .card,
+html[data-suite][data-stack-mode][data-stack-mode] body :is(.card,.ns-card,#sec-export) {
+  border:1px solid var(--suite-line); border-radius:var(--suite-radius); box-shadow:none; background:var(--suite-panel); backdrop-filter:none; transition:none;
+}
+html[data-suite][data-stack-mode][data-stack-mode] body.nf-nkp>header,html[data-suite][data-stack-mode][data-stack-mode] .ns-header {background:var(--suite-bg); backdrop-filter:none}
+html[data-suite=NutaFlow][data-stack-mode][data-stack-mode] #sideNav {background:var(--suite-panel); border-color:var(--suite-line); backdrop-filter:none}
+html[data-suite=NutaFlow][data-stack-mode][data-stack-mode] .prodchip:not(.on) {background:var(--suite-field)}
+html[data-suite=NutaFlow][data-stack-mode][data-stack-mode] :is(.prodchip,.envtab) {border-radius:var(--suite-radius); box-shadow:none}
+html[data-suite=NutaFlow] .prodchip.on {border-color:var(--pc,var(--suite-action))}
+html[data-suite=NutaFlow][data-stack-mode] :is(.flowstrip .fs-head,label.fl) {font:600 14px/1.4 var(--suite-font); letter-spacing:0; text-transform:none}
+html[data-suite] .ns-logo {filter:none; box-shadow:none}
+html[data-suite=NutaLLM] #telemetry {background:var(--suite-panel)}
+html[data-suite=NutaLLM] .home :is(h2,h3) {font-family:var(--suite-head); letter-spacing:0}
+html[data-suite=NutAPI] main pre,html[data-suite=NutAPI] main .endpoint {background:#121314; border-radius:var(--suite-radius)}
+@media(max-width:660px) {html[data-suite] .stack-navigation .stack-links {flex:1 0 100%}}
+
+/* Theme change */
+.theme-wipe::view-transition-old(root),.theme-wipe::view-transition-new(root) {animation:none; mix-blend-mode:normal}
+
+/* Messages */
+.toast-stack {position:fixed; right:20px; bottom:20px; z-index:10010; width:min(24rem,calc(100vw - 40px)); height:0}
+.toast {
+  position:absolute; right:0; bottom:0; width:100%; min-height:52px; box-sizing:border-box;
+  display:flex; align-items:center; gap:12px; padding:10px 14px;
+  background:var(--suite-ink); color:var(--suite-bg); border-radius:var(--suite-radius);
+  font:500 15px/1.35 var(--suite-font); overflow-wrap:anywhere; box-shadow:0 6px 18px #0005;
+  transform-origin:50% 100%; transition:transform .26s cubic-bezier(.2,.8,.2,1),opacity .18s;
+}
+@starting-style {.toast {opacity:0}}
+.toast>span {flex:1; min-width:0}
+.toast.is-behind>* {opacity:0}
+.toast.is-leaving {opacity:0; pointer-events:none}
+.toast svg {width:24px; height:24px; flex:none; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round}
+.toast svg :is(circle,path) {stroke-dasharray:1; animation:suite-draw .42s cubic-bezier(.6,0,.2,1) backwards}
+.toast svg path {animation-delay:.3s; animation-duration:.24s}
+@keyframes suite-draw {from {stroke-dashoffset:1; opacity:0} 1% {opacity:1}}
+.toast button {
+  flex:none; min-height:36px; padding:4px 12px; border:1px solid currentColor; border-radius:var(--suite-radius);
+  background:none; color:inherit; font:650 15px/1.3 var(--suite-font); cursor:pointer;
+}
+.toast button:hover {background:var(--suite-bg); color:var(--suite-ink)}
+html[data-suite] body .toast button:focus-visible {outline-color:var(--suite-bg); outline-offset:-5px}
+.sr-only {position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+.odo {display:inline-flex; height:1em; line-height:1; overflow:hidden; font-variant-numeric:tabular-nums}
+.odo-reel {display:block; transition:transform .7s cubic-bezier(.2,.8,.2,1)}
+.odo-reel>span {display:block; height:1em}

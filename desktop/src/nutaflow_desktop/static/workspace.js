@@ -1,4 +1,9 @@
 (() => {
+  // Paint the last known palette before the workspace request answers.
+  try {
+    const last=localStorage.getItem('nutastack_mode');
+    if(last)document.documentElement.dataset.stackMode=last;
+  } catch { /* Storage can be disabled. */ }
   const api = '/api/desktop/workspace';
   const byId = id => document.getElementById(id);
   const el = (tag, text) => {
@@ -45,6 +50,7 @@
     for(const [name,url] of Object.entries(tools)){
       const a=el('a',name);
       a.href=url;
+      a.dataset.tool=name;
       if(name===current)a.setAttribute('aria-current','page');
       a.prepend(icon(name));
       links.append(a);
@@ -168,11 +174,13 @@
       document.documentElement.dataset.stackMode = light ? 'light':'dark';
       const root=document.documentElement;
       root.dataset.theme=root.dataset.stackMode;
+      try { localStorage.setItem('nutastack_mode',root.dataset.stackMode); } catch { /* Storage can be disabled. */ }
       // The legacy Neo diagram palette is dark-only. Preserve the user's saved choice.
       if(window.NutaStack?.getLook)root.dataset.look=light?'classic':window.NutaStack.getLook();
     }
-    mode.onchange = () => { theme(); save('',undefined,{theme:mode.value}).catch(e=>info.textContent=e.message); };
-    media.addEventListener('change',theme);
+    const wipe=()=>window.StackMotion?StackMotion.wipe(theme):theme();
+    mode.onchange = () => { wipe(); save('',undefined,{theme:mode.value}).catch(e=>info.textContent=e.message); };
+    media.addEventListener('change',()=>{if(mode.value==='auto')wipe();});
     theme();
     mode.className='suite-mode';
     bar.append(mode);
@@ -207,67 +215,14 @@
       event.preventDefault();
       if(await window.stackBeforeSwitch())location.assign(link.href);
     });
-    if(byId('tools-title') && projects.length){
-      const section = el('section');
-      section.className = 'panel stack-recent';
-      section.append(label('h2','Weiterarbeiten','Resume'));
-      const pages=()=>({home:'NutaFlow',diagram:t('Diagramm','Diagram'),hardware:'Hardware',rack:'Rack',rules:'Matrix',
-        foundation:'Foundation',options:t('Optionen','Options'),reconcile:t('Abgleich','Reconcile'),review:'Review',flowdiscovery:'Discovery',
-        pcimport:'Prism Central',doc:'NutaDoc',simulation:'NutAPI',live:'NutAPI Live'});
-      const routes={doc:'/nutadoc/',simulation:'/nutapi/',live:'/nutapi/live/'};
-      const schedule=[...projects].sort((a,b)=>Number(b.id===id)-Number(a.id===id)||Date.parse(b.activity?.time||b.updated_at)-Date.parse(a.activity?.time||a.updated_at));
-      const stale=(p,stamp)=>stamp && stamp!==p.updated_at;
-      const pending=schedule.filter(p=>stale(p,data.exports[p.id])||stale(p,p.matrix));
-      const stats=el('div');
-      for(const [title,count] of [[label('span','Projekte','Projects'),projects.length],[label('span','Zu prüfen','Review'),pending.length],
-          ['NutaDoc',projects.filter(p=>data.exports[p.id]).length],['Matrix',projects.filter(p=>p.matrix).length]]){
-        const stat=el('div');stat.className='stack-metric';
-        stat.append(el('strong',count),typeof title==='string'?el('span',title):title);stats.append(stat);
-      }
-      section.append(stats);
-      const older=el('details');older.append(label('summary','Weitere Projekte','More projects'));
-      for(const [i,p] of schedule.entries()){
-        const row=el('div'),page=p.activity?.page||'home';
-        row.className='stack-activity';
-        const open=async target=>{
-          try{await save(p.id);location.assign(routes[target]||'/nutaflow/#'+target);}
-          catch(e){info.textContent=e.message;}
-        };
-        const launch=el('button');
-        const updateTitle=()=>{launch.textContent=p.name+' → '+(pages()[page]||'NutaFlow');};
-        updateTitle();
-        window.addEventListener('nutastack-language-change',updateTitle);
-        launch.onclick=()=>open(page);
-        function timestamp(tag, stamp, prefix=''){
-          const node=el(tag);
-          function refresh(){
-            const locale=window.NutaStackLanguage.htmlLang();
-            node.textContent=prefix+(stamp==='draft'?t('Entwurf','Draft'):new Date(stamp).toLocaleString(locale));
-          }
-          refresh();
-          window.addEventListener('nutastack-language-change',refresh);
-          return node;
-        }
-        row.append(launch,timestamp('time',p.activity?.time||p.updated_at));
-        const details=el('details');
-        details.append(label('summary','Datenstand','Sources'),timestamp('p',p.updated_at,'NutaFlow · '));
-        for(const [label,stamp] of [['NutaDoc',data.exports[p.id]],['Matrix',p.matrix]]){
-          if(!stamp)continue;
-          details.append(timestamp('p',stamp,label+' ← NutaFlow · '));
-          if(stale(p,stamp)){
-            const action=el('button');
-            action.dataset.prefix=label+' · ';
-            action.dataset.suiteDe='Änderungen prüfen';
-            action.dataset.suiteEn='Review changes';
-            action.textContent=action.dataset.prefix+t(action.dataset.suiteDe,action.dataset.suiteEn);
-            action.onclick=()=>open('rules');row.append(action);
-          }
-        }
-        row.append(details);
-        (i<3?section:older).append(row);
-      }
-      if(older.children.length>1)section.append(older);
-      byId('tools-title').closest('section').before(section);
+    if(byId('tools-title') && projects.length)recentProjects(data);
+    else if(byId('recent-projects')){
+      const empty=el('section');
+      empty.className='stack-recent';
+      const start=label('a','Noch keine Projekte. Das erste beginnt in NutaFlow.','No projects yet. The first one starts in NutaFlow.');
+      start.href='/nutaflow/';
+      empty.append(label('h2','Projekte','Projects'),start);
+      byId('recent-projects').append(empty);
     }
     if(byId('tools') && location.pathname.startsWith('/nutastack/'))setupToolSearch(byId('tools'));
     if(byId('simulate')) setupQueries(data);
@@ -290,6 +245,161 @@
       }
     }
   });
+  function recentProjects(data){
+    const {projects,active}=data;
+    const id=active?.id||'';
+    const info=document.querySelector('.suite-info');
+    const motion=window.StackMotion;
+    const desktop=Boolean(window.nutaStackDesktopLanguage);
+    const section=el('section');
+    section.className='stack-recent';
+    section.append(label('h2','Weiterarbeiten','Resume'));
+    const pages=()=>({home:'NutaFlow',diagram:t('Diagramm','Diagram'),hardware:'Hardware',rack:'Rack',rules:'Matrix',
+      foundation:'Foundation',options:t('Optionen','Options'),reconcile:t('Abgleich','Reconcile'),review:'Review',flowdiscovery:'Discovery',
+      pcimport:'Prism Central',doc:'NutaDoc',simulation:'NutAPI',live:'NutAPI Live'});
+    const routes={doc:'/nutadoc/',simulation:'/nutapi/',live:'/nutapi/live/'};
+    const removed=new Set();
+    const schedule=[...projects].sort((a,b)=>Number(b.id===id)-Number(a.id===id)||Date.parse(b.activity?.time||b.updated_at)-Date.parse(a.activity?.time||a.updated_at));
+    const stale=(p,stamp)=>stamp && stamp!==p.updated_at;
+    const metrics=[
+      [label('span','Projekte','Projects'),list=>list.length,true],
+      [label('span','Zu prüfen','Review'),list=>list.filter(p=>stale(p,data.exports[p.id])||stale(p,p.matrix)).length],
+      [el('span','NutaDoc'),list=>list.filter(p=>data.exports[p.id]).length],
+      [el('span','Matrix'),list=>list.filter(p=>p.matrix).length],
+    ].map(([title,count,always])=>{
+      const stat=el('div'),value=el('strong');
+      stat.className='stack-metric';
+      stat.append(value,title);
+      return {stat,value,count,always};
+    });
+    const stats=el('div');
+    stats.append(...metrics.map(m=>m.stat));
+    function count(){
+      const left=projects.filter(p=>!removed.has(p.id));
+      for(const m of metrics){
+        const value=m.count(left);
+        if(m.last===value)continue;
+        m.last=value;
+        m.stat.hidden=!value&&!m.always;
+        motion?motion.odometer(m.value,value):m.value.textContent=value;
+      }
+    }
+    count();
+    section.append(stats);
+    function timestamp(tag, stamp, prefix=''){
+      const node=el(tag);
+      function refresh(){
+        const locale=window.NutaStackLanguage.htmlLang();
+        node.textContent=prefix+(stamp==='draft'?t('Entwurf','Draft'):new Date(stamp).toLocaleString(locale,{dateStyle:'medium',timeStyle:'short'}));
+      }
+      refresh();
+      window.addEventListener('nutastack-language-change',refresh);
+      return node;
+    }
+    let openRow=null;
+    function projectActions(p,row,track){
+      const actions=el('div');
+      actions.className='row-actions';
+      const download=label('a','Exportieren','Export');
+      download.href='/api/desktop/projects/'+encodeURIComponent(p.id)+'/export';
+      download.download=p.name+'.json';
+      const remove=label('button','Löschen','Delete');
+      remove.type='button';
+      actions.append(download,remove);
+      const more=el('button','⋯');
+      more.type='button';
+      more.className='row-more';
+      more.setAttribute('aria-expanded','false');
+      const name=()=>more.setAttribute('aria-label',t('Aktionen für {0}','Actions for {0}').replace('{0}',()=>p.name));
+      name();
+      window.addEventListener('nutastack-language-change',name);
+      track.append(more);
+      row.prepend(actions);
+      const toggle=motion.swipe(row,track,actions);
+      row.addEventListener('swipe',event=>{
+        more.setAttribute('aria-expanded',String(event.detail));
+        if(event.detail){if(openRow&&openRow!==toggle)openRow(false);openRow=toggle;}
+        else if(openRow===toggle)openRow=null;
+      });
+      more.onclick=()=>toggle();
+      row.addEventListener('keydown',event=>{
+        if(event.key==='Escape'&&row.classList.contains('is-open')){toggle(false);more.focus();}
+      });
+      // The project is deleted once the message with the undo button is gone.
+      remove.onclick=async()=>{
+        let settled=false;
+        async function restore(){
+          settled=true;
+          removeEventListener('pagehide',commit);
+          removed.delete(p.id);
+          row.hidden=false;
+          toggle(false);
+          count();
+        }
+        async function commit(){
+          if(settled)return;
+          settled=true;
+          removeEventListener('pagehide',commit);
+          try{
+            const response=await fetch('/api/desktop/projects/'+encodeURIComponent(p.id),{method:'DELETE',keepalive:true});
+            if(!response.ok)throw Error();
+            if(p.id===id)return location.reload();
+            const option=[...document.querySelector('.suite-project').options].find(o=>o.value===p.id);
+            option?.remove();
+          }catch{
+            restore();
+            motion.toast(t('Projektzugriff fehlgeschlagen.','Could not access the projects.'),{kind:'error'});
+          }
+        }
+        removed.add(p.id);
+        count();
+        addEventListener('pagehide',commit);
+        motion.toast(t('{0} gelöscht','{0} deleted').replace('{0}',()=>p.name),
+          {time:7000,action:t('Rückgängig','Undo'),onAction:restore,onExpire:commit});
+        await motion.collapse(row);
+        if(!removed.has(p.id))row.hidden=false;
+      };
+    }
+    const older=el('details');older.append(label('summary','Weitere Projekte','More projects'));
+    for(const [i,p] of schedule.entries()){
+      const row=el('div'),track=el('div'),page=p.activity?.page||'home';
+      row.className='stack-activity';
+      track.className='row-track';
+      const open=async target=>{
+        try{await save(p.id);location.assign(routes[target]||'/nutaflow/#'+target);}
+        catch(e){info.textContent=e.message;}
+      };
+      const launch=el('button'),place=el('span');
+      launch.type='button';
+      launch.className='stack-open';
+      const updateTitle=()=>{place.textContent=pages()[page]||'NutaFlow';};
+      updateTitle();
+      window.addEventListener('nutastack-language-change',updateTitle);
+      launch.append(el('strong',p.name),place,timestamp('time',p.activity?.time||p.updated_at));
+      launch.onclick=()=>open(page);
+      track.append(launch);
+      row.append(track);
+      if(desktop&&motion)projectActions(p,row,track);
+      const details=el('details');
+      details.append(label('summary','Datenstand','Sources'),timestamp('p',p.updated_at,'NutaFlow, '));
+      for(const [name,stamp] of [['NutaDoc',data.exports[p.id]],['Matrix',p.matrix]]){
+        if(!stamp)continue;
+        details.append(timestamp('p',stamp,name+' ← NutaFlow, '));
+        if(stale(p,stamp)){
+          const action=label('button','Änderungen prüfen','Review changes');
+          action.className='row-review';
+          action.dataset.prefix=name+': ';
+          action.textContent=action.dataset.prefix+t(action.dataset.suiteDe,action.dataset.suiteEn);
+          action.onclick=()=>open('rules');row.append(action);
+        }
+      }
+      if(data.exports[p.id]||p.matrix)row.append(details);
+      (i<5?section:older).append(row);
+    }
+    if(older.children.length>1)section.append(older);
+    const host=byId('recent-projects');
+    host?host.append(section):byId('tools-title').closest('section').before(section);
+  }
   function setupToolSearch(grid){
     const search=el('input');
     const status=el('span');

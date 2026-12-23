@@ -767,14 +767,14 @@ function showEmpty() {
   home.appendChild(el("p", "lead", "Beschreibe ein Problem oder stelle eine Frage zu Nutanix. Ich schaue bei Bedarf selbst im Cluster und in der Wissensdatenbank nach."));
   const tiles = el("div", "tiles");
   const info = ME && ME.info;
-  tiles.appendChild(tile("ℹ️ Worauf basiert NutaLLM?", (t) => {
+  tiles.appendChild(tile("Worauf basiert NutaLLM?", (t) => {
     t.appendChild(el("p", "", info ? info.summary : "Informationen werden geladen …"));
     if (info) {
       t.appendChild(listOf(info.facts.slice(0, 3).map((f) => f[0] + ": " + f[1].split(" – ")[0])));
       t.appendChild(moreButton("Alle Details", showInfo));
     }
   }));
-  tiles.appendChild(tile("🛠️ Was kann ich tun?", (t) => {
+  tiles.appendChild(tile("Was kann ich tun?", (t) => {
     const tools = (ME && ME.info && ME.info.tools) || { reading: [], changing: [] };
     const shown = ordered(tools.reading).map((n) => TOOL_LABELS[n]);
     if (shown.length) t.appendChild(listOf(shown));
@@ -784,7 +784,7 @@ function showEmpty() {
       t.appendChild(listOf(ordered(tools.changing).map((n) => TOOL_LABELS[n])));
     }
   }));
-  tiles.appendChild(tile("⚠️ Grenzen", (t) => {
+  tiles.appendChild(tile("Grenzen", (t) => {
     t.appendChild(listOf(info ? info.limits.slice(0, 3) : []));
     if (info) t.appendChild(moreButton("Einschätzung lesen", showInfo));
   }));
@@ -817,7 +817,7 @@ function openModal(title, build) {
 
 function showInfo() {
   const info = ME && ME.info;
-  openModal("ℹ️ Worauf basiert NutaLLM?", (b) => {
+  openModal("Worauf basiert NutaLLM?", (b) => {
     if (!info) { b.appendChild(el("p", "", "Die Informationen sind noch nicht geladen.")); return; }
     b.appendChild(el("p", "", info.summary));
     const table = el("table", "facts");
@@ -847,7 +847,7 @@ function showInfo() {
 async function showAudit() {
   let rows = [];
   try { rows = await api("audit"); } catch (e) { showBanner(e.message); return; }
-  openModal("📋 Protokoll deiner Freigaben", (b) => {
+  openModal("Protokoll deiner Freigaben", (b) => {
     if (!rows.length) { b.appendChild(el("p", "", "Noch keine ändernden Aktionen angefragt.")); return; }
     const t = el("table", "audit");
     const head = el("tr");

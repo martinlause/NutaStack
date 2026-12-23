@@ -192,8 +192,54 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     for name in ["Alpha","Beta"]:
         data={"app":"NutaFlow","values":{"PE":"192.0.2.1","PC":"192.0.2.2","ADMIN":"192.0.2.3","AHV":"192.0.2.4"},"vlans":{"PE":"110"}}
         assert page.request.post(base+"/api/desktop/projects",data={"name":name,"data":data}).ok
+    gamma=page.request.post(base+"/api/desktop/projects",data={"name":"Gamma","data":{"app":"NutaFlow"}}).json()["id"]
+    names=lambda:[p["name"] for p in page.request.get(base+"/api/desktop/projects").json()]
     page.goto(base+"/")
-    page.get_by_text("Alpha → NutaFlow").click()
+    row=page.locator(".stack-activity",has_text="Gamma")
+    row.locator(".row-more").click()
+    row.get_by_role("button",name="Löschen").click()
+    expect(row).not_to_be_visible()
+    page.get_by_role("button",name="Rückgängig").click()
+    expect(row).to_be_visible()
+    assert "Gamma" in names()
+    # Drag to the left instead of using the button. Leaving the page confirms the deletion.
+    box=row.locator(".row-track").bounding_box()
+    page.mouse.move(box["x"]+200,box["y"]+20)
+    page.mouse.down()
+    page.mouse.move(box["x"]+20,box["y"]+22,steps=5)
+    page.mouse.up()
+    expect(row.locator(".row-more")).to_have_attribute("aria-expanded","true")
+    row.get_by_role("button",name="Löschen").click()
+    page.goto(base+"/license")
+    page.wait_for_timeout(200)
+    assert "Gamma" not in names(),gamma
+    page.goto(base+"/")
+    order=lambda:page.evaluate("[...document.querySelectorAll('.tool-list>li')].map(li=>li.dataset.tool)")
+    page.locator("[data-tool=flow] .unit-grip").press("ArrowDown")
+    assert order()==["doc","flow","api","llm"]
+    grip=page.locator("[data-tool=llm] .unit-grip").bounding_box()
+    page.mouse.move(grip["x"]+10,grip["y"]+40)
+    page.mouse.down()
+    page.mouse.move(grip["x"]+10,grip["y"]-400,steps=5)
+    page.mouse.up()
+    page.reload()
+    assert order()==["llm","doc","flow","api"]
+    page.keyboard.press("Control+k")
+    page.locator("#term").fill("alp")
+    expect(page.locator("#hits>*")).to_have_count(1)
+    page.keyboard.press("Escape")
+    expect(page.locator("#finder")).not_to_be_visible()
+    with page.expect_download() as backup:
+        page.locator("#saveAll").click()
+    page.locator("#restoreFile").set_input_files(backup.value.path())
+    expect(page.locator(".toast").last).to_contain_text("2 Kopien angelegt.")
+    page.wait_for_function("document.querySelectorAll('.stack-open').length===4")
+    for project in page.request.get(base+"/api/desktop/projects").json():
+        if project["name"].startswith("Import"):
+            assert page.request.delete(base+"/api/desktop/projects/"+project["id"]).ok
+    print("Start page: undo, delete, tool order, finder and backup OK",flush=True)
+    page.goto(base+"/")
+    page.locator(".stack-open",has_text="Alpha").click()
     page.wait_for_url(base+"/nutaflow/")
     expect(page.locator("#in-PE")).to_have_value("192.0.2.1")
     for width,theme,language in [(1366,"dark","de"),(390,"light","en"),(1024,"dark","de")]:
@@ -249,7 +295,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     page.locator("#table td").first.click()
     expect(page.locator("#json-path")).to_contain_text("name")
     page.goto(base+"/")
-    page.get_by_text("Beta → NutaFlow").click()
+    page.locator(".stack-open",has_text="Beta").click()
     page.wait_for_url(base+"/nutaflow/")
     expect(page.locator("#in-PE")).to_have_value("192.0.2.1")
     assert not page.request.get(base+"/api/desktop/workspace").json()["templates"]
