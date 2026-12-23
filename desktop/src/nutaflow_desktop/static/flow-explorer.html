@@ -132,6 +132,35 @@ footer{padding-block:6px}
  #panel #rule{flex:1 1 32%}
  .filters{gap:4px}
 }
+body.walk #zoom, body.walk #summary, body:not(.walk) #tour, body.walk #tour[hidden]{display:none}
+body.walk footer,body.walk #detail{display:block}
+#tour{position:absolute;inset:0;pointer-events:none;display:flex;align-items:end;justify-content:space-between;padding:12px;gap:8px}
+#tour button{pointer-events:auto;background:#102234ee;border:1px solid #476078;color:#e3eff7;min-width:36px;min-height:36px;touch-action:none;user-select:none;padding:6px}
+#tour button:active{color:#61ddca;border-color:currentColor}
+#walkKeys,#stops{display:flex;align-items:center;gap:4px}
+#stops{background:#091526ed;border-radius:8px;color:#d4e4ec;font:13px ui-monospace,monospace}
+#position{padding-inline:6px;white-space:nowrap}
+#instructions{font-size:13px;color:#c3d6e5;background:#091526ec;padding:8px 12px;border-radius:6px;align-self:end;text-align:center}
+@media(max-width:850px){#instructions{display:none}#tour{padding:6px}}
+@media(max-width:540px){#modes{flex-wrap:wrap}#tour button{min-width:32px;min-height:32px}#position{padding:0;font-size:12px}#walkKeys,#stops{gap:2px}}
+#mapDialog{width:min(720px,94%);max-height:85dvh;border:1px solid #446680;border-radius:12px;background:#0d1b29;color:#eaf3fb;padding:0;overscroll-behavior:contain}
+#mapDialog::backdrop{background:#020a14ac}
+.mapHead{display:flex;align-items:center;justify-content:space-between;padding:8px 16px;position:sticky;top:0;background:#142639;z-index:1}
+#mapClose{font-size:20px;line-height:1;min-width:36px}
+#mapStops{display:grid;padding:8px;gap:4px;counter-reset:stop}
+#mapStops button{display:grid;grid-template-columns:3ch 1fr minmax(88px,24%) 1fr;align-items:center;gap:12px;font-size:14px;text-align:left;background:#102234;color:#dcebf6;padding:12px}
+#mapStops button::before{counter-increment:stop;content:counter(stop,decimal-leading-zero);font:13px monospace;color:#9eb8ce}
+#mapStops button:is([aria-current],:hover){border-color:#f8cb46;background:#23313e}
+#mapStops span{overflow-wrap:anywhere}
+#mapStops span:first-child{color:#5bf3db}
+#mapStops span:last-child{color:#80c8ff}
+#mapStops span.internet{color:#ffbb58}
+#mapStops span.unknown{color:#c6b8fb}
+#mapStops span:nth-child(2){font:12px/1.5 ui-monospace,monospace;text-align:center;border-block:1px solid #426078;padding:4px}
+#mapStops span:nth-child(2)::after{content:" →"}
+#tour #aisleMap{border-color:transparent}
+#tour #aisleMap:hover{border-color:#61ddca}
+@media(max-width:540px){#mapStops button{grid-template-columns:1fr minmax(74px,28%) 1fr;gap:6px;padding:8px;font-size:12px}#mapStops button::before{display:none}#mapCaption{display:none}}
 </style>
 <link rel="stylesheet" href="/stack-shell.css">
 </head>
@@ -166,6 +195,15 @@ footer{padding-block:6px}
     <button id="minus">−</button><button id="fit">100%</button><button id="plus">+</button>
     <button id="fitAll">⛶</button>
   </div>
+  <div id="tour" hidden>
+    <div id="stops"><button id="backStop">‹</button><button id="aisleMap" aria-haspopup="dialog"><span id="mapCaption"></span> <span id="position"></span></button><button id="nextStop">›</button></div>
+    <span id="instructions"></span>
+    <div id="walkKeys"><button data-walk="a">←</button><button data-walk="w">↑</button><button data-walk="s">↓</button><button data-walk="d">→</button></div>
+  </div>
+  <dialog id="mapDialog" aria-labelledby="mapHeading">
+    <div class="mapHead"><strong id="mapHeading"></strong><button id="mapClose">×</button></div>
+    <div id="mapStops"></div>
+  </dialog>
   <div id="empty" hidden><strong></strong><button id="clear"></button></div>
 </main>
 <div class="portline"><span id="portTitle">Ports</span><div id="ports"></div></div>
@@ -258,7 +296,7 @@ function scopeOf(r){
 let rows=[], matches=[], selected, groups=new Map(), search=[]
 let speed=1, elapsed=0, playing=!matchMedia('(prefers-reduced-motion: reduce)').matches
 const palette=['#51decc','#72bfff','#b9a2ff','#ffbf62','#fb93b9','#8de088']
-const modes={overview:t('Überblick','Overview'),detail:t('Ports & IPs','Ports & IPs'),vlan:'VLAN',single:t('Einzelpfad','Single path')}
+const modes={overview:t('Überblick','Overview'),detail:t('Ports & IPs','Ports & IPs'),vlan:'VLAN',single:t('Einzelpfad','Single path'),walk:t('Rundgang','Walkthrough')}
 let mode='overview',catalog=new Map(),products=new Set(),lastContext=''
 let bundles=[],lookup=new Map(),activeBundle=null
 const grouped=()=>mode!=='single'
@@ -303,9 +341,13 @@ function productBar(){
 }
 function switchView(view){
   const i=rows.indexOf(selected)
+  const port=$('port').textContent
+  const keepFocus=(mode==='overview'&&view==='walk')||(mode==='walk'&&view==='overview')
   mode=view
-  $('focusNode').value=''
+  if(!keepFocus)$('focusNode').value=''
   filter(i)
+  if(selected&&rows[i]===selected&&channels(selected).includes(port))show(i,port)
+  if(mode==='walk')canvas.focus({preventScroll:true})
 }
 for(const [id,name] of Object.entries(modes)){
   const button=document.createElement('button')
@@ -397,6 +439,14 @@ function filter(prefer=-1,reset=false){
     products.clear()
     refreshProducts()
   }
+  tour.stop()
+  $('mapDialog').close()
+  flight=null
+  fingers.clear()
+  drag=null
+  canvas.title=''
+  canvas.style.cursor=''
+  document.body.classList.toggle('walk',mode==='walk')
   document.body.classList.toggle('map',grouped())
   $('pan').hidden=grouped()
   $('focusNode').hidden=!grouped()
@@ -415,10 +465,12 @@ function filter(prefer=-1,reset=false){
   }
   if(grouped())groupPaths()
   else lookup.clear()
+  tour.current=null
   show(matches.includes(prefer)?prefer:matches[0])
   fitView()
 }
-function show(index,channel){
+function show(index,channel,walking=false){
+  $('tour').hidden=mode!=='walk'||!rows[index]
   selected=rows[index]
   activeBundle=lookup.get(index)
   $('bundle').textContent=activeBundle?[...activeBundle.products].map(id=>catalog.get(id).name).join(' · '):''
@@ -497,7 +549,8 @@ function show(index,channel){
   $('ports').scrollLeft=active.offsetLeft-12
   $('scene').setAttribute('aria-label',$('route').textContent+' · '+port+' · '+zoneNames[scopeOf(r)])
   elapsed=0
-  if(activeBundle)reveal(activeBundle)
+  if(mode==='walk')tour.select(activeBundle,walking)
+  else if(activeBundle)reveal(activeBundle)
   invalidate()
 }
 function step(n){
@@ -771,6 +824,7 @@ function paint(){
   ctx.setTransform(1,0,0,1,0,0)
   ctx.clearRect(0,0,canvas.width,canvas.height)
   if(!selected)return
+  if(mode==='walk'){tour.draw();return}
   if(grouped()){paintMap();return}
   if(dirty)rebuild()
   ctx.drawImage(base,0,0)
@@ -800,13 +854,14 @@ let visible=true
 function animate(now){
   request=0
   if(!visible||document.hidden||!width||!height){clock=0;return}
-  if(flight)advanceCamera(now)
+  if(mode==='walk')tour.move(now)
+  else if(flight)advanceCamera(now)
   if(!clock || now-clock>=30 || dirty || !playing){
     if(playing && clock)elapsed+=Math.min(.1,(now-clock)/1000)*speed
     clock=now
     paint()
   }
-  if((playing&&selected)||flight)request=requestAnimationFrame(animate)
+  if((playing&&selected)||flight||tour.keys.size)request=requestAnimationFrame(animate)
 }
 function invalidate(){
   dirty=true
@@ -814,9 +869,9 @@ function invalidate(){
 }
 new IntersectionObserver(([entry])=>{
   visible=entry.isIntersecting
-  if(visible){clock=0;invalidate()}
+  if(visible){clock=0;invalidate()}else tour.stop()
 }).observe(canvas)
-document.addEventListener('visibilitychange',()=>{clock=0;invalidate()})
+document.addEventListener('visibilitychange',()=>{tour.stop();clock=0;invalidate()})
 new ResizeObserver(()=>{
   width=canvas.clientWidth;height=canvas.clientHeight
   ratio=Math.min(2,window.devicePixelRatio||1)
@@ -863,6 +918,7 @@ function advanceCamera(now){
 }
 function minZoom(){return grouped()?Math.min(.4,fullZoom()):.5}
 function fitView(smooth=true,all=false){
+  if(mode==='walk'){invalidate();return}
   if(!width||!height)return
   const zoom=grouped()?Math.max(all?0:.40,fullZoom()):1
   const overflow=grouped()?Math.max(0,spacing()*bundles.length*viewWidth()*zoom-usable()):0
@@ -1099,15 +1155,20 @@ function pinchState(){
 }
 canvas.onpointerdown=e=>{
   flight=null
+  canvas.focus({preventScroll:true})
   canvas.setPointerCapture(e.pointerId)
   fingers.set(e.pointerId,{x:e.offsetX,y:e.offsetY})
   if(fingers.size>1){drag=null;pinch=pinchState();return}
-  drag={x:e.offsetX,y:e.offsetY,yaw,pitch,cx:camera.x,cy:camera.y,
+  drag={x:e.offsetX,y:e.offsetY,heading:tour.angle,horizon:tour.horizon,yaw,pitch,cx:camera.x,cy:camera.y,
     pan:grouped()?!e.shiftKey:e.shiftKey||panMode,moved:false}
 }
 canvas.onpointermove=e=>{
   if(!fingers.has(e.pointerId)){
-    if(grouped()){
+    if(mode==='walk'){
+      const hit=tour.pick(e.offsetX,e.offsetY)
+      canvas.style.cursor=hit?'pointer':'grab'
+      canvas.title=hit?hit.a.name+' → '+hit.b.name+' · '+[...hit.ports].join(', '):''
+    }else if(grouped()){
       const hit=hitAt(e.offsetX,e.offsetY)
       canvas.style.cursor=hit?'pointer':'grab'
       canvas.title=hit?.node?.name || (hit?.b?[hit.b.a.name+' → '+hit.b.b.name,[...hit.b.ports].join(' · '),
@@ -1118,6 +1179,7 @@ canvas.onpointermove=e=>{
   fingers.set(e.pointerId,{x:e.offsetX,y:e.offsetY})
   if(fingers.size>1){
     const next=pinchState()
+    if(mode==='walk'){tour.zoom(next.d/pinch.d);pinch=next;return}
     zoomAt(next.d/pinch.d,pinch.x,pinch.y,false)
     setCamera({x:camera.x+next.x-pinch.x,y:camera.y+next.y-pinch.y})
     pinch=next
@@ -1125,13 +1187,23 @@ canvas.onpointermove=e=>{
     const dx=e.offsetX-drag.x,dy=e.offsetY-drag.y
     if(!drag.moved && Math.hypot(dx,dy)<4)return
     drag.moved=true
-    if(drag.pan)setCamera({x:drag.cx+dx,y:drag.cy+dy})
+    if(mode==='walk'){
+      tour.angle=drag.heading+dx*.005
+      tour.horizon=clamp(drag.horizon+dy/height,.14,.8)
+      invalidate()
+    }else if(drag.pan)setCamera({x:drag.cx+dx,y:drag.cy+dy})
     else rotate(drag.yaw+dx*.004,drag.pitch+dy*.004)
   }
 }
 function release(e){
   fingers.delete(e.pointerId)
   if(e.type==='pointerup' && drag&&!drag.moved&&grouped()){
+    if(mode==='walk'){
+      const b=tour.pick(e.offsetX,e.offsetY)
+      if(b)show(b.indices[0],undefined,true)
+      drag=null
+      return
+    }
     const hit=hitAt(e.offsetX,e.offsetY)
     if(hit?.b)centerBundle(hit.b)
     if(hit?.node){
@@ -1146,9 +1218,11 @@ canvas.addEventListener('wheel',e=>{
   if(!selected)return
   e.preventDefault()
   const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?height:1)
+  if(mode==='walk'){tour.zoom(Math.exp(-clamp(delta*.002,-.35,.35)));return}
   zoomAt(Math.exp(-clamp(delta*(e.ctrlKey ? .012 : .002),-.52,.52)),e.offsetX,e.offsetY,false)
 },{passive:false})
 canvas.onkeydown=e=>{
+  if(mode==='walk'){tour.key(e);return}
   const delta={ArrowLeft:[-.07,0],ArrowRight:[.07,0],ArrowUp:[0,-.06],ArrowDown:[0,.06]}[e.key]
   if(delta){e.preventDefault();rotate(yaw+delta[0],pitch+delta[1])}
   if(['+','=','-','0'].includes(e.key)){
@@ -1161,7 +1235,7 @@ $('plus').onclick=()=>zoomAt(1.25)
 $('minus').onclick=()=>zoomAt(.8)
 $('fit').onclick=()=>fly({zoom:1,x:0,y:0})
 $('fitAll').onclick=()=>fitView(true,true)
-$('reset').onclick=()=>{rotate(.55,.31);fitView()}
+$('reset').onclick=()=>{if(mode==='walk'){tour.reset();return}rotate(.55,.31);fitView()}
 $('pan').onclick=()=>{panMode=!panMode;$('pan').setAttribute('aria-pressed',String(panMode))}
 label('pan',t('Verschieben statt Drehen','Pan instead of rotating'))
 label('plus',t('Vergrößern','Zoom in'))
@@ -1179,6 +1253,304 @@ function motion(){
   invalidate()
 }
 $('motion').onclick=()=>{playing=!playing;motion()}
+// One walkable aisle. Each arch spans one directed bundle, with the
+// source on the left and the destination on the right when facing forward.
+const tour=(()=>{
+  const gap=9, rackX=4.5, keys=new Set(), targets=[]
+  const aliases={ArrowUp:'w',ArrowDown:'s',ArrowLeft:'a',ArrowRight:'d'}
+  const direction=e=>aliases[e.key]||e.key.toLowerCase()
+  const guide=t('WASD / Pfeile · Ziehen zum Umsehen · Q/E drehen','WASD / arrows · Drag to look · Q/E turn')
+  $('instructions').textContent=guide
+  label('backStop',t('Vorheriger Pfad','Previous path'))
+  label('nextStop',t('Nächster Pfad','Next path'))
+  function go(dir){
+    const b=bundles[activeBundle.slot+dir]
+    if(b)show(b.indices[0])
+    canvas.focus({preventScroll:true})
+  }
+  const map=$('mapDialog')
+  $('mapCaption').textContent=t('Karte','Map')
+  label('aisleMap',t('Alle Pfade auf der Karte anzeigen (M)','Show all paths on the map (M)'))
+  label('mapClose',t('Karte schließen','Close map'))
+  $('mapClose').onclick=()=>map.close()
+  map.onclose=()=>{if(mode==='walk')canvas.focus({preventScroll:true})}
+  function openMap(){
+    if(!activeBundle)return
+    camera.stop()
+    $('mapHeading').textContent=t('Rundgang','Walkthrough')+' · '+$('summary').textContent
+    const list=document.createDocumentFragment()
+    let current
+    for(const b of bundles){
+      const button=document.createElement('button')
+      if(b===activeBundle){
+        button.setAttribute('aria-current','location')
+        current=button
+      }
+      const nodeText=n=>(n.kind==='internal'?'':zoneNames[n.kind]+' · ')+n.name
+      const ports=[...b.ports]
+      for(const [text,kind] of [[nodeText(b.a),b.a.kind],[ports[0]+(ports.length>1?' +'+(ports.length-1):''),'ports'],[nodeText(b.b),b.b.kind]]){
+        const part=document.createElement('span')
+        part.className=kind
+        part.textContent=text
+        button.append(part)
+      }
+      button.title=ports.join(' · ')
+      button.onclick=()=>{
+        if(b!==activeBundle)show(b.indices[0])
+        else camera.reset()
+        map.close()
+      }
+      list.append(button)
+    }
+    $('mapStops').replaceChildren(list)
+    map.showModal()
+    current.focus({preventScroll:true})
+    current.scrollIntoView({block:'center'})
+  }
+  $('aisleMap').onclick=openMap
+  $('backStop').onclick=()=>go(-1)
+  $('nextStop').onclick=()=>go(1)
+  let last=0,zoom=1
+  const camera={
+    x:0,z:0,angle:0,horizon:.44,current:null,keys,
+    stop(){keys.clear();last=0},
+    reset(){
+      this.stop()
+      this.x=this.angle=0
+      this.z=(activeBundle?.slot||0)*gap-7.5
+      this.horizon=.44
+      zoom=1
+      invalidate()
+    },
+    select(b,walking){
+      if(this.current!==b&&!walking)this.reset()
+      this.current=b
+      $('position').textContent=(b.slot+1)+' / '+bundles.length
+      $('backStop').disabled=b.slot===0
+      $('nextStop').disabled=b.slot===bundles.length-1
+      canvas.setAttribute('aria-label',guide+' · '+canvas.getAttribute('aria-label'))
+    },
+    zoom(f){zoom=clamp(zoom*f,.65,2);invalidate()},
+    pick(x,y){return targets.find(r=>x>=r.l&&x<=r.r&&y>=r.t&&y<=r.b)?.link},
+    key(e){
+      if(!selected||e.ctrlKey||e.altKey||e.metaKey)return
+      const k=direction(e)
+      if(['w','a','s','d','q','e'].includes(k)){
+        keys.add(k)
+        invalidate()
+      }else if(k==='0')this.reset()
+      else if(k==='-'||k==='+'||k==='=')this.zoom(k==='-' ? .8 : 1.25)
+      else if(k==='pageup'||k==='pagedown')go(k==='pageup'?-1:1)
+      else if(k==='m')openMap()
+      else if(k==='escape')switchView('overview')
+      else return
+      e.preventDefault()
+    },
+    move(now){
+      if(!keys.size||!selected){last=0;return}
+      const dt=last?Math.min(.06,(now-last)/1000):.016
+      last=now
+      this.angle+=(keys.has('e')-keys.has('q'))*dt*1.65
+      const f=keys.has('w')-keys.has('s'),r=keys.has('d')-keys.has('a')
+      const c=Math.cos(this.angle),s=Math.sin(this.angle),step=dt*5/Math.max(1,Math.hypot(f,r))
+      const x=clamp(this.x+(s*f+c*r)*step,-7,7)
+      const z=clamp(this.z+(c*f-s*r)*step,-12,gap*(bundles.length-1)+10)
+      function blocked(x,z){
+        const i=Math.round(z/gap)
+        if(i<0||i>=bundles.length)return false
+        const d=Math.abs(z-i*gap)
+        return (d<1.12&&Math.abs(Math.abs(x)-rackX)<1.17)||(d<.58&&Math.abs(Math.abs(x)-1.58)<.45)
+      }
+      if(!blocked(x,this.z))this.x=x
+      if(!blocked(this.x,z))this.z=z
+      const next=bundles[clamp(Math.floor((this.z+1)/gap),0,bundles.length-1)]
+      if(next!==activeBundle&&(f||r))show(next.indices[0],undefined,true)
+    },
+    draw
+  }
+  window.addEventListener('keyup',e=>keys.delete(direction(e)))
+  canvas.addEventListener('blur',()=>camera.stop())
+  window.addEventListener('blur',()=>camera.stop())
+  for(const [i,button] of [...$('walkKeys').children].entries()){
+    const k=button.dataset.walk
+    button.setAttribute("aria-label",[t('Links','Left'),t('Vorwärts','Forward'),t('Rückwärts','Back'),t('Rechts','Right')][i])
+    button.onpointerdown=e=>{
+      e.preventDefault()
+      button.setPointerCapture(e.pointerId)
+      keys.add(k)
+      invalidate()
+    }
+    button.onlostpointercapture=button.onpointercancel=button.onpointerup=()=>keys.delete(k)
+    button.onclick=e=>{
+      if(!e.detail){
+        keys.add(k)
+        const now=performance.now()
+        last=now-60
+        camera.move(now)
+        keys.delete(k)
+        invalidate()
+      }
+    }
+  }
+  function draw(){
+    const ctx=surface, sin=Math.sin(camera.angle),cos=Math.cos(camera.angle)
+    const focal=Math.min(width*.62,height*1.23)*zoom,horizon=camera.horizon*height
+    const toView=([x,y,z])=>[(x-camera.x)*cos-(z-camera.z)*sin,1.8-y,(x-camera.x)*sin+(z-camera.z)*cos]
+    const pixel=([x,y,z])=>[width/2+focal*x/z,horizon+focal*y/z]
+    const near=.16
+    const faces=[],tags=[]
+    // Clip polygons to the camera plane before the perspective divide.
+    function shape(points,fill,edge,weight=1){
+      let prev=toView(points[points.length-1])
+      const screen=[]
+      for(const p of points){
+        const v=toView(p)
+        if((prev[2]<near)!==(v[2]<near)){
+          const t=(near-prev[2])/(v[2]-prev[2])
+          screen.push(pixel([prev[0]+t*(v[0]-prev[0]),prev[1]+t*(v[1]-prev[1]),near]))
+        }
+        if(v[2]>=near)screen.push(pixel(v))
+        prev=v
+      }
+      if(screen.length<2)return
+      ctx.beginPath()
+      for(const p of screen)ctx.lineTo(...p)
+      if(fill){ctx.closePath();ctx.fillStyle=fill;ctx.fill()}
+      if(edge){ctx.strokeStyle=edge;ctx.lineWidth=weight;ctx.stroke()}
+    }
+    function box(x,y,z,w,h,d,face,side,top,edge,layer=0){
+      const l=x-w/2,r=x+w/2,a=z-d/2,b=z+d/2,u=y+h
+      function panel(pts,color){faces.push({pts,color,edge,dist:Math.hypot(x-camera.x,z-camera.z)-layer})}
+      const front=camera.z<a?a:b
+      if(camera.z<a||camera.z>b)panel([[l,y,front],[r,y,front],[r,u,front],[l,u,front]],face)
+      const end=camera.x<l?l:r
+      if(camera.x<l||camera.x>r)panel([[end,y,a],[end,y,b],[end,u,b],[end,u,a]],side)
+      const cap=1.8<y?y:u
+      if(1.8<y||1.8>u)panel([[l,cap,a],[r,cap,a],[r,cap,b],[l,cap,b]],top)
+    }
+    function tag(link,x,y,z,text,tint){
+      const v=toView([x,y,z])
+      if(v[2]<1||v[2]>32)return
+      const [px,py]=pixel(v)
+      tags.push({link,px,py,text,tint,depth:v[2]})
+    }
+    ctx.setTransform(ratio,0,0,ratio,0,0)
+    ctx.fillStyle='#0a1521';ctx.fillRect(0,0,width,height)
+    ctx.fillStyle='#112638';ctx.fillRect(0,horizon,width,height-horizon)
+    targets.length=0
+    const end=(bundles.length-1)*gap+13
+    const lo=Math.max(-15,Math.floor(camera.z)-60),hi=Math.min(end,Math.ceil(camera.z)+60)
+    for(let i=lo;i<=hi;i++)shape([[-24,0,i],[24,0,i]],null,'#233d50')
+    for(let i=-24;i<=24;i++)shape([[i,0,lo],[i,0,hi]],null,Math.abs(i)===1?'#508296':'#233d50')
+    const start=Math.max(0,Math.floor(lo/gap)),stop=Math.min(bundles.length-1,Math.ceil(hi/gap))
+    for(let i=start;i<=stop;i++){
+      const b=bundles[i],z=i*gap,active=b===activeBundle
+      const tint=node=>node.kind==='internet'?amber:node.kind==='unknown'?lilac:node===b.a?cyan:blue
+      const wire=active?catalog.get(productId(selected)).color:catalog.get([...b.products][0]).color
+      const port=active?$('port').textContent:[...b.ports][0]
+      const extra=b.ports.size>1?'  +'+(b.ports.size-1):''
+      for(const side of [-1,1]){
+        const x=side*rackX,node=side<0?b.a:b.b,c=tint(node)
+        shape([[0,.01,z],[x,.01,z]],null,c,active?4:2)
+        for(const offset of [-.14,.14])shape([[0,.01,z+offset],[x,.01,z+offset]],null,c+'65')
+        for(let j=1;j<=3;j++){
+          const a=side*j
+          shape([[a-.22,.02,z-.14],[a,.02,z],[a-.22,.02,z+.14]],null,c,2)
+        }
+        // Bricked gate posts and the illuminated inner edge.
+        for(let k=0;k<8;k++)box(side*1.58,k*.36,z,.48,.35,.64,k%2?'#a44838':'#bf5843','#75332c','#e88b65','#632e26')
+        box(side*1.32,0,z,.045,2.88,.65,wire,wire,wire)
+        box(x,0,z,2,.14,1.95,'#335672','#254860',c)
+        if(node.kind==='internet'){
+          for(let k=0;k<3;k++){
+            const loop=[]
+            for(let j=0;j<=32;j++){
+              const a=j*TAU/32
+              loop.push([x+Math.cos(a)*Math.cos(k*1.05+elapsed*.18),1.55+Math.sin(a),z+Math.cos(a)*Math.sin(k*1.05+elapsed*.18)])
+            }
+            shape(loop,null,c,1.8)
+          }
+          for(let k=-2;k<=2;k++){
+            const loop=[],r=Math.sqrt(1-(k*.36)**2)
+            for(let j=0;j<=32;j++)loop.push([x+r*Math.cos(j*TAU/32),1.55+k*.36,z+r*Math.sin(j*TAU/32)])
+            shape(loop,null,c,1.5)
+          }
+        }else{
+          box(x,.15,z,1.65,2.7,1.44,'#1b364b','#234760','#477694','#7093ac')
+          if(Math.abs(z-camera.z)>.76&&Math.abs(z-camera.z)<32){
+            const front=z+Math.sign(camera.z-z)*.73
+            for(let j=0;j<7;j++){
+              const y=.3+j*.35
+              box(x,y,front,1.44,.28,.05,'#0c2032','#294155','#294155','#436681')
+              box(x+.48,y+.11,front+Math.sign(camera.z-z)*.035,.22,.05,.01,c,c,c,null,.55)
+              if(Math.abs(z-camera.z)<15){
+                for(let v=0;v<6;v++)box(x-.56+v*.1,y+.065,front+Math.sign(camera.z-z)*.035,.04,.14,.01,'#446078','#446078','#446078',null,.65)
+              }
+            }
+          }
+        }
+        tag(b,x,3.16,z,(node.kind==='internet'?'Internet · ':node.kind==='unknown'?zoneNames.unknown+' · ':'')+node.name,c)
+      }
+      box(0,2.88,z,3.65,.42,.76,'#b4543e','#783a32','#ed9b73','#f09173')
+      box(0,2.81,z,2.7,.07,.7,wire,wire,wire)
+      tag(b,0,3.1,z,port+extra,active?'#ffe37a':'#d6ecf9')
+      for(let j=0;j<3;j++){
+        const x=((elapsed*.31+j/3)%1-.5)*8
+        const c=tint(x<0?b.a:b.b)
+        box(x,.08,z,.18,.18,.18,c,c,'#fff','#e6fbff')
+      }
+    }
+    faces.sort((a,b)=>b.dist-a.dist)
+    for(const f of faces)shape(f.pts,f.color,f.edge)
+    tags.sort((a,b)=>a.depth-b.depth)
+    for(const {link,px,py,text,tint,depth} of tags){
+      if(px<0||px>width||py<50||py>height-64)continue
+      const size=clamp(16-depth*.25,11,15)
+      ctx.font='600 '+size+'px system-ui'
+      let name=text
+      const max=Math.min(260,width*.25)
+      if(ctx.measureText(name).width>max){
+        name=name.slice(0,40)
+        while(name.length>2&&ctx.measureText(name+'…').width>max)name=name.slice(0,-1)
+        name+='…'
+      }
+      const w=ctx.measureText(name).width+18,x=clamp(px,w/2+5,width-w/2-5)
+      const l=x-w/2,r=x+w/2,t=py-14,b=py+14
+      if(targets.some(hit=>hit.l<r+4&&hit.r>l-4&&hit.t<b+3&&hit.b>t-3))continue
+      targets.push({l,r,t,b,link})
+      ctx.fillStyle='#071621f5';ctx.strokeStyle=tint
+      ctx.beginPath();ctx.roundRect(l,t,w,28,5);ctx.fill();ctx.stroke()
+      ctx.fillStyle=tint;ctx.textAlign='center';ctx.textBaseline='middle'
+      ctx.fillText(name,x,py)
+    }
+    // Local plan, north is the increasing path number. The wedge tracks
+    // the camera even when the user turns away from the next gate.
+    if(width>740&&height>290){
+      const x=width-68,y=height-128
+      ctx.save()
+      ctx.beginPath();ctx.roundRect(x-48,y-54,96,108,8)
+      ctx.fillStyle='#061320e8';ctx.fill()
+      ctx.strokeStyle='#38556b';ctx.stroke();ctx.clip()
+      for(let i=start;i<=stop;i++){
+        const row=y-(i*gap-camera.z)*3.2
+        if(Math.abs(row-y)>55)continue
+        const b=bundles[i]
+        ctx.fillStyle=b===activeBundle?'#f8cb46':'#446781'
+        ctx.fillRect(x-29,row-1,58,2)
+        for(const [side,node] of [[-1,b.a],[1,b.b]]){
+          ctx.fillStyle=node.kind==='internet'?amber:node.kind==='unknown'?lilac:side<0?cyan:blue
+          ctx.fillRect(x+side*29-4,row-4,8,8)
+        }
+      }
+      ctx.translate(x+camera.x*6.4,y);ctx.rotate(camera.angle)
+      ctx.fillStyle='#e7f6ff33';ctx.beginPath();ctx.moveTo(0,0);ctx.arc(0,0,23,-2.14,-1);ctx.fill()
+      ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(0,-7);ctx.lineTo(5,5);ctx.lineTo(0,3);ctx.lineTo(-5,5);ctx.fill()
+      ctx.restore()
+    }
+  }
+  return camera
+})()
+
 motion()
 addEventListener('message',e=>{
   if(e.origin!==location.origin||e.source!==parent||e.data?.version!==1)return

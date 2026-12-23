@@ -7,14 +7,25 @@ NutaStack combines NutaFlow, NutaDoc, NutAPI and NutaLLM in a desktop app or a s
 - NutAPI builds, simulates and runs read-only Prism queries.
 - NutaLLM connects to a separately configured AI provider.
 
+## NutaFlow 3D walkthrough
+
+Open the flow diagram and select **3D → Walkthrough**. Each gate groups planned firewall rules for one directed pair of endpoints. The scene uses the selected products and filters. Packets illustrate the rules and do not measure traffic.
+
+- Click the scene, then move with WASD or the arrow keys. Drag to look around or turn with Q and E. Use the wheel or pinch to zoom.
+- Press M to jump to a path on the map. Page Up and Page Down step between paths. Touch controls are available on the scene.
+- Select a port to inspect its rule. Switch to **Single path** to isolate it. Orange globes identify Internet endpoints.
+- Press 0 to reset the camera or Escape to return to the overview.
+
+The home screen shows an ASCII Christmas tree. Grinch mode hides it across the suite. Reduced motion keeps the tree still.
+
 ## Standalone container
 
-[Docker setup, backup and updates (Deutsch)](START.md) · [Release downloads](https://github.com/martinlause/NutaStack/releases/tag/v0.6.3)
+[Docker setup, backup and updates (Deutsch)](START.md) · [Release downloads](https://github.com/martinlause/NutaStack/releases/tag/v0.6.4)
 
 Docker Compose v2 selects Linux AMD64 or ARM64 automatically. Run these commands from a new directory:
 
 ```sh
-curl -fL https://github.com/martinlause/NutaStack/releases/download/v0.6.3/compose.yaml -o compose.yaml
+curl -fL https://github.com/martinlause/NutaStack/releases/download/v0.6.4/compose.yaml -o compose.yaml
 docker compose pull
 docker compose up -d --wait
 docker compose exec nutastack cat /data/access-key
