@@ -89,6 +89,11 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     page.wait_for_timeout(1200)
     assert not errors,errors
     expect(page.locator("#meta")).to_contain_text("desktop")
+    options = page.locator(".home .available-tools")
+    expect(options.locator("ul").first).not_to_be_visible()
+    options.locator("summary").press("Enter")
+    expect(options.locator("ul").first).to_be_visible()
+    options.locator("summary").press("Enter")
     for code in ['en','de']:
         page.select_option('.suite-language',code)
         expect(page.locator('html')).to_have_attribute('lang',code)
@@ -209,7 +214,14 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     assert response.value.ok
     page.goto(base+'/')
     expect(switch).to_have_attribute('aria-checked','false')
-    expect(page.locator('.edition-tree')).to_be_visible()
+    tree = page.locator('.edition-tree')
+    expect(tree).to_be_visible()
+    expect(tree).to_have_attribute("aria-hidden", "true")
+    rows = tree.locator(".branch").all_text_contents()
+    assert len(rows) >= 18 and all(row.isascii() and len(row) == 53 for row in rows)
+    assert all(tree.locator(".bulb." + tool).count() for tool in ("flow","doc","api","llm"))
+    page.emulate_media(reduced_motion="reduce")
+    assert tree.evaluate("t => !t.getAnimations({subtree:true}).length")
     # Observe the triggered animations rather than relying on a delay shorter than the effect.
     for preference in ('no-preference', 'reduce'):
         page.emulate_media(reduced_motion=preference)
@@ -289,9 +301,9 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     page.locator(".stack-open",has_text="Alpha").click()
     page.wait_for_url(base+"/nutaflow/")
     expect(page.locator("#in-PE")).to_have_value("192.0.2.1")
-    for width,theme,language in [(1366,"dark","de"),(390,"light","en"),(1024,"dark","de")]:
+    for width,theme,language in [(1366,"dark","de"),(390,"light","en"),(780,"light","de"),(1024,"dark","de")]:
         page.set_viewport_size(dict(width=width,height=890))
-        for slug in ("","nutaflow","nutadoc","nutapi","nutapi/live"):
+        for slug in ("","nutaflow","nutadoc","nutapi","nutapi/live","nutallm"):
             page.goto(base+"/"+(slug+"/" if slug else ""))
             expect(page.locator(".suite-project option:checked")).to_have_text("Alpha")
             page.select_option(".suite-mode",theme)
@@ -305,7 +317,19 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
             page.locator(".stack-version summary").blur()
             page.screenshot(path=shots/f'suite-{width}-{slug.replace("/","-") or "home"}.png')
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),(slug,width)
+            if slug=="nutallm" and width==390:
+                assert page.locator("#menu svg").bounding_box()["width"] >= 16
             if slug=="nutaflow":
+                product = page.locator("#productChips .product-toggle").first
+                before = product.get_attribute("aria-pressed")
+                assert before in ("true", "false")
+                product.press("Space")
+                expect(product).to_be_focused()
+                expect(product).to_have_attribute("aria-pressed", "false" if before == "true" else "true")
+                product.press("Enter")
+                expect(product).to_have_attribute("aria-pressed", before)
+                page.keyboard.press("Tab")
+                expect(page.locator("#productChips .prodchip a").first).to_be_focused()
                 expect(page.locator("#btnFirewallHandoff")).to_have_text(
                     "Firewall rule package (Excel)" if language=="en" else "Firewall-Regelpaket (Excel)")
                 page.locator('#sideNav [data-page="foundation"]').evaluate('button=>button.click()')

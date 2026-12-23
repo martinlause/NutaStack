@@ -777,11 +777,21 @@ function showEmpty() {
   tiles.appendChild(tile("Was kann ich tun?", (t) => {
     const tools = (ME && ME.info && ME.info.tools) || { reading: [], changing: [] };
     const shown = ordered(tools.reading).map((n) => TOOL_LABELS[n]);
-    if (shown.length) t.appendChild(listOf(shown));
+    if (shown.length) t.appendChild(listOf(shown.slice(0, 3)));
     else t.appendChild(el("p", "", "Hier ist gerade keine Verbindung zu Cluster oder Wissensdatenbank eingerichtet – ich kann nur aus meinem allgemeinen Wissen antworten."));
-    if (tools.changing.length) {
-      t.appendChild(el("p", "", "Änderungen nur nach deiner Freigabe:"));
-      t.appendChild(listOf(ordered(tools.changing).map((n) => TOOL_LABELS[n])));
+    const changing = ordered(tools.changing).map((n) => TOOL_LABELS[n]);
+    const remaining = Math.max(0, shown.length - 3) + changing.length;
+    if (remaining) {
+      const more = el("details", "available-tools");
+      const summary = el("summary");
+      summary.append(el("span", "", "Weitere Optionen"), el("span", "", "+" + remaining));
+      more.appendChild(summary);
+      if (shown.length > 3) more.appendChild(listOf(shown.slice(3)));
+      if (changing.length) {
+        more.appendChild(el("p", "", "Änderungen nur nach deiner Freigabe:"));
+        more.appendChild(listOf(changing));
+      }
+      t.appendChild(more);
     }
   }));
   tiles.appendChild(tile("Grenzen", (t) => {

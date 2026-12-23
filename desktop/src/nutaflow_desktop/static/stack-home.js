@@ -9,6 +9,50 @@
     set(area, key, value) { try { window[area].setItem(key, value); } catch { /* Storage can be disabled. */ } },
   };
 
+  // A fixed-width terminal scene. Draw the branches once, then let CSS light
+  // the four cable colours. No canvas, network requests or animation timer.
+  const tree = document.querySelector('.edition-tree');
+  const lights = ['flow', 'doc', 'api', 'llm'];
+  const boughs = [1, 2, 3, 5, 3, 5, 7, 9, 6, 8, 10, 12, 14, 10, 12, 14, 16, 18];
+  function drawTree() {
+    const scene = document.createDocumentFragment();
+    function glyph(parent, kind, value) {
+      const part = document.createElement('span');
+      part.className = kind;
+      part.textContent = value;
+      parent.append(part);
+      return part;
+    }
+    const rows = [0, ...boughs, -1, -1, -2];
+    rows.forEach((width, y) => {
+      const row = glyph(scene, 'branch', '');
+      row.style.setProperty('--row', rows.length - y);
+      for (let x = -26; x <= 26; x++) {
+        const d = Math.abs(x);
+        const seed = (x + 29) * 47 + y * 31 + d * y * 7;
+        if (width === -2 && d < 23) {
+          glyph(row, 'drift', '._-~_'[(x + 26 + d * d) % 5]);
+        } else if (width === -1 && d <= 2) {
+          glyph(row, 'trunk', d === 2 ? '|' : '#');
+        } else if (d > width) {
+          if (seed % 23 === 0 || seed % 41 === 0) glyph(row, 'flake', seed % 3 ? '.' : '+');
+          else row.append(' ');
+        } else if (!width) {
+          glyph(row, 'bulb flow', '*');
+        } else if (d === width) {
+          glyph(row, 'tip', x < 0 ? '/' : '\\');
+        } else if ((x + 26 + y * 3) % 8 === 0 && y > 2) {
+          glyph(row, 'bulb ' + lights[(y + Math.floor((x + 26) / 8)) % 4], y % 3 ? 'o' : '*');
+        } else {
+          const lit = x < -width / 3 || y % 4 === 1;
+          glyph(row, lit ? 'tip' : 'needle', 'vx+*^xV'[seed % 7]);
+        }
+      }
+    });
+    tree.replaceChildren(scene);
+  }
+  if (tree) drawTree();
+
   /* Seasonal greeting. It settles once per session and changes silently with the language. */
   const greetings = {de: 'Frohe Weihnachten', en: 'Merry Christmas', fr: 'Joyeux Noël', es: 'Feliz Navidad', it: 'Buon Natale',
     pt: 'Feliz Natal', nl: 'Fijne kerstdagen', pl: 'Wesołych Świąt', cs: 'Veselé Vánoce', sv: 'God jul', da: 'Glædelig jul',

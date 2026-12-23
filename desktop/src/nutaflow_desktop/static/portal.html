@@ -20,25 +20,21 @@
         <select id="stack-language" data-stack-language></select>
         <span data-stack-language-status role="status"></span>
       </div>
+
+      <section class="notice" aria-labelledby="wish">
+        <pre class="edition-tree" aria-hidden="true" translate="no"></pre>
+        <div class="edition">
+          <span class="edition-title">X-Mas Edition</span>
+          <h2 id="wish">NutaDoc</h2>
+          <button type="button" id="rescue" hidden>Save the Cluster</button>
+        </div>
+        <button class="grinch-toggle" type="button" role="switch" aria-checked="false" hidden></button>
+      </section>
     </header>
-    <section class="notice" aria-labelledby="wish">
-      <div class="edition">
-        <svg class="edition-tree" viewBox="0 0 56 60" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M28 13 14 29h7L10 42h10L7 53h42L36 42h10L35 29h7Z"/>
-          <path d="M28 53v5M28 2v7M24.5 5.5h7M7 17v6M4 20h6M48 9v7M45 12.5h6" stroke="var(--wire-flow)"/>
-          <path d="M17 34h10l4-4h5M15 46h15l4-4h3" stroke="var(--wire-doc)"/>
-          <circle cx="27" cy="34" r="2" fill="var(--wire-api)" stroke="none"/>
-          <circle cx="30" cy="46" r="2" fill="var(--wire-llm)" stroke="none"/>
-        </svg>
-        <div><span class="edition-title">X-Mas Edition</span><h2 id="wish">NutaDoc</h2></div>
-      </div>
+    <div class="notice-actions">
       <p data-suite-de="Neu in NutaDoc: Aus einem Snapshot wird ein Übergabepaket für den Kunden." data-suite-en="New in NutaDoc: turn a snapshot into a customer handover package.">Neu in NutaDoc: Aus einem Snapshot wird ein Übergabepaket für den Kunden.</p>
-      <button class="grinch-toggle" type="button" role="switch" aria-checked="false" hidden></button>
-      <div class="notice-actions">
-        <a href="/nutadoc/" data-suite-de="Übergabe vorbereiten" data-suite-en="Prepare handover">Übergabe vorbereiten</a>
-        <button type="button" id="rescue" hidden>Save the Cluster</button>
-      </div>
-    </section>
+      <a href="/nutadoc/" data-suite-de="Übergabe vorbereiten" data-suite-en="Prepare handover">Übergabe vorbereiten</a>
+    </div>
     <div class="workspace">
       <div class="bay">
       <section class="rack" aria-labelledby="tools-title">
