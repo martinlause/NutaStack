@@ -203,6 +203,8 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     expect(row).to_be_visible()
     assert "Gamma" in names()
     # Drag to the left instead of using the button. Leaving the page confirms the deletion.
+    # The row slides back after the undo, so measure it once it rests.
+    row.evaluate("row=>Promise.all(row.getAnimations({subtree:true}).map(a=>a.finished.catch(()=>{})))")
     box=row.locator(".row-track").bounding_box()
     page.mouse.move(box["x"]+200,box["y"]+20)
     page.mouse.down()
