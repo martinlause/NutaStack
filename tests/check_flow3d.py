@@ -201,6 +201,27 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     expect(frame.locator("#mapStops [aria-current]")).to_contain_text("UDP 123")
     frame.locator("#mapStops button").first.click()
     expect(frame.locator("#position")).to_have_text("1 / 3")
+    # Paused simulation updates the selected deck immediately. Different
+    # protocols on the same numeric port have identical elevation.
+    assert scene.evaluate('''() => portHeight("TCP 53")===portHeight("UDP 53") &&
+        portHeight("TCP 53-90")===portHeight("TCP 53") &&
+        portHeight("ICMP")===0 && portHeight("TCP 65536")===0 &&
+        portHeight("TCP 53")<portHeight("UDP 123") &&
+        portHeight("UDP 123")<portHeight("TCP 9440") &&
+        portHeight("TCP 9440")<portHeight("TCP 65535")''')
+    assert scene.evaluate('() => new Set(bundles.map(b=>b.level)).size===3')
+    profile=frame.locator('#profile')
+    before=profile.evaluate('el=>el.toDataURL()')
+    frame.locator('#ports').get_by_text('TCP 9440',exact=True).click()
+    expect(frame.locator('#heightKey strong')).to_have_text('TCP 9440')
+    assert profile.evaluate('el=>el.toDataURL()')!=before
+    assert scene.evaluate('() => !tour.lift && activeBundle.level===portHeight("TCP 9440")')
+    frame.locator("#nextStop").click()
+    scene.press('ArrowUp')
+    expect(frame.locator('#position')).to_have_text('2 / 3')
+    frame.locator('#backStop').click()
+    expect(frame.locator('#port')).to_have_text('TCP 9440')
+    frame.locator('#ports').get_by_text('TCP 53',exact=True).click()
     frame.locator("#nextStop").click()
     scene.focus()
     page.keyboard.down('w')

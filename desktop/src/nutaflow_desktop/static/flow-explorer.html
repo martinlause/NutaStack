@@ -135,6 +135,10 @@ footer{padding-block:6px}
 body.walk #zoom, body.walk #summary, body:not(.walk) #tour, body.walk #tour[hidden]{display:none}
 body.walk footer,body.walk #detail{display:block}
 #tour{position:absolute;inset:0;pointer-events:none;display:flex;align-items:end;justify-content:space-between;padding:12px;gap:8px}
+#heightKey{position:absolute;left:16px;bottom:74px;width:172px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 6px;align-items:center;padding:9px 11px 6px;border:1px solid #45627c;border-radius:10px;color:#c6d9eb;background:#061320ed;pointer-events:auto;font:12px system-ui}
+#heightKey strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;color:#ffdc74;font:600 12px ui-monospace,monospace}
+#profile{position:static;width:100%;height:42px;grid-column:1/-1;cursor:default}
+@media(max-width:900px),(max-height:490px){#heightKey{display:none}}
 #tour button{pointer-events:auto;background:#102234ee;border:1px solid #476078;color:#e3eff7;min-width:36px;min-height:36px;touch-action:none;user-select:none;padding:6px}
 #tour button:active{color:#61ddca;border-color:currentColor}
 #walkKeys,#stops{display:flex;align-items:center;gap:4px}
@@ -196,6 +200,7 @@ body.walk footer,body.walk #detail{display:block}
     <button id="fitAll">⛶</button>
   </div>
   <div id="tour" hidden>
+    <div id="heightKey"><span></span><strong></strong><canvas id="profile" width="344" height="84" aria-hidden="true"></canvas></div>
     <div id="stops"><button id="backStop">‹</button><button id="aisleMap" aria-haspopup="dialog"><span id="mapCaption"></span> <span id="position"></span></button><button id="nextStop">›</button></div>
     <span id="instructions"></span>
     <div id="walkKeys"><button data-walk="a">←</button><button data-walk="w">↑</button><button data-walk="s">↓</button><button data-walk="d">→</button></div>
@@ -465,9 +470,16 @@ function filter(prefer=-1,reset=false){
   }
   if(grouped())groupPaths()
   else lookup.clear()
+  if(mode==='walk')tour.prepareRoute()
+  tour.lift=null
   tour.current=null
   show(matches.includes(prefer)?prefer:matches[0])
   fitView()
+}
+function preferredChannel(r){
+  const terms=$('query').value.toUpperCase().split(/\s+/).filter(Boolean)
+  const score=name=>terms.filter(term=>name.toUpperCase().split(' ').includes(term)).length
+  return channels(r).sort((a,b)=>score(b)-score(a))[0]
 }
 function show(index,channel,walking=false){
   $('tour').hidden=mode!=='walk'||!rows[index]
@@ -516,10 +528,7 @@ function show(index,channel,walking=false){
     setText(el.querySelector('strong'),name)
     setText(el.querySelector('span'),[value!==name?value:'',vlanLabel(vlan)].filter(Boolean).join(' · '))
   })
-  const terms=$('query').value.toUpperCase().split(/\s+/).filter(Boolean)
-  const options=channels(r)
-  const score=name=>terms.filter(term=>name.toUpperCase().split(' ').includes(term)).length
-  const port=channel || options.sort((a,b)=>score(b)-score(a))[0]
+  const port=channel || preferredChannel(r)
   $('port').textContent=port
   setText($('service'),[r.Product,r.Service,port].filter(Boolean).join(' · '))
   setText($('route'),address(r,'Source')+' → '+address(r,'Destination'))
@@ -861,7 +870,7 @@ function animate(now){
     clock=now
     paint()
   }
-  if((playing&&selected)||flight||tour.keys.size)request=requestAnimationFrame(animate)
+  if((playing&&selected)||flight||tour.keys.size||tour.lift)request=requestAnimationFrame(animate)
 }
 function invalidate(){
   dirty=true
@@ -1200,7 +1209,7 @@ function release(e){
   if(e.type==='pointerup' && drag&&!drag.moved&&grouped()){
     if(mode==='walk'){
       const b=tour.pick(e.offsetX,e.offsetY)
-      if(b)show(b.indices[0],undefined,true)
+      if(b)visit(b)
       drag=null
       return
     }
@@ -1253,19 +1262,47 @@ function motion(){
   invalidate()
 }
 $('motion').onclick=()=>{playing=!playing;motion()}
-// One walkable aisle. Each arch spans one directed bundle, with the
-// source on the left and the destination on the right when facing forward.
+// Map port numbers to elevation, independent of filters or route order.
+// A range starts at its lower bound. Named services use the base deck.
+function portHeight(channel){
+  const m=channel.match(/(?:^|\s)(\d{1,5})(?:\s*[-–:]\s*\d+)?$/)
+  return m&&+m[1]<=65535 ? .85*Math.log2(1+Number(m[1])) : 0
+}
 const tour=(()=>{
-  const gap=9, rackX=4.5, keys=new Set(), targets=[]
+  const gap=14, approach=9, rackX=4.5, keys=new Set(), targets=[]
+  const smooth=v=>{v=clamp(v,0,1);return v*v*(3-2*v)}
+  const centerX=i=>8.4*Math.sin(i*1.73)
+  function prepareRoute(){
+    for(const b of bundles){
+      b.row=b.indices[0]
+      b.channel=preferredChannel(rows[b.row])
+      b.level=portHeight(b.channel)
+    }
+  }
+  // Flat landings give the player headroom to pass under the lintel.
+  function route(z){
+    if(z<0)return {x:4.7*smooth((-z-1.6)/10),y:bundles[0].level}
+    const i=clamp(Math.floor(z/gap),0,bundles.length-1)
+    const j=Math.min(i+1,bundles.length-1)
+    const t=smooth((z-i*gap-1.6)/(gap-3.2))
+    return {x:centerX(i)+(centerX(j)-centerX(i))*t,y:bundles[i].level+(bundles[j].level-bundles[i].level)*t}
+  }
+  function visit(b){
+    show(b.row,b.channel)
+    canvas.focus({preventScroll:true})
+  }
   const aliases={ArrowUp:'w',ArrowDown:'s',ArrowLeft:'a',ArrowRight:'d'}
   const direction=e=>aliases[e.key]||e.key.toLowerCase()
+  const heightHint=t('Port-Höhe · Größere Portnummern liegen höher. Bei Bereichen zählt der erste Port.',
+    'Port elevation · Higher port numbers sit higher. Ranges use the first port.')
   const guide=t('WASD / Pfeile · Ziehen zum Umsehen · Q/E drehen','WASD / arrows · Drag to look · Q/E turn')
   $('instructions').textContent=guide
+  $('heightKey').title=heightHint
   label('backStop',t('Vorheriger Pfad','Previous path'))
   label('nextStop',t('Nächster Pfad','Next path'))
   function go(dir){
     const b=bundles[activeBundle.slot+dir]
-    if(b)show(b.indices[0])
+    if(b)visit(b)
     canvas.focus({preventScroll:true})
   }
   const map=$('mapDialog')
@@ -1288,7 +1325,7 @@ const tour=(()=>{
       }
       const nodeText=n=>(n.kind==='internal'?'':zoneNames[n.kind]+' · ')+n.name
       const ports=[...b.ports]
-      for(const [text,kind] of [[nodeText(b.a),b.a.kind],[ports[0]+(ports.length>1?' +'+(ports.length-1):''),'ports'],[nodeText(b.b),b.b.kind]]){
+      for(const [text,kind] of [[nodeText(b.a),b.a.kind],[b.channel+(ports.length>1?' +'+(ports.length-1):''),'ports'],[nodeText(b.b),b.b.kind]]){
         const part=document.createElement('span')
         part.className=kind
         part.textContent=text
@@ -1296,7 +1333,7 @@ const tour=(()=>{
       }
       button.title=ports.join(' · ')
       button.onclick=()=>{
-        if(b!==activeBundle)show(b.indices[0])
+        if(b!==activeBundle)visit(b)
         else camera.reset()
         map.close()
       }
@@ -1310,25 +1347,60 @@ const tour=(()=>{
   $('aisleMap').onclick=openMap
   $('backStop').onclick=()=>go(-1)
   $('nextStop').onclick=()=>go(1)
+  // A fixed vertical scale makes the profile comparable after filtering.
+  function profile(b){
+    const graph=$('profile'),g=graph.getContext('2d')
+    const n=Math.min(11,bundles.length),start=clamp(b.slot-4,0,bundles.length-n)
+    const x=i=>8+(n===1?164:328*(i-start)/(n-1))
+    const y=i=>74-60*portHeight(bundles[i].channel)/portHeight('65535')
+    g.clearRect(0,0,344,84)
+    g.lineWidth=1;g.strokeStyle='#355572'
+    for(const line of [14,44,74]){g.beginPath();g.moveTo(8,line);g.lineTo(336,line);g.stroke()}
+    g.beginPath()
+    for(let i=start;i<start+n;i++){
+      if(i===start)g.moveTo(x(i),y(i))
+      else{
+        const mid=(x(i)+x(i-1))/2
+        g.bezierCurveTo(mid,y(i-1),mid,y(i),x(i),y(i))
+      }
+    }
+    g.strokeStyle='#83dbe8';g.lineWidth=3;g.stroke()
+    for(let i=start;i<start+n;i++){
+      g.beginPath();g.arc(x(i),y(i),b.slot===i?8:4,0,TAU)
+      g.fillStyle=b.slot===i?'#ffdc74':'#b5ebf5';g.fill()
+    }
+    $('heightKey').firstElementChild.textContent=t('Port-Höhe','Port elevation')
+    setText($('heightKey').querySelector('strong'),b.channel)
+  }
   let last=0,zoom=1
   const camera={
-    x:0,z:0,angle:0,horizon:.44,current:null,keys,
+    x:0,z:0,angle:0,horizon:.44,current:null,keys,prepareRoute,
     stop(){keys.clear();last=0},
     reset(){
       this.stop()
       this.x=this.angle=0
-      this.z=(activeBundle?.slot||0)*gap-7.5
+      this.z=(activeBundle?.slot||0)*gap-approach
       this.horizon=.44
       zoom=1
       invalidate()
     },
     select(b,walking){
       if(this.current!==b&&!walking)this.reset()
+      if(this.lift&&this.current!==b){
+        this.lift.bundle.level=this.lift.to
+        this.lift=null
+      }
       this.current=b
+      b.row=rows.indexOf(selected)
+      b.channel=$('port').textContent
+      const to=portHeight(b.channel)
+      if(playing&&!reduce.matches&&to!==b.level)this.lift={bundle:b,from:b.level,to,start:performance.now()}
+      else{this.lift=null;b.level=to}
+      profile(b)
       $('position').textContent=(b.slot+1)+' / '+bundles.length
       $('backStop').disabled=b.slot===0
       $('nextStop').disabled=b.slot===bundles.length-1
-      canvas.setAttribute('aria-label',guide+' · '+canvas.getAttribute('aria-label'))
+      canvas.setAttribute('aria-label',guide+' · '+heightHint+' · '+canvas.getAttribute('aria-label'))
     },
     zoom(f){zoom=clamp(zoom*f,.65,2);invalidate()},
     pick(x,y){return targets.find(r=>x>=r.l&&x<=r.r&&y>=r.t&&y<=r.b)?.link},
@@ -1347,24 +1419,31 @@ const tour=(()=>{
       e.preventDefault()
     },
     move(now){
+      if(this.lift){
+        const {bundle,from,to,start}=this.lift
+        const progress=playing&&!reduce.matches?(now-start)/650:1
+        bundle.level=from+(to-from)*smooth(progress)
+        if(progress>=1){bundle.level=to;this.lift=null;dirty=true}
+      }
       if(!keys.size||!selected){last=0;return}
       const dt=last?Math.min(.06,(now-last)/1000):.016
       last=now
       this.angle+=(keys.has('e')-keys.has('q'))*dt*1.65
       const f=keys.has('w')-keys.has('s'),r=keys.has('d')-keys.has('a')
       const c=Math.cos(this.angle),s=Math.sin(this.angle),step=dt*5/Math.max(1,Math.hypot(f,r))
-      const x=clamp(this.x+(s*f+c*r)*step,-7,7)
+      // Follow the bends while moving forward. A/D shifts the player
+      // sideways on the deck. Check collisions in local deck coordinates.
       const z=clamp(this.z+(c*f-s*r)*step,-12,gap*(bundles.length-1)+10)
+      const halfWidth=z=>1+5*smooth((2.3-Math.abs(z-Math.round(z/gap)*gap))/1.2)
+      const x=clamp(this.x+(s*f+c*r)*step,-halfWidth(z),halfWidth(z))
       function blocked(x,z){
-        const i=Math.round(z/gap)
-        if(i<0||i>=bundles.length)return false
-        const d=Math.abs(z-i*gap)
+        const d=Math.abs(z-Math.round(z/gap)*gap)
         return (d<1.12&&Math.abs(Math.abs(x)-rackX)<1.17)||(d<.58&&Math.abs(Math.abs(x)-1.58)<.45)
       }
       if(!blocked(x,this.z))this.x=x
       if(!blocked(this.x,z))this.z=z
-      const next=bundles[clamp(Math.floor((this.z+1)/gap),0,bundles.length-1)]
-      if(next!==activeBundle&&(f||r))show(next.indices[0],undefined,true)
+      const next=bundles[clamp(Math.ceil((this.z-1.7)/gap),0,bundles.length-1)]
+      if(next!==activeBundle&&(f||r))show(next.row,next.channel,true)
     },
     draw
   }
@@ -1393,9 +1472,21 @@ const tour=(()=>{
     }
   }
   function draw(){
-    const ctx=surface, sin=Math.sin(camera.angle),cos=Math.cos(camera.angle)
-    const focal=Math.min(width*.62,height*1.23)*zoom,horizon=camera.horizon*height
-    const toView=([x,y,z])=>[(x-camera.x)*cos-(z-camera.z)*sin,1.8-y,(x-camera.x)*sin+(z-camera.z)*cos]
+    const ctx=surface, here=route(camera.z), ahead=route(camera.z+approach)
+    const angle=camera.angle+Math.atan2(ahead.x-here.x,approach)
+    const sin=Math.sin(angle),cos=Math.cos(angle)
+    const dx=here.x+camera.x, dz=camera.z
+    const distance=Math.abs(dz-Math.round(dz/gap)*gap)
+    const lift=smooth((distance-1)/5.4)
+    const slope=ahead.y-here.y
+    // Blend from eye level under the gate to an elevated view on the ramp.
+    // Always keep the camera above the deck, even on a 65535 → 1 descent.
+    const rise=lift*Math.max(.2,3.55+slope*.65)
+    const eye=here.y+1.75+rise
+    const focal=Math.min(width*.66,height*.96)*zoom
+    const horizon=(camera.horizon-.27*lift)*height+focal*clamp((slope-rise+lift*3.55)/10,-.62,.45)
+    let ox=0,oy=0
+    const toView=([x,y,z])=>[(x+ox-dx)*cos-(z-dz)*sin,eye-y-oy,(x+ox-dx)*sin+(z-dz)*cos]
     const pixel=([x,y,z])=>[width/2+focal*x/z,horizon+focal*y/z]
     const near=.16
     const faces=[],tags=[]
@@ -1420,35 +1511,144 @@ const tour=(()=>{
     }
     function box(x,y,z,w,h,d,face,side,top,edge,layer=0){
       const l=x-w/2,r=x+w/2,a=z-d/2,b=z+d/2,u=y+h
-      function panel(pts,color){faces.push({pts,color,edge,dist:Math.hypot(x-camera.x,z-camera.z)-layer})}
+      function panel(pts,color){faces.push({pts,color,edge,dist:Math.hypot(x+ox-dx,z-dz)-layer})}
       const front=camera.z<a?a:b
       if(camera.z<a||camera.z>b)panel([[l,y,front],[r,y,front],[r,u,front],[l,u,front]],face)
-      const end=camera.x<l?l:r
-      if(camera.x<l||camera.x>r)panel([[end,y,a],[end,y,b],[end,u,b],[end,u,a]],side)
-      const cap=1.8<y?y:u
-      if(1.8<y||1.8>u)panel([[l,cap,a],[r,cap,a],[r,cap,b],[l,cap,b]],top)
+      const end=dx-ox<l?l:r
+      if(dx-ox<l||dx-ox>r)panel([[end,y,a],[end,y,b],[end,u,b],[end,u,a]],side)
+      const cap=eye-oy<y?y:u
+      if(eye-oy<y||eye-oy>u)panel([[l,cap,a],[r,cap,a],[r,cap,b],[l,cap,b]],top)
     }
     function tag(link,x,y,z,text,tint){
       const v=toView([x,y,z])
-      if(v[2]<1||v[2]>32)return
+      if(v[2]<1||v[2]>45||(link!==activeBundle&&x!==0))return
       const [px,py]=pixel(v)
       tags.push({link,px,py,text,tint,depth:v[2]})
     }
     ctx.setTransform(ratio,0,0,ratio,0,0)
-    ctx.fillStyle='#0a1521';ctx.fillRect(0,0,width,height)
-    ctx.fillStyle='#112638';ctx.fillRect(0,horizon,width,height-horizon)
     targets.length=0
-    const end=(bundles.length-1)*gap+13
-    const lo=Math.max(-15,Math.floor(camera.z)-60),hi=Math.min(end,Math.ceil(camera.z)+60)
-    for(let i=lo;i<=hi;i++)shape([[-24,0,i],[24,0,i]],null,'#233d50')
-    for(let i=-24;i<=24;i++)shape([[i,0,lo],[i,0,hi]],null,Math.abs(i)===1?'#508296':'#233d50')
+    // Twilight over the valley. Parallax is tied to the head turn, never to a timer.
+    const skyline=horizon+height*.09+eye*focal/94
+    const sky=ctx.createLinearGradient(0,skyline-height*.48,0,skyline+height*.8)
+    for(const [at,color] of [[0,'#030c20'],[.25,'#122753'],[.4,'#3f6b9e'],[.48,'#f8a686'],[.62,'#173451'],[1,'#040f20']])sky.addColorStop(at,color)
+    ctx.fillStyle=sky;ctx.fillRect(0,0,width,height)
+    const wrap=(v,m)=>(v%m+m)%m
+    for(let i=0;i<110;i++){
+      const x=wrap(Math.sin(i*484.96)*8734-angle*focal,width),y=skyline-wrap(Math.cos(i*55.83)*3462,height*.56)
+      ctx.fillStyle=i%4?'#dcefff76':'#ffffff'
+      ctx.fillRect(x,y,1.3,1.3)
+    }
+    for(let k=0;k<3;k++){
+      const step=height*(.028+k*.006),shift=angle*focal+dx*(k+1)
+      ctx.beginPath();ctx.moveTo(0,height)
+      for(let i=Math.floor(shift/step);i<=Math.ceil((width+shift)/step);i++){
+        const ridge=.058*Math.sin(i*.27+k)+.056*Math.cos(i*.109)+.022*Math.sin(i*.962)+.012*Math.cos(i*3.13)
+        ctx.lineTo(i*step-shift,skyline+height*(k*.073+ridge))
+      }
+      ctx.lineTo(width,height);ctx.closePath()
+      const fog=ctx.createLinearGradient(0,skyline,0,skyline+height*.57)
+      fog.addColorStop(0,['#25446c','#183455','#0e2443'][k]);fog.addColorStop(1,'#09192c')
+      ctx.fillStyle=fog;ctx.fill()
+    }
+    // Fade the grid into the valley below the mountain silhouettes.
+    ctx.save()
+    ctx.beginPath();ctx.rect(0,skyline+height*.09,width,height);ctx.clip()
+    const lo=Math.max(-20,dz-82),hi=Math.min((bundles.length-1)*gap+25,dz+82)
+    for(let i=Math.ceil(lo/4);i<=hi/4;i++)shape([[-65,-3,i*4],[65,-3,i*4]],null,'#4279a31d')
+    for(let i=-16;i<=16;i++)shape([[i*4,-3,lo],[i*4,-3,hi]],null,'#4279a31d')
+    ctx.restore()
     const start=Math.max(0,Math.floor(lo/gap)),stop=Math.min(bundles.length-1,Math.ceil(hi/gap))
-    for(let i=start;i<=stop;i++){
+    const stations=[]
+    for(let i=start;i<=stop;i++)stations.push(i)
+    stations.sort((i,j)=>Math.abs(j*gap-dz)-Math.abs(i*gap-dz))
+    function bridge(from,to){
+      const n=Math.abs(from-dz)>36?6:14
+      function section(z){
+        const {x,y}=route(z)
+        return (u,h=0)=>[x+u,y+h,z]
+      }
+      for(let j=0;j<n;j++){
+        const a=section(from+(to-from)*j/n),b=section(from+(to-from)*(j+1)/n)
+        const span=(l,r,h,fill)=>shape([a(l,h),a(r,h),b(r,h),b(l,h)],fill,fill,.65)
+        span(-1.3,1.3,0,'#1c344b')
+        shape([a(-1.22),a(1.22)],null,'#47667d')
+        for(const s of [-1,1]){
+          const u=s*1.3
+          shape([a(u),a(u,-.28),b(u,-.28),b(u)],'#0b1c2c','#162c40')
+          span(s*1.21,s*1.29,.01,'#8de6ed')
+          if(j%2===0)shape([a(u),a(u,.14)],null,'#e1fcff',2)
+          span(s*.99,s*1.03,.01,'#457c9d')
+        }
+        if(j%3===1)shape([a(-.18,.02),section(from+(to-from)*j/n+.25)(0,.02),a(.18,.02)],null,'#97dfe9',1.6)
+      }
+    }
+    function landing(z,wire){
+      const corners=[[-5.7,-1.7],[5.7,-1.7],[6.4,-1],[6.4,1],[5.7,1.7],[-5.7,1.7],[-6.4,1],[-6.4,-1]]
+      const outline=h=>corners.map(([x,d])=>[x,h,z+d])
+      for(const s of [-1,1]){
+        const x=s*rackX
+        box(x,-oy-3,z,1.28,oy+2.42,1.36,'#102840','#0c1c32','#244362','#2d4960')
+        box(x,-oy-3,z,.075,oy+2.43,1.38,wire,'#253853',wire)
+        for(let h=2;h<oy+2;h+=2){
+          const front=z+Math.sign(dz-z)*.69
+          if(Math.abs(dz-z)>.69)box(x,h-oy-3,front,1.32,.08,.04,'#41647c','#25455f','#52778d')
+        }
+      }
+      flush()
+      const lower=outline(-.64),edge=outline(-.16),deck=outline(0)
+      for(let j=0;j<deck.length;j++){
+        const k=(j+1)%deck.length
+        const [x1,z1]=corners[j],[x2,z2]=corners[k]
+        if((x2-x1)*(dz-z-z1)>(z2-z1)*(dx-ox-x1))continue
+        shape([lower[j],lower[k],edge[k],edge[j]],'#0b1e33','#2e4a64')
+        shape([edge[j],edge[k],deck[k],deck[j]],'#31516b')
+      }
+      if(eye<oy){
+        shape(lower,'#0b1c2f','#2a4158')
+        return
+      }
+      shape(deck,'#162c40','#5c839d')
+      for(let j=-5;j<=5;j++)shape([[j,0,z-1.6],[j,0,z+1.6]],null,'#294356')
+      for(const s of [-1,1]){
+        shape([[1.25*s,0,z-1.7],[1.25*s,0,z+1.7]],null,'#76c2da',1.6)
+        for(const d of [-1,1]){
+          shape([[2*s,0,z+d*1.35],[5.55*s,0,z+d*1.35],[6*s,0,z+d*.9]],null,'#4c708a')
+          if((dz-z)*d>1.7)shape([[2*s,-.2,z+d*1.7],[5.55*s,-.2,z+d*1.7]],null,wire,2.4)
+        }
+      }
+    }
+    function flush(){
+      faces.sort((a,b)=>b.dist-a.dist)
+      for(const f of faces)shape(f.pts,f.color,f.edge)
+      faces.length=0
+    }
+    function halo(x,y,z,r,color,alpha){
+      const v=toView([x,y,z])
+      if(v[2]<.8)return
+      const [u,w]=pixel(v)
+      const radius=Math.min(170,r*focal/v[2])
+      const light=ctx.createRadialGradient(u,w,0,u,w,radius)
+      light.addColorStop(0,color);light.addColorStop(1,'transparent')
+      ctx.save()
+      ctx.globalCompositeOperation='lighter'
+      ctx.globalAlpha=alpha
+      ctx.fillStyle=light
+      ctx.fillRect(u-radius,w-radius,2*radius,2*radius)
+      ctx.restore()
+    }
+    const packetX=j=>((elapsed*.31+j/3)%1-.5)*8
+    for(const i of stations){
       const b=bundles[i],z=i*gap,active=b===activeBundle
+      if((centerX(i)-dx)*sin+(z-dz)*cos < -9)continue
+      ox=oy=0
+      if(z>=dz)bridge(z+1.7,z+(i===bundles.length-1?11:gap-1.7))
+      if(z<dz)bridge(z-(i===0?13:gap-1.7),z-1.7)
+      ox=centerX(i);oy=b.level
       const tint=node=>node.kind==='internet'?amber:node.kind==='unknown'?lilac:node===b.a?cyan:blue
-      const wire=active?catalog.get(productId(selected)).color:catalog.get([...b.products][0]).color
-      const port=active?$('port').textContent:[...b.ports][0]
+      const wire=catalog.get(productId(rows[b.row])).color
+      const port=b.channel
       const extra=b.ports.size>1?'  +'+(b.ports.size-1):''
+      landing(z,wire)
       for(const side of [-1,1]){
         const x=side*rackX,node=side<0?b.a:b.b,c=tint(node)
         shape([[0,.01,z],[x,.01,z]],null,c,active?4:2)
@@ -1459,9 +1659,13 @@ const tour=(()=>{
         }
         // Bricked gate posts and the illuminated inner edge.
         for(let k=0;k<8;k++)box(side*1.58,k*.36,z,.48,.35,.64,k%2?'#a44838':'#bf5843','#75332c','#e88b65','#632e26')
-        box(side*1.32,0,z,.045,2.88,.65,wire,wire,wire)
-        box(x,0,z,2,.14,1.95,'#335672','#254860',c)
+        box(side*1.32,0,z,.045,2.88,.65,wire,'#284955',wire)
+        box(side*1.58,0,z,.62,.18,.84,'#304058','#1b2b39','#4c667d',null,.3)
+        box(x,0,z,2.1,.14,2,'#335672','#254860','#264861',null,.01)
+        box(x,.14,z,2,.05,1.9,c,c,c,null,.02)
+        box(x,.19,z,1.92,.1,1.8,'#264058','#173048','#113147','#65859d',.03)
         if(node.kind==='internet'){
+          halo(x,1.55,z,1.65,c,.33)
           for(let k=0;k<3;k++){
             const loop=[]
             for(let j=0;j<=32;j++){
@@ -1476,11 +1680,15 @@ const tour=(()=>{
             shape(loop,null,c,1.5)
           }
         }else{
-          box(x,.15,z,1.65,2.7,1.44,'#1b364b','#234760','#477694','#7093ac')
+          box(x,.29,z,1.65,2.62,1.44,'#1b364b','#234760','#477694','#7093ac')
+          if(Math.abs(z-camera.z)<32){
+            box(x,2.92,z,1.74,.07,1.52,'#28435b','#2d4960','#527a97','#8aacbd',.05)
+            for(let k=0;k<8;k++)box(x,3,z-.43+k*.12,1,.01,.055,'#234463','#234463','#234463',null,1)
+          }
           if(Math.abs(z-camera.z)>.76&&Math.abs(z-camera.z)<32){
             const front=z+Math.sign(camera.z-z)*.73
             for(let j=0;j<7;j++){
-              const y=.3+j*.35
+              const y=.41+j*.35
               box(x,y,front,1.44,.28,.05,'#0c2032','#294155','#294155','#436681')
               box(x+.48,y+.11,front+Math.sign(camera.z-z)*.035,.22,.05,.01,c,c,c,null,.55)
               if(Math.abs(z-camera.z)<15){
@@ -1489,23 +1697,39 @@ const tour=(()=>{
             }
           }
         }
-        tag(b,x,3.16,z,(node.kind==='internet'?'Internet · ':node.kind==='unknown'?zoneNames.unknown+' · ':'')+node.name,c)
+        tag(b,x,3.55,z,(node.kind==='internet'?'Internet · ':node.kind==='unknown'?zoneNames.unknown+' · ':'')+node.name,c)
       }
       box(0,2.88,z,3.65,.42,.76,'#b4543e','#783a32','#ed9b73','#f09173')
       box(0,2.81,z,2.7,.07,.7,wire,wire,wire)
-      tag(b,0,3.1,z,port+extra,active?'#ffe37a':'#d6ecf9')
+      if(active){
+        for(const s of [-1,1])box(s*1.42,3.06,z,.44,.05,.79,'#ffdea4','#ffcb87','#fff4d8',null,1.5)
+      }
+      tag(b,0,active?3.1:3.85,z,port+extra,active?'#ffe37a':'#d6ecf9')
       for(let j=0;j<3;j++){
-        const x=((elapsed*.31+j/3)%1-.5)*8
+        const x=packetX(j)
         const c=tint(x<0?b.a:b.b)
         box(x,.08,z,.18,.18,.18,c,c,'#fff','#e6fbff')
       }
+      flush()
+      if(active){
+        for(const s of [-1,1]){
+          halo(s*1.32,2.78,z,.87,wire,.36)
+          halo(s*1.32,.12,z,.75,wire,.42)
+        }
+        for(let j=0;j<3;j++){
+          const x=packetX(j)
+          halo(x,.17,z,.62,tint(x<0?b.a:b.b),.76)
+        }
+      }
     }
-    faces.sort((a,b)=>b.dist-a.dist)
-    for(const f of faces)shape(f.pts,f.color,f.edge)
-    tags.sort((a,b)=>a.depth-b.depth)
+    ox=oy=0
+    const baseIndex=Math.floor(dz/gap)
+    bridge(baseIndex<0?-13:baseIndex*gap+1.7,baseIndex>=bundles.length-1?baseIndex*gap+11:(baseIndex+1)*gap-1.7)
+    tags.sort((a,b)=>Number(b.link===activeBundle)-Number(a.link===activeBundle)||a.depth-b.depth)
     for(const {link,px,py,text,tint,depth} of tags){
       if(px<0||px>width||py<50||py>height-64)continue
-      const size=clamp(16-depth*.25,11,15)
+      const size=link===activeBundle?14:12
+      if(link!==activeBundle && depth>16 && py>height*.55)continue
       ctx.font='600 '+size+'px system-ui'
       let name=text
       const max=Math.min(260,width*.25)
@@ -1516,33 +1740,38 @@ const tour=(()=>{
       }
       const w=ctx.measureText(name).width+18,x=clamp(px,w/2+5,width-w/2-5)
       const l=x-w/2,r=x+w/2,t=py-14,b=py+14
+      if(width>740&&height>290&&r>width-151&&t>height-182)continue
+      if(width>900&&height>290&&l<212&&t>height-150)continue
       if(targets.some(hit=>hit.l<r+4&&hit.r>l-4&&hit.t<b+3&&hit.b>t-3))continue
       targets.push({l,r,t,b,link})
-      ctx.fillStyle='#071621f5';ctx.strokeStyle=tint
+      ctx.fillStyle='#071621f5';ctx.strokeStyle=tint;ctx.lineWidth=1
       ctx.beginPath();ctx.roundRect(l,t,w,28,5);ctx.fill();ctx.stroke()
       ctx.fillStyle=tint;ctx.textAlign='center';ctx.textBaseline='middle'
       ctx.fillText(name,x,py)
     }
-    // Local plan, north is the increasing path number. The wedge tracks
-    // the camera even when the user turns away from the next gate.
+    // North is increasing route order. Project the same bends used for walking.
     if(width>740&&height>290){
-      const x=width-68,y=height-128
+      const x=width-85,y=height-128
       ctx.save()
-      ctx.beginPath();ctx.roundRect(x-48,y-54,96,108,8)
-      ctx.fillStyle='#061320e8';ctx.fill()
-      ctx.strokeStyle='#38556b';ctx.stroke();ctx.clip()
+      ctx.beginPath();ctx.roundRect(x-66,y-54,132,108,10)
+      ctx.fillStyle='#061320ed';ctx.fill()
+      ctx.lineWidth=1;ctx.strokeStyle='#38556b';ctx.stroke();ctx.clip()
+      ctx.translate(x,y)
+      ctx.beginPath()
+      for(let z=Math.max(-12,dz-25);z<=Math.min(dz+25,(bundles.length-1)*gap+10);z+=.4)ctx.lineTo(route(z).x*4,(dz-z)*2.25)
+      ctx.strokeStyle='#96cfe9';ctx.lineWidth=2;ctx.stroke()
       for(let i=start;i<=stop;i++){
-        const row=y-(i*gap-camera.z)*3.2
-        if(Math.abs(row-y)>55)continue
-        const b=bundles[i]
+        const row=(dz-i*gap)*2.25
+        if(Math.abs(row)>58)continue
+        const b=bundles[i],u=centerX(i)*4
         ctx.fillStyle=b===activeBundle?'#f8cb46':'#446781'
-        ctx.fillRect(x-29,row-1,58,2)
+        ctx.fillRect(u-19,row-1,38,2)
         for(const [side,node] of [[-1,b.a],[1,b.b]]){
           ctx.fillStyle=node.kind==='internet'?amber:node.kind==='unknown'?lilac:side<0?cyan:blue
-          ctx.fillRect(x+side*29-4,row-4,8,8)
+          ctx.fillRect(u+side*19-3,row-3,6,6)
         }
       }
-      ctx.translate(x+camera.x*6.4,y);ctx.rotate(camera.angle)
+      ctx.translate(dx*4,0);ctx.rotate(angle)
       ctx.fillStyle='#e7f6ff33';ctx.beginPath();ctx.moveTo(0,0);ctx.arc(0,0,23,-2.14,-1);ctx.fill()
       ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(0,-7);ctx.lineTo(5,5);ctx.lineTo(0,3);ctx.lineTo(-5,5);ctx.fill()
       ctx.restore()

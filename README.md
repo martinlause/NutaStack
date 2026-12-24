@@ -11,6 +11,8 @@ NutaStack combines NutaFlow, NutaDoc, NutAPI and NutaLLM in a desktop app or a s
 
 Open the flow diagram and select **3D → Walkthrough**. Each gate groups planned firewall rules for one directed pair of endpoints. The scene uses the selected products and filters. Packets illustrate the rules and do not measure traffic.
 
+The walkway curves between platforms. Higher port numbers put a platform higher up. A logarithmic scale keeps ports such as 53, 443 and 9440 distinguishable. A range uses its first port. Rules without a numeric port sit at the base. Choose a different port to change the height of that path. The elevation profile on larger screens marks your current path in yellow.
+
 - Click the scene, then move with WASD or the arrow keys. Drag to look around or turn with Q and E. Use the wheel or pinch to zoom.
 - Press M to jump to a path on the map. Page Up and Page Down step between paths. Touch controls are available on the scene.
 - Select a port to inspect its rule. Switch to **Single path** to isolate it. Orange globes identify Internet endpoints.
@@ -20,12 +22,12 @@ The home screen shows an ASCII Christmas tree. Grinch mode hides it across the s
 
 ## Standalone container
 
-[Docker setup, backup and updates (Deutsch)](START.md) · [Release downloads](https://github.com/martinlause/NutaStack/releases/tag/v0.6.4)
+[Docker setup, backup and updates (Deutsch)](START.md) · [Release downloads](https://github.com/martinlause/NutaStack/releases/tag/v0.6.5)
 
 Docker Compose v2 selects Linux AMD64 or ARM64 automatically. Run these commands from a new directory:
 
 ```sh
-curl -fL https://github.com/martinlause/NutaStack/releases/download/v0.6.4/compose.yaml -o compose.yaml
+curl -fL https://github.com/martinlause/NutaStack/releases/download/v0.6.5/compose.yaml -o compose.yaml
 docker compose pull
 docker compose up -d --wait
 docker compose exec nutastack cat /data/access-key

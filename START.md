@@ -8,6 +8,8 @@ Ein KI-Modell ist separat bereitzustellen. Clusterzugriffe benötigen eine Netzw
 
 Im Flow-Diagramm **3D-Ansicht → Rundgang** wählen. Jedes Tor bündelt die geplanten Firewallregeln für eine Richtung zwischen zwei Endpunkten. Die Szene übernimmt die Produktauswahl und die Filter. Die Pakete veranschaulichen die Regeln. Sie zeigen keinen gemessenen Datenverkehr.
 
+Geschwungene Stege verbinden die Plattformen. Je größer die Portnummer, desto höher liegt die Plattform. Durch die logarithmische Skala sind auch 53, 443 und 9440 gut zu unterscheiden. Bei Bereichen zählt der erste Port. Regeln ohne numerischen Port liegen auf der Grundebene. Wähle einen anderen Port, um die Höhe des Pfads zu ändern. Auf größeren Bildschirmen zeigt der gelbe Punkt im Höhenprofil den aktuellen Pfad.
+
 - In die Szene klicken und mit WASD oder den Pfeiltasten laufen. Zum Umsehen ziehen oder mit Q und E drehen. Zum Zoomen das Mausrad oder zwei Finger verwenden.
 - Mit M die Karte öffnen und direkt zu einem Pfad springen. Bild auf und Bild ab wechseln die Station. Auf Touchscreens gibt es dafür Schaltflächen.
 - Einen Port wählen und über **Einzelpfad** die Verbindung isolieren. Orange Globen kennzeichnen Internetziele.
@@ -25,7 +27,7 @@ Der Standardport 8080 muss frei sein.
 
 ```sh
 mkdir -p nutastack && cd nutastack
-curl -fL https://github.com/martinlause/NutaStack/releases/download/v0.6.4/compose.yaml -o compose.yaml
+curl -fL https://github.com/martinlause/NutaStack/releases/download/v0.6.5/compose.yaml -o compose.yaml
 docker compose pull
 docker compose up -d --wait
 docker compose exec nutastack cat /data/access-key
@@ -37,25 +39,25 @@ Den Schlüssel privat halten. Er gilt für den gesamten Datenbestand. Nach zwöl
 
 ### Aus einem Release-Archiv
 
-Unter [Releases](https://github.com/martinlause/NutaStack/releases/tag/v0.6.4) die Datei
+Unter [Releases](https://github.com/martinlause/NutaStack/releases/tag/v0.6.5) die Datei
 `compose.yaml`, das passende Image und die Datei `SHA256SUMS-containers.txt` in denselben Ordner laden.
 Das Image nicht entpacken.
 
 | Plattform des Docker-Hosts | Archiv |
 | --- | --- |
-| Linux auf Intel oder AMD, Intel-Mac, Windows x64 mit Docker Desktop | `nutastack-0.6.4-linux-amd64.tar.gz` |
-| Linux ARM64, Apple Silicon | `nutastack-0.6.4-linux-arm64.tar.gz` |
+| Linux auf Intel oder AMD, Intel-Mac, Windows x64 mit Docker Desktop | `nutastack-0.6.5-linux-amd64.tar.gz` |
+| Linux ARM64, Apple Silicon | `nutastack-0.6.5-linux-arm64.tar.gz` |
 
 Im Download-Ordner ausführen. Für ARM64 in der ersten Zeile `amd64` durch `arm64` ersetzen.
 Bei einem Prüffehler abbrechen.
 
 ```sh
 arch=amd64
-file="nutastack-0.6.4-linux-$arch.tar.gz"
+file="nutastack-0.6.5-linux-$arch.tar.gz"
 grep -F "  $file" SHA256SUMS-containers.txt | shasum -a 256 -c - &&
 grep -F '  compose.yaml' SHA256SUMS-containers.txt | shasum -a 256 -c - &&
 docker load -i "$file" &&
-docker tag nutastack-standalone:0.6.4 ghcr.io/martinlause/nutastack:0.6.4 &&
+docker tag nutastack-standalone:0.6.5 ghcr.io/martinlause/nutastack:0.6.5 &&
 docker compose up --pull never -d --wait &&
 docker compose exec nutastack cat /data/access-key
 ```
@@ -66,8 +68,8 @@ Im Checkout mit Dockerfile und compose.yaml ausführen.
 Der Build lädt das Basisimage, Debian-Pakete und Python-Abhängigkeiten und prüft die Anwendung mit temporären Daten.
 
 ```sh
-docker build -t nutastack-standalone:0.6.4 .
-NUTASTACK_IMAGE=nutastack-standalone:0.6.4 docker compose up --pull never -d --wait
+docker build -t nutastack-standalone:0.6.5 .
+NUTASTACK_IMAGE=nutastack-standalone:0.6.5 docker compose up --pull never -d --wait
 docker compose exec nutastack cat /data/access-key
 ```
 
@@ -92,7 +94,7 @@ docker compose run --rm --no-deps -T --entrypoint tar nutastack -C /data -czf - 
 docker compose start
 ```
 
-Die Compose-Datei verwendet standardmäßig die feste Version 0.6.4. Für ein Upgrade die Compose-Datei des neuen Releases verwenden oder in `.env` die gewünschte Image-Version als `NUTASTACK_IMAGE=ghcr.io/martinlause/nutastack:latest` festlegen. Anschließend diese Befehle ausführen.
+Die Compose-Datei verwendet standardmäßig die feste Version 0.6.5. Für ein Upgrade die Compose-Datei des neuen Releases verwenden oder in `.env` die gewünschte Image-Version als `NUTASTACK_IMAGE=ghcr.io/martinlause/nutastack:latest` festlegen. Anschließend diese Befehle ausführen.
 
 ```sh
 docker compose pull

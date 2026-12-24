@@ -17,7 +17,7 @@ def main() -> None:
         sys.stdout = startup_log
         sys.stderr = startup_log
         try:
-            print("NutaStack 0.6.4 Xmas 2026")
+            print("NutaStack 0.6.5 Xmas 2026")
             run(browser='--browser' in sys.argv)
         except Exception:
             traceback.print_exc(file=startup_log)
