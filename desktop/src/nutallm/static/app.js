@@ -391,7 +391,7 @@ function showTrendReports() {
 }
 
 function showSchedules() {
-  openModal("◷ Berichtsvorlagen & Zeitpläne", (body) => {
+  openModal("Berichtsvorlagen & Zeitpläne", (body) => {
     body.appendChild(el("p", "note", "Die Vorlagen speichern Abfrage, Cluster und Rhythmus. Diese Einzel-Pod-Version führt sie nicht automatisch im Hintergrund aus; starte die Vorlage manuell. Für echte automatische Zustellung braucht es einen separaten persistenten Scheduler."));
     const form = el("div", "schedule-form"), label = el("input"), prompt = el("input"), cadence = el("select"), add = el("button", "btn", "Vorlage speichern");
     label.placeholder = "Name, z. B. Montag Health-Check"; prompt.placeholder = "Abfrage, z. B. Health-Check für den Cluster";
@@ -817,6 +817,7 @@ function showEmpty() {
 
 // ---- Dialoge: Info, Protokoll ----------------------------------------------------------------------
 function openModal(title, build) {
+  $("modal").dataset.view = "";
   $("modal").dataset.dismissOnOutside = "true";
   $("modalTitle").textContent = title;
   const body = $("modalBody");
@@ -898,7 +899,10 @@ async function loadList() {
   ul.textContent = "";
   for (const c of list) {
     const li = el("li", c.id === convId ? "active" : "");
-    li.appendChild(el("span", "t", c.title));
+    const open = el("button", "t", c.title);
+    open.type = "button";
+    if (c.id === convId) open.setAttribute("aria-current", "true");
+    li.appendChild(open);
     const del = el("button", "del", "×");
     del.title = "Gespräch löschen";
     del.addEventListener("click", async (ev) => {
@@ -1010,7 +1014,7 @@ function showHistorySearch() {
 function showFavoritePicker() {
   api("favorites").then((items) => {
     if (!items.length) return showBanner("Noch keine Favoriten gespeichert.");
-    openModal("★ Schnellabfrage starten", (body) => {
+    openModal("Schnellabfrage starten", (body) => {
       items.forEach((item) => {
         const row = el("div", "favorite-picker-row");
         const run = el("button", "history-hit"); run.append(el("strong", "", item.label), el("small", "", item.prompt));
@@ -1408,10 +1412,11 @@ async function showTokens() {
   stop();
   let first;
   try { first = await api("usage"); } catch (e) { showBanner(e.message); return; }
-  openModal("⚡ Token-Verbrauch am NAI-Gateway", (b) => renderUsage(b, first));
+  openModal("Token-Verbrauch am NAI-Gateway", (b) => renderUsage(b, first));
+  $("modal").dataset.view = "tokens";
   const body = $("modalBody");
   usageTimer = setInterval(async () => {
-    if ($("modal").hidden || !$("modalTitle").textContent.startsWith("⚡")) { stop(); return; }
+    if ($("modal").hidden || $("modal").dataset.view !== "tokens") { stop(); return; }
     try { renderUsage(body, await api("usage")); } catch (e) { stop(); }
   }, 2000);
 }
@@ -1455,7 +1460,7 @@ async function loadTemplates() {
 async function showTemplates() {
   let list;
   try { list = await loadTemplates(); } catch (e) { showBanner(e.message); return; }
-  openModal("▦ Vorlagen", (b) => {
+  openModal("Vorlagen", (b) => {
     b.appendChild(el("p", "note", "Feste Verfahren für Aufgaben, die in einer Nutanix-Umgebung immer wieder vorkommen. Sie laufen ohne Sprachmodell (schnell, ohne Token). Lesende Schritte laufen sofort, jede Änderung geht über die Freigabe-Karte mit Vorschau. Das Ergebnis landet im Gespräch; danach kannst du Rückfragen stellen."));
     const grid = el("div", "tiles tpl-grid");
     for (const t of list) {
@@ -1486,7 +1491,7 @@ function creditLine(t) {
 function nutanixClusters() { return CLUSTERS.filter((c) => c.provider !== "vmware"); }
 
 function showTemplateForm(tpl, preset = {}) {
-  openModal("▦ " + tpl.title, (b) => {
+  openModal("" + tpl.title, (b) => {
     const back = el("button", "btn secondary small", "← Alle Vorlagen"); back.type = "button";
     back.addEventListener("click", showTemplates);
     b.appendChild(back);

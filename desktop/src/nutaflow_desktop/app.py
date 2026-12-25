@@ -21,7 +21,7 @@ from nutaflow_desktop.ai_providers import ProviderConnection, ProviderError, cal
 from nutaflow_desktop.config_store import AIConnection, ConfigStore, PrismProfile
 from nutaflow_desktop.desktop_update import DesktopUpdate
 from nutaflow_desktop.prism import PrismError, import_prism_central
-from nutaflow_desktop.projects import ProjectStore, sanitize_project
+from nutaflow_desktop.projects import ProjectStore, project_progress, sanitize_project
 
 
 class ProjectInput(BaseModel):
@@ -217,16 +217,12 @@ def create_app(
         from nutaflow_desktop.updates import CURRENT_TAG
 
         version = CURRENT_TAG.removeprefix("v")
-        information = f'''<details class="stack-version" data-no-i18n>
-          <summary aria-label="Über NutaStack" title="Über NutaStack">?</summary>
-          <div class="stack-version-panel">
-            <strong>NutaStack · X-Mas Edition</strong>
-            <p>Version <span class="stack-version-number">{version}</span></p>
-            <a href="/#software-updates" data-stack-version-updates>Software-Updates</a>
-          </div>
-        </details>'''
+        information = (
+            '<p class="side-version" data-no-i18n>NutaStack · X-Mas Edition '
+            f'<span class="stack-version-number">{version}</span></p>'
+        )
         nav = '<nav class="stack-navigation" aria-label="NutaStack">' + "".join(links) + information + "</nav>"
-        shell = '<link rel="stylesheet" href="/stack-shell.css"><link rel="stylesheet" href="/stack-extras.css"><script defer src="/stack-extras.js"></script><script defer src="/stack-season.js"></script>'
+        shell = '<link rel="stylesheet" href="/stack-shell.css"><link rel="stylesheet" href="/stack-side.css"><link rel="stylesheet" href="/stack-extras.css"><script defer src="/stack-extras.js"></script><script defer src="/stack-season.js"></script>'
         html = html.replace("<head>", "<head>" + language_script, 1).replace("</head>", shell + "</head>", 1)
         return re.sub(r"<body(?:\s[^>]*)?>", lambda match: match[0] + nav, html, count=1)
 
@@ -247,6 +243,7 @@ def create_app(
                         headers={'Cache-Control': 'private, max-age=604800'})
 
     @app.get('/stack-home.js')
+    @app.get('/stack-side.css')
     @app.get('/stack-extras.css')
     @app.get('/stack-extras.js')
     @app.get('/stack-season.js')
@@ -292,7 +289,7 @@ def create_app(
             from nutaflow_desktop.projects import utc_now
             activity = data["activity"]
             if not key or not isinstance(activity, str) or activity not in {
-                "home","diagram","hardware","rack","reconcile","foundation","options","rules",
+                "home","products","network","extract","diagram","hardware","rack","reconcile","foundation","options","rules",
                 "flowdiscovery","review","pcimport","doc","simulation","live"
             }:
                 raise HTTPException(422, "Invalid activity")
@@ -370,9 +367,11 @@ def create_app(
         active = next((p for p in projects if p["id"] == key), None)
         environment = ""
         source = "NutaFlow"
+        progress = {}
         if active:
             data = request.app.state.project_store.get(key)["data"]
             source = data.get("inputSource") or "NutaFlow"
+            progress = project_progress(data)
             environment = next((e.get("name", "") for e in data.get("environments") or []
                                 if isinstance(e, dict) and e.get("id") == data.get("activeEnvId")), "")
         for project in projects:
@@ -380,7 +379,7 @@ def create_app(
             history = matrix_file(project["id"])
             if history.exists():
                 project["matrix"] = json.loads(history.read_text())["revision"]
-        return {"projects": projects, "active": active, "environment": environment, "source":source,
+        return {"projects": projects, "active": active, "environment": environment, "source":source, "progress": progress,
                 "grinch": state.get("grinch", False),
                 "theme": state.get("theme", "auto"), "exports": state.get("exports", {}),
                 "templates": state.get("templates", {}).get(key, []) if active else []}
@@ -389,10 +388,8 @@ def create_app(
     async def stack_language_script(request: Request) -> Response:
         saved = language_path.read_text(encoding="utf-8").strip() if language_path.is_file() else None
         settings = json.dumps({"saved": saved if saved in language_codes else None})
-        script = (request.app.state.assets_path / "stack-language.js").read_text(encoding="utf-8")
-        script += "\n;" + (request.app.state.assets_path / "suite-text.js").read_text(encoding="utf-8")
-        script += "\n;" + (request.app.state.assets_path / "stack-motion.js").read_text(encoding="utf-8")
-        script += "\n;" + (request.app.state.assets_path / "workspace.js").read_text(encoding="utf-8")
+        parts = ("stack-language.js", "suite-text.js", "stack-motion.js", "stack-catalog.js", "stack-side.js", "workspace.js")
+        script = "\n;".join((request.app.state.assets_path / part).read_text(encoding="utf-8") for part in parts)
         return Response(f"window.nutaStackDesktopLanguage = {settings};\n{script}",
                         media_type="application/javascript", headers={"Cache-Control": "no-store"})
 

@@ -1,4 +1,3 @@
-.nf-desktop-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-left:auto}.nf-desktop-tools button{white-space:nowrap}
 /* NKP-only elements that need a backend this desktop build doesn't ship: the shared
    server-project row (and the standalone-download link nested inside it, confusing when
    you're already running the standalone app) and the Feature-Request board. Hidden rather
@@ -6,3 +5,76 @@
    (e.g. whoami() writing into #nfUser) keeps working without null-reference errors. */
 #nfServerCard,#btnFr,#frModal{display:none!important}
 .nf-desktop-dialog{border:1px solid var(--border,#334155);border-radius:14px;background:var(--panel,#111c27);color:var(--text,#eef2f6);width:min(920px,calc(100vw - 32px));max-height:88vh;padding:0;box-shadow:0 20px 70px #0009}.nf-desktop-dialog::backdrop{background:#000a}.nf-desktop-head{display:flex;justify-content:space-between;gap:16px;align-items:center;padding:18px 22px;border-bottom:1px solid var(--border,#334155)}.nf-desktop-head h2{margin:0;font-size:20px}.nf-desktop-body{padding:20px 22px;overflow:auto;max-height:calc(88vh - 68px)}.nf-desktop-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.nf-desktop-field{display:grid;gap:6px}.nf-desktop-field.wide{grid-column:1/-1}.nf-desktop-field label{font-size:12px;color:var(--muted,#9aa7b3);font-weight:700}.nf-desktop-field input,.nf-desktop-field select,.nf-desktop-field textarea{width:100%;box-sizing:border-box}.nf-desktop-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:16px}.nf-desktop-status{min-height:20px;margin-top:12px;color:var(--muted,#9aa7b3);font-size:13px}.nf-desktop-status.ok{color:var(--ok-text,#53d69b)}.nf-desktop-status.error{color:var(--err-text,#ff8a8a)}.nf-project-list{display:grid;gap:10px}.nf-project-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:13px;border:1px solid var(--border,#334155);border-radius:10px;background:var(--card-bg,#172431)}.nf-project-row strong,.nf-project-row small{display:block}.nf-project-row small{color:var(--muted,#9aa7b3);margin-top:4px}.nf-project-row .nf-desktop-actions{margin:0;justify-content:flex-end}.nf-ai-preview{display:grid;gap:8px;margin-top:14px}.nf-ai-item{display:flex;gap:9px;align-items:flex-start;padding:9px 11px;border:1px solid var(--border,#334155);border-radius:8px;background:var(--card-bg,#172431)}.nf-ai-item code{color:var(--brand2-text,#8bd5ff);overflow-wrap:anywhere}.nf-desktop-note{font-size:12px;line-height:1.5;color:var(--muted,#9aa7b3)}.nf-pc-profile{margin:12px 0;padding:12px;border:1px solid var(--border,#334155);border-radius:9px;background:var(--panel2,#172431)}.nf-pc-profile .fexgrid{margin-top:8px}@media(max-width:680px){.nf-desktop-grid{grid-template-columns:1fr}.nf-desktop-field.wide{grid-column:auto}.nf-project-row{grid-template-columns:1fr}.nf-project-row .nf-desktop-actions{justify-content:flex-start}}
+
+/* The shared sidebar and the page head replace the tool's own header, menu and page titles. */
+html[data-suite=NutaFlow][data-shell=side] :is(body>header,#sideNav,.nf-hero,#flowStrip) {display:none!important}
+#page-home>* {display:none!important}
+#mainContent[data-feature=products] #page-home>:is(#sec-products,#sec-backup),
+#mainContent[data-feature=network] #page-home>#sec-network,
+#mainContent[data-feature=extract] #page-home>#sec-ai:not([hidden]),
+#mainContent[data-feature=extract] #page-home:has(>#sec-ai[hidden])>.nf-ai-missing {display:block!important}
+:is(#page-hardware,#page-options,#page-rules,#page-flowdiscovery,#page-pcimport)>.card>h2,
+:is(#page-hardware,#page-rules)>.card>.nf-section-intro,
+:is(#page-rack,#page-review) .nf-workspace-head>div:first-child,
+:is(#rcBox,#fmBox)>.row:first-child,
+#diagramCard .nf-diag-head>div:first-child,
+:is(#rackSaveProject,#reviewSave) {display:none!important}
+html[data-suite=NutaFlow] #mainContent>.nf-envs {display:none; align-items:center; gap:12px; margin:0 0 16px; padding:0; background:none; border:0}
+html[data-suite=NutaFlow] #mainContent:is([data-feature=products],[data-feature=network],[data-feature=extract],[data-feature=rules])>.nf-envs {display:flex}
+@media (max-width:600px) {html[data-suite=NutaFlow] #mainContent>.nf-envs>h2 {display:none}}
+.nf-envs>h2 {margin:0!important; font:600 14px/1.4 var(--suite-font)!important; flex:none}
+.nf-envs>h2 small {display:none}
+html[data-suite=NutaFlow] .nf-envs .envtabs {margin:0; gap:6px}
+html[data-suite=NutaFlow] #mainContent .nf-envs .envtab {padding:0 4px 0 10px; min-height:36px}
+html[data-suite=NutaFlow] #mainContent .nf-envs .envname {min-height:0; padding:4px; border:0; background:none; font-size:14px}
+.nf-ai-missing {margin:0; padding:20px; border:1px dashed var(--suite-control-line); border-radius:var(--suite-radius); font:500 15px/1.5 var(--suite-font)}
+.nf-ai-missing a {font-weight:650; color:var(--suite-action)}
+#sec-products>h2,#sec-network>h2 {font-size:0!important; margin:0 0 14px}
+#sec-products>h2 {display:none!important}
+#sec-network>h2 small {margin:0!important; line-height:1.45}
+html[data-suite=NutaFlow] #mainContent .field:not(#roleInputs .field) {background:none; border:0}
+#mainContent:not([data-feature=products],[data-feature=rules]) .footer,
+body:not(:has(#mainContent:is([data-feature=products],[data-feature=rules]))) .footer {display:none!important}
+
+/* Review: one row per topic */
+html[data-suite=NutaFlow] #reviewList .nf-review-item {align-items:start}
+#reviewList .nf-review-dot {margin-top:6px}
+#reviewList .nf-review-item.info .nf-review-dot {background:none; box-shadow:inset 0 0 0 1.5px var(--suite-muted)}
+#reviewList .nf-review-item :is(p,li,summary) {font:500 14px/1.45 var(--suite-font); color:var(--suite-muted)}
+#reviewList ul {margin:4px 0 0; padding-inline-start:18px}
+#reviewList summary {margin-top:6px; min-height:24px; cursor:pointer; color:var(--suite-ink); font-weight:600}
+
+/* Rack plan: the plan first, its settings beside it */
+.nf-rack-empty {margin:0; padding:20px; border:1px dashed var(--suite-control-line); border-radius:var(--suite-radius); font:500 15px/1.5 var(--suite-font)}
+#rackPreview {margin-top:0!important}
+#rackPreview>.row {display:none!important}
+#page-rack .nf-rack-shell {display:flex; flex-direction:column-reverse; align-items:stretch}
+#page-rack .nf-workspace-head {display:none}
+html[data-suite=NutaFlow] #page-rack .nf-rack-side {position:static; display:flex; flex-wrap:wrap; align-items:end; gap:8px 14px; padding:0; border:0; background:none}
+#page-rack .nf-rack-side :is(h3,p) {display:none}
+#page-rack .nf-rack-side label {margin:0}
+#page-rack .nf-rack-side label:has(select) {flex:0 1 200px}
+#page-rack .nf-rack-side>.btn {width:auto; margin:0}
+#page-rack #rackOpenFoundation {margin-inline-start:auto}
+#page-rack .nf-rack-side label.toggle {min-height:var(--suite-control-height); display:flex; align-items:center}
+
+/* Exports, sorted by who gets the file */
+html[data-suite][data-stack-mode][data-stack-mode] body #sec-export {background:none; border:0; padding:8px 0 0}
+#sec-export>.field {max-width:420px}
+.nf-outputs {display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:20px 28px; margin-top:18px}
+.nf-outputs h3 {margin:0 0 10px; font:600 15px/1.3 var(--suite-font); color:var(--suite-ink)}
+.nf-outputs section>div {margin-bottom:14px}
+.nf-outputs p {margin:5px 0 0; font:500 14px/1.4 var(--suite-font); color:var(--suite-muted)}
+.nf-outputs :is(.btn,.menu-wrap) {width:100%}
+.nf-outputs .btn {justify-content:flex-start; text-align:start}
+#sec-export>.row[hidden] {display:none}
+
+@media (min-width:1360px) {
+  html[data-suite=NutaFlow] #page-diagram #diagramCard .diagbar {flex-wrap:nowrap}
+  html[data-look=neo] #page-diagram .nf-diag-search {flex-basis:200px; min-width:150px}
+  html[data-look=neo] #page-diagram .nf-diag-select-wrap {flex:0 1 170px}
+}
+@media (min-width:901px) and (max-width:1300px) {
+  #page-rules .rule-filters {grid-template-columns:repeat(4,minmax(0,1fr))}
+  #page-rules .rule-filters>input {grid-column:1/-1}
+}

@@ -1,23 +1,18 @@
 (() => {
 function init(){
-  const context=document.querySelector('.stack-navigation .stack-context');
-  if(!context||context.querySelector('.stack-more'))return;
+  const menu=document.querySelector('.stack-navigation .stack-more');
+  if(!menu||document.getElementById('btnGame'))return;
   const t=(de,en)=>window.suiteText(de,en);
-  const menu=document.createElement('details');menu.className='stack-more';
-  menu.innerHTML='<summary aria-label="Weitere Optionen" title="Weitere Optionen">⋯</summary><div class="stack-more-menu"><a id="btnGame" href="/#minigames">Minigames</a><a id="btnHelp" href="/#technical-details">Technische Details</a><a id="stack-workflow-lab" href="/nutaflow/#workflow-lab">NutaFlow Workflow-Lab</a></div>';
-  context.append(menu);
-  function positionMenu(){
-    const box=menu.querySelector('.stack-more-menu');
-    box.style.top=matchMedia('(max-width:660px)').matches ? (menu.querySelector('summary').getBoundingClientRect().bottom+8)+'px' : '';
-  }
-  menu.addEventListener('toggle',()=>{if(menu.open)positionMenu()});
-  window.addEventListener('resize',()=>{if(menu.open)positionMenu()});
+  const links=document.createElement('div');
+  links.className='stack-more-links';
+  links.innerHTML='<a id="btnGame" href="/#minigames"></a><a id="btnHelp" href="/#technical-details"></a><a id="stack-workflow-lab" href="/nutaflow/#workflow-lab">NutaFlow Workflow-Lab</a><a id="btnUpdates" href="/#software-updates"></a>';
+  const version=menu.querySelector('.side-version');
+  version?version.before(links):menu.querySelector('.stack-more-menu').append(links);
   window.dispatchEvent(new CustomEvent('nutastack-extras-ready'));
   function translate(){
-    const title=t('Weitere Optionen','More options');
-    menu.querySelector('summary').setAttribute('aria-label',title);menu.querySelector('summary').title=title;
     document.getElementById('btnGame').textContent=t('Minispiele','Minigames');
     document.getElementById('btnHelp').textContent=t('Technische Details','Technical details');
+    document.getElementById('btnUpdates').textContent=t('Software-Updates','Software updates');
   }
   translate();window.addEventListener('nutastack-language-change',translate);
   menu.addEventListener('click',event=>{if(event.target.closest('a,button'))menu.open=false});

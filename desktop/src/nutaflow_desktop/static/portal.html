@@ -12,9 +12,8 @@
     <header class="overview">
       <div>
         <h1 data-portal-label="title">Arbeitsbereich</h1>
-        <p class="lead" data-portal-label="intro">Öffne ein Werkzeug oder verbinde dich mit Prism Central.</p>
+        <section class="current" id="current-project" aria-live="polite"></section>
       </div>
-      <button type="button" class="finder-open" id="findTool"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg><span data-suite-de="Werkzeug oder Projekt suchen" data-suite-en="Find a tool or project">Werkzeug oder Projekt suchen</span><kbd>Ctrl K</kbd></button>
       <div class="stack-language">
         <label for="stack-language" data-portal-label="language">Sprache</label>
         <select id="stack-language" data-stack-language></select>
@@ -31,10 +30,6 @@
         <button class="grinch-toggle" type="button" role="switch" aria-checked="false" hidden></button>
       </section>
     </header>
-    <div class="notice-actions">
-      <p data-suite-de="Neu in NutaDoc: Aus einem Snapshot wird ein Übergabepaket für den Kunden." data-suite-en="New in NutaDoc: turn a snapshot into a customer handover package.">Neu in NutaDoc: Aus einem Snapshot wird ein Übergabepaket für den Kunden.</p>
-      <a href="/nutadoc/" data-suite-de="Übergabe vorbereiten" data-suite-en="Prepare handover">Übergabe vorbereiten</a>
-    </div>
     <div class="workspace">
       <div class="bay">
       <section class="rack" aria-labelledby="tools-title">
@@ -42,23 +37,23 @@
         <ul class="tool-list">
           <li data-tool="flow">
             <button type="button" class="unit-grip"><svg viewBox="0 0 12 20" aria-hidden="true"><path d="M3 3v14M9 3v14"/></svg></button>
-            <a class="tool" href="/nutaflow/"><h3>NutaFlow</h3><p data-portal-label="flowDescription">Firewall-Regeln planen, Netzwerke prüfen und Racks belegen.</p></a>
+            <div class="unit"><a class="tool" href="/nutaflow/"><h3>NutaFlow</h3><p data-portal-label="flowDescription">Firewall-Regeln planen, Netzwerke prüfen und Racks belegen.</p></a><div class="unit-ports"></div></div>
           </li>
           <li data-tool="doc">
             <button type="button" class="unit-grip"><svg viewBox="0 0 12 20" aria-hidden="true"><path d="M3 3v14M9 3v14"/></svg></button>
-            <a class="tool" href="/nutadoc/"><h3>NutaDoc</h3><p data-portal-label="docDescription">Berichte und Excel-Inventare mit NutaView erstellen.</p></a>
+            <div class="unit"><a class="tool" href="/nutadoc/"><h3>NutaDoc</h3><p data-portal-label="docDescription">Berichte und Excel-Inventare mit NutaView erstellen.</p></a><div class="unit-ports"></div></div>
           </li>
           <li data-tool="api">
             <button type="button" class="unit-grip"><svg viewBox="0 0 12 20" aria-hidden="true"><path d="M3 3v14M9 3v14"/></svg></button>
-            <a class="tool" href="/nutapi/"><h3>NutAPI</h3><p data-portal-label="apiDescription">Abfragen simulieren oder Prism Central nur lesend abfragen.</p></a>
+            <div class="unit"><a class="tool" href="/nutapi/"><h3>NutAPI</h3><p data-portal-label="apiDescription">Abfragen simulieren oder Prism Central nur lesend abfragen.</p></a><div class="unit-ports"></div></div>
           </li>
           <li data-tool="llm">
             <button type="button" class="unit-grip"><svg viewBox="0 0 12 20" aria-hidden="true"><path d="M3 3v14M9 3v14"/></svg></button>
-            <a class="tool" href="/nutallm/"><h3>NutaLLM</h3><p data-suite-de="Support-Assistent mit deiner KI-Anbindung oder lokalem Ollama." data-suite-en="Support assistant using your AI connection or local Ollama.">Support-Assistent mit deiner KI-Anbindung oder lokalem Ollama.</p></a>
+            <div class="unit"><a class="tool" href="/nutallm/"><h3>NutaLLM</h3><p data-suite-de="Support-Assistent mit deiner KI-Anbindung oder lokalem Ollama." data-suite-en="Support assistant using your AI connection or local Ollama.">Support-Assistent mit deiner KI-Anbindung oder lokalem Ollama.</p></a><div class="unit-ports"></div></div>
           </li>
         </ul>
       </section>
-      <details class="connection" data-port="prism">
+      <details class="connection" id="prism-connection" data-port="prism">
         <summary id="prism-title">Prism Central <span id="prism-status" role="status"></span></summary>
         <form id="shared-prism">
           <label class="field field-wide"><span data-portal-label="profile">Profil</span><select name="profile"><option value="" data-portal-label="oneTime">Einmalige Verbindung</option></select></label>
@@ -89,7 +84,7 @@
     </details>
         <svg class="cables" aria-hidden="true"></svg>
       </div>
-      <aside class="projects">
+      <aside class="projects" id="projects">
         <div id="recent-projects"></div>
         <div class="project-tools">
           <button type="button" id="saveAll" data-suite-de="Projekte sichern" data-suite-en="Back up projects">Projekte sichern</button>
@@ -98,11 +93,6 @@
         </div>
       </aside>
     </div>
-    <dialog class="finder" id="finder" aria-labelledby="finder-title">
-      <h2 id="finder-title" class="sr-only" data-suite-de="Werkzeug oder Projekt suchen" data-suite-en="Find a tool or project">Werkzeug oder Projekt suchen</h2>
-      <input type="text" id="term" autocomplete="off">
-      <div id="hits"></div>
-    </dialog>
     <dialog class="rescue" id="rescueGame" aria-labelledby="rescue-title">
       <h2 id="rescue-title">Save the Cluster</h2>
       <p data-suite-de="Bringe alle Nodes online. Ein Klick schaltet auch die direkten Nachbarn um." data-suite-en="Bring every node online. A click also switches the direct neighbours.">Bringe alle Nodes online. Ein Klick schaltet auch die direkten Nachbarn um.</p>

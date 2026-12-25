@@ -29,6 +29,12 @@
     svg.setAttribute('aria-hidden','true');
     svg.classList.add('stack-icon');
     svg.append(path);
+    if(name==='NutaStack'){
+      const star=document.createElementNS(svg.namespaceURI,'path');
+      star.setAttribute('d','M12 -5v5M9.5 -2.5h5');
+      star.classList.add('edition-star');
+      svg.append(star);
+    }
     return svg;
   }
   function navigation(){
@@ -46,6 +52,12 @@
     if(!nkp)tools.NutaLLM='/nutallm/';
     const current=Object.keys(tools).find(name=>name!=='NutaStack' && location.pathname.startsWith(tools[name]))||'NutaStack';
     document.documentElement.dataset.suite=current;
+    for(const tool of document.querySelectorAll('.tool-list .tool')){
+      const name=tool.querySelector('h3').textContent;
+      if(icons[name])tool.prepend(icon(name));
+    }
+    // The desktop builds its sidebar in stack-side.js once the project state is known.
+    if(window.StackSide)return nav;
     const links=el('div');
     links.className='stack-links';
     for(const [name,url] of Object.entries(tools)){
@@ -53,23 +65,12 @@
       a.href=url;
       a.dataset.tool=name;
       if(name===current)a.setAttribute('aria-current','page');
-      const mark=icon(name);
-      if(name==='NutaStack'){
-        const star=document.createElementNS(mark.namespaceURI,'path');
-        star.setAttribute('d','M12 -5v5M9.5 -2.5h5');
-        star.classList.add('edition-star');
-        mark.append(star);
-      }
-      a.prepend(mark);
+      a.prepend(icon(name));
       links.append(a);
     }
     const version=nav.querySelector('.stack-version');
     nav.replaceChildren(links);
     if(version)nav.append(version);
-    for(const tool of document.querySelectorAll('.tool-list .tool')){
-      const name=tool.querySelector('h3').textContent;
-      if(icons[name])tool.prepend(icon(name));
-    }
     return nav;
   }
   function preferences(bar,mode,picker,info){
@@ -85,12 +86,6 @@
       };
     }
     if(language)bar.append(select);
-    if(window.nutaStackDesktopLanguage){
-      const ai=label('a','KI-Anbindung','AI connection');
-      ai.href='/#ai-settings';
-      ai.className='suite-ai';
-      bar.append(ai);
-    }
     function translate(){
       if(language)select.value=language.get();
       select.setAttribute('aria-label',t('Sprache','Language'));
@@ -141,6 +136,7 @@
     if(!nav)return;
     const data = await state || {projects:[],templates:[],theme:'auto'};
     const {projects,active,environment} = data;
+    const side = window.StackSide;
     if (typeof data.grinch === 'boolean') {
       document.documentElement.toggleAttribute('data-grinch', data.grinch);
       try { localStorage.setItem('nutastack_grinch',data.grinch?'on':'off'); } catch {}
@@ -154,7 +150,8 @@
     picker.add(new Option(t('Kein Projekt','No project'),''));
     for(const p of projects) picker.add(new Option(p.name,p.id));
     picker.value = id;
-    const info = el('span', [environment,active && (data.source||'NutaFlow'),active && new Date(active.updated_at).toLocaleString()].filter(Boolean).join(' · '));
+    const stamp = (project,...parts) => [...parts,new Date(project.updated_at).toLocaleString(window.NutaStackLanguage?.htmlLang(),{dateStyle:'short',timeStyle:'short'})].filter(Boolean).join(' · ');
+    const info = el('span', active ? stamp(active,environment,data.source||'NutaFlow') : '');
     picker.className='suite-project';
     info.className='suite-info';
     info.setAttribute('role','status');
@@ -166,14 +163,14 @@
       id=current.active.id;
       if(![...picker.options].some(o=>o.value===id))picker.add(new Option(current.active.name,id));
       picker.value=id;
-      info.textContent=[current.environment,current.source||'NutaFlow',new Date(current.active.updated_at).toLocaleString()].filter(Boolean).join(' · ');
+      info.textContent=stamp(current.active,current.environment,current.source||'NutaFlow');
     });
     picker.onchange = async () => {
       const next = picker.value;
       picker.value = id;
       if(window.stackBeforeSwitch){
         if(!await window.stackBeforeSwitch())return;
-      }else if(!confirm(t('Projekt wechseln? Ungespeicherte Eingaben gehen verloren.','Switch projects? Unsaved edits will be lost.')))return;
+      }else if(location.pathname!=='/' && !confirm(t('Projekt wechseln? Ungespeicherte Eingaben gehen verloren.','Switch projects? Unsaved edits will be lost.')))return;
       try { await save(next); location.reload(); } catch(err) { info.textContent = err.message; }
     };
     const mode = el('select');
@@ -198,8 +195,10 @@
     mode.className='suite-mode';
     bar.append(mode);
     preferences(bar,mode,picker,info);
+    if(side)side.mount({nav,bar,picker,info,mode,data,language:bar.querySelector('.suite-language'),version:document.querySelector('.side-version'),icons:icon});
     window.dispatchEvent(new CustomEvent('nutastack-shell-ready'));
-    if(byId('simulate') || byId('all-pages')){
+    // The sidebar lists both modes.
+    if(!side && (byId('simulate') || byId('all-pages'))){
       const switching=el('div');
       switching.className='suite-query-mode';
       const simulation=label('a','Simulation','Simulation');
@@ -221,10 +220,12 @@
     if(byId('simulate'))activity('simulation');
     if(byId('all-pages'))activity('live');
     if(location.pathname.startsWith('/nutadoc/'))activity('doc');
-    window.addEventListener('stack-task',event=>activity(event.detail));
+    window.addEventListener(side?'stack-feature':'stack-task',event=>{if(!side||side.tool?.key==='flow')activity(event.detail);});
     nav.addEventListener('click',async event=>{
       const link=event.target.closest('a');
       if(!link||!window.stackBeforeSwitch||event.ctrlKey||event.metaKey)return;
+      // Another function of the same page. Nothing is unloaded.
+      if(link.hash && link.pathname===location.pathname)return;
       event.preventDefault();
       if(await window.stackBeforeSwitch())location.assign(link.href);
     });
@@ -234,12 +235,14 @@
       empty.className='stack-recent';
       const start=label('a','Noch keine Projekte. Das erste beginnt in NutaFlow.','No projects yet. The first one starts in NutaFlow.');
       start.href='/nutaflow/';
+      if(side)start.onclick=event=>{event.preventDefault();side.newProject();};
       empty.append(label('h2','Projekte','Projects'),start);
       byId('recent-projects').append(empty);
     }
     if(byId('tools') && location.pathname.startsWith('/nutastack/'))setupToolSearch(byId('tools'));
     if(byId('simulate')) setupQueries(data);
     window.addEventListener('stack-environment',e=>{
+      if(side)return;
       info.textContent=e.detail+' · NutaFlow';
     });
     if(byId('all-pages')) {
@@ -266,8 +269,8 @@
     const desktop=Boolean(window.nutaStackDesktopLanguage);
     const section=el('section');
     section.className='stack-recent';
-    section.append(label('h2','Weiterarbeiten','Resume'));
-    const pages=()=>({home:'NutaFlow',diagram:t('Diagramm','Diagram'),hardware:'Hardware',rack:'Rack',rules:'Matrix',
+    section.append(desktop?label('h2','Projekte','Projects'):label('h2','Weiterarbeiten','Resume'));
+    const pages=()=>({home:'NutaFlow',products:t('Produkte','Products'),network:t('Netzwerk-Werte','Network values'),extract:t('Aus Text übernehmen','Extract from text'),diagram:t('Diagramm','Diagram'),hardware:'Hardware',rack:'Rack',rules:'Matrix',
       foundation:'Foundation',options:t('Optionen','Options'),reconcile:t('Abgleich','Reconcile'),review:'Review',flowdiscovery:'Discovery',
       pcimport:'Prism Central',doc:'NutaDoc',simulation:'NutAPI',live:'NutAPI Live'});
     const routes={doc:'/nutadoc/',simulation:'/nutapi/',live:'/nutapi/live/'};
@@ -275,7 +278,8 @@
     const schedule=[...projects].sort((a,b)=>Number(b.id===id)-Number(a.id===id)||Date.parse(b.activity?.time||b.updated_at)-Date.parse(a.activity?.time||a.updated_at));
     const stale=(p,stamp)=>stamp && stamp!==p.updated_at;
     const metrics=[
-      [label('span','Projekte','Projects'),list=>list.length,true],
+      // On the desktop the list below shows every project under the same heading.
+      ...(desktop?[]:[[label('span','Projekte','Projects'),list=>list.length,true]]),
       [label('span','Zu prüfen','Review'),list=>list.filter(p=>stale(p,data.exports[p.id])||stale(p,p.matrix)).length],
       [el('span','NutaDoc'),list=>list.filter(p=>data.exports[p.id]).length],
       [el('span','Matrix'),list=>list.filter(p=>p.matrix).length],
@@ -318,7 +322,16 @@
       download.download=p.name+'.json';
       const remove=label('button','Löschen','Delete');
       remove.type='button';
-      actions.append(download,remove);
+      const rename=label('button','Umbenennen','Rename'),copy=label('button','Duplizieren','Duplicate');
+      const change=async(path,method,data)=>{
+        const response=await fetch('/api/desktop/projects/'+encodeURIComponent(p.id)+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+        if(!response.ok)throw Error('projects');
+        location.reload();
+      };
+      rename.type=copy.type='button';
+      rename.onclick=()=>window.StackSide.askName({title:t('Projekt umbenennen','Rename project'),confirm:t('Umbenennen','Rename'),value:p.name,action:name=>change('','PUT',{name})});
+      copy.onclick=()=>change('/duplicate','POST',{}).catch(()=>motion.toast(t('Projektzugriff fehlgeschlagen.','Could not access the projects.'),{kind:'error'}));
+      actions.append(rename,copy,download,remove);
       const more=el('button','⋯');
       more.type='button';
       more.className='row-more';
@@ -377,6 +390,7 @@
     for(const [i,p] of schedule.entries()){
       const row=el('div'),track=el('div'),page=p.activity?.page||'home';
       row.className='stack-activity';
+      if(p.id===id)row.dataset.active='';
       track.className='row-track';
       const open=async target=>{
         try{await save(p.id);location.assign(routes[target]||'/nutaflow/#'+target);}

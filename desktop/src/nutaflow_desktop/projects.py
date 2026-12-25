@@ -25,6 +25,20 @@ def sanitize_project(value: Any) -> Any:
     return value
 
 
+def project_progress(data: dict[str, Any]) -> dict[str, int]:
+    """Count what a NutaFlow project already holds. The start page derives the next step from it."""
+
+    def mapping(value: Any) -> dict[str, Any]:
+        return value if isinstance(value, dict) else {}
+
+    snapshots = [mapping(entry.get("snapshot")) for entry in data.get("environments") or [] if isinstance(entry, dict)]
+    snapshots = snapshots or [data]
+    products = {name for snapshot in snapshots for name, chosen in mapping(snapshot.get("productsOn")).items() if chosen}
+    values = sum(bool(str(value or "").strip()) for snapshot in snapshots for value in mapping(snapshot.get("values")).values())
+    rules = data.get("firewallMatrixRows")
+    return {"products": len(products), "values": values, "rules": len(rules) if isinstance(rules, list) else 0}
+
+
 def utc_now() -> str:
     return datetime.now(UTC).isoformat(timespec="microseconds")
 

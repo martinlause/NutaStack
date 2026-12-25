@@ -1,0 +1,219 @@
+/* Desktop shell: sidebar, search and the page heads. Colours and type come from stack-shell.css. */
+html[data-shell=side] {--side:272px; scroll-padding-top:16px}
+html[data-shell=side][data-side-slim] {--side:64px}
+html[data-shell=side] body {padding-inline-start:var(--side)}
+html[data-shell=side] .stack-navigation {
+  position:fixed; inset:0 auto 0 0; z-index:90; width:var(--side); height:100dvh; padding:0;
+  display:block; border:0; border-inline-end:1px solid var(--suite-line); font:500 14px/1.35 var(--suite-font);
+}
+.side-panel {display:flex; flex-direction:column; height:100%; min-height:0}
+.side-bar,.side-shade {display:none}
+.stack-navigation :is(.side-panel,.side-bar) a {color:inherit; text-decoration:none}
+.stack-navigation :is(.side-panel,.side-bar) button {font:inherit; color:inherit; background:none; border:0; cursor:pointer}
+.side-head,.side-bar {align-items:center; gap:4px}
+.side-head {display:flex; flex:none; padding:10px 8px 6px 14px}
+.side-brand {display:flex; align-items:center; gap:10px; flex:1; min-width:0; min-height:36px; font:650 18px/1.2 var(--suite-font)}
+.side-brand .stack-icon {width:22px; height:22px}
+html[data-suite]:not([data-grinch]) .side-brand .stack-icon {color:var(--suite-ok); overflow:visible}
+.stack-navigation :is(.side-slim,.side-manage,.side-new,.side-toggle,.side-menu,.side-quick) {
+  display:grid; place-items:center; flex:none; width:34px; height:34px; padding:0; border-radius:var(--suite-radius); color:var(--suite-muted);
+}
+.stack-navigation :is(.side-slim,.side-manage,.side-new,.side-toggle,.side-menu,.side-quick):hover {background:var(--suite-raised); color:var(--suite-ink)}
+
+/* Project and its save state */
+.side-project {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 2px; align-items:center; flex:none; padding:4px 8px 4px 12px}
+.side-project-head {display:flex; grid-column:2; grid-row:1}
+.side-label {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+html[data-suite] .stack-navigation select {
+  width:100%; min-width:0; height:36px; margin:0; padding:0 8px; font:600 14px/1.3 var(--suite-font); text-overflow:ellipsis;
+  color:var(--suite-ink); background-color:var(--suite-field); border:1px solid var(--suite-line); border-radius:var(--suite-radius); cursor:pointer;
+}
+html[data-suite] .stack-navigation select:hover {border-color:var(--suite-muted)}
+.side-project .suite-info {
+  grid-column:1/-1; padding:3px 2px 0; font-size:12px; color:var(--suite-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.side-project .suite-info:empty {display:none}
+.side-project .suite-info[data-state=saved]::before,.side-project .suite-info[data-state=busy]::before,.side-project .suite-info[data-state=open]::before {
+  content:""; display:inline-block; width:7px; height:7px; margin-inline-end:6px; border-radius:50%; background:var(--suite-ok);
+}
+.side-project .suite-info[data-state=busy]::before {background:var(--suite-muted)}
+.side-project .suite-info[data-state=open]::before {background:none; box-shadow:inset 0 0 0 1.5px var(--suite-bad)}
+.stack-navigation .side-project .side-save {
+  grid-column:1/-1; min-height:34px; margin:4px 4px 2px 0; border:1px solid var(--suite-action); border-radius:var(--suite-radius); font-weight:600;
+}
+.stack-navigation .side-project .side-save:hover {background:var(--suite-selected)}
+
+.stack-navigation .side-find {
+  display:flex; align-items:center; gap:8px; flex:none; min-height:36px; margin:6px 12px 8px; padding:0 8px; text-align:start;
+  color:var(--suite-muted); border:1px solid var(--suite-line); border-radius:var(--suite-radius); background:var(--suite-field);
+}
+.stack-navigation .side-find:hover {border-color:var(--suite-muted); color:var(--suite-ink)}
+.side-find span {flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.side-find kbd {flex:none; font:550 12px/1.4 var(--suite-font); padding:1px 5px; border:1px solid var(--suite-line); border-radius:4px}
+
+/* Tools. The cable of the open tool runs to the function in use. */
+.side-tools {flex:1; min-height:0; overflow-y:auto; padding:2px 8px 12px; overscroll-behavior:contain; scrollbar-width:thin; border-block:1px solid var(--suite-line)}
+.side-tool {--tool:var(--wire-flow); padding-top:4px}
+.side-tool[data-tool=NutaDoc] {--tool:var(--wire-doc)}
+.side-tool[data-tool=NutAPI] {--tool:var(--wire-api)}
+.side-tool[data-tool=NutaLLM] {--tool:var(--wire-llm)}
+.side-row {display:flex; align-items:center; border-radius:var(--suite-radius)}
+.side-row>a {display:flex; align-items:center; gap:10px; flex:1; min-width:0; min-height:36px; padding:0 8px; border-radius:var(--suite-radius); font:600 15px/1.2 var(--suite-font)}
+.side-row .stack-icon {color:var(--tool)}
+.side-row:hover>a {background:var(--suite-raised)}
+.side-toggle .stack-icon {width:16px; height:16px; color:inherit; transition:rotate .16s ease}
+.side-toggle[aria-expanded=true] .stack-icon {rotate:90deg}
+.side-features {position:relative; padding:0 0 6px}
+.side-features[hidden] {display:none}
+.side-features::before,.side-features::after {content:""; position:absolute; inset-inline-start:16px; top:0; width:0}
+.side-features::before {bottom:10px; border-inline-start:1.5px dashed var(--suite-line)}
+.side-features::after {height:var(--cable,0); border-inline-start:2px solid var(--tool); transition:height .32s cubic-bezier(.2,.8,.2,1)}
+.side-features h3 {margin:0; padding:8px 8px 2px 32px; font:600 12px/1.3 var(--suite-font); color:var(--suite-muted)}
+.side-features ul {list-style:none; margin:0; padding:0}
+.side-features a {position:relative; display:block; margin-inline-start:24px; padding:4px 8px; border-radius:6px; color:var(--suite-ink); line-height:1.4; overflow-wrap:anywhere}
+.side-features a:hover {background:var(--suite-raised)}
+.side-features a[aria-current=page] {background:color-mix(in srgb,var(--tool) 16%,var(--suite-panel)); font-weight:650}
+.side-features a[aria-current=page]::before {
+  content:""; position:absolute; z-index:1; inset-inline-start:-12px; top:50%; width:9px; height:12px; margin-top:-6px; border-radius:1.5px; background:var(--tool);
+}
+
+/* Connections and settings stay in reach on every page. */
+.side-foot {flex:none; padding:6px 8px 8px}
+.side-connections {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); gap:2px}
+.side-connection {display:grid; grid-template-columns:8px minmax(0,1fr); gap:0 8px; align-items:center; padding:5px 0 5px 8px; border-radius:6px; font-weight:600; font-size:13px}
+.side-connection:hover {background:var(--suite-raised)}
+.side-connection i {width:8px; height:8px; border-radius:50%; box-shadow:inset 0 0 0 1.5px var(--suite-muted)}
+.side-connection[data-state=ok] i {background:var(--suite-ok); box-shadow:none}
+.side-connection small {grid-column:2; font:500 12px/1.3 var(--suite-font); color:var(--suite-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+html[data-suite] .side-foot .stack-context {display:block; margin:2px 0 0}
+.side-foot .stack-more>summary {
+  display:flex; align-items:center; gap:10px; min-height:36px; padding:0 8px; list-style:none; border-radius:var(--suite-radius); font-weight:600;
+}
+.side-foot .stack-more>summary::-webkit-details-marker {display:none}
+.side-foot .stack-more>summary:hover {background:var(--suite-raised)}
+html[data-suite] body .side-foot .stack-more-menu {
+  position:fixed; z-index:100; left:8px; bottom:56px; width:288px; max-width:calc(100vw - 16px); max-height:calc(100dvh - 72px); padding:14px;
+}
+.side-field {display:grid; gap:4px; margin-bottom:12px; font-weight:600; color:var(--suite-muted)}
+.stack-more-links {border-top:1px solid var(--suite-line); padding-top:6px}
+html[data-suite] .stack-more-menu .stack-more-links :is(a,button) {
+  display:flex; width:100%; min-height:36px; align-items:center; margin:0; padding:4px 8px; text-align:start; border:0; background:none;
+  color:var(--suite-ink); font:550 14px/1.35 var(--suite-font); border-radius:6px;
+}
+html[data-suite] .stack-more-menu .stack-more-links :is(a,button):hover:enabled,html[data-suite] .stack-more-menu .stack-more-links a:hover {background:var(--suite-raised); color:var(--suite-ink)}
+html[data-suite] .stack-more-menu .stack-more-links [hidden] {display:none}
+.side-version {margin:8px 0 0; padding:8px 8px 0; border-top:1px solid var(--suite-line); color:var(--suite-muted); font-size:12px}
+.stack-navigation>.side-version {display:none}
+
+/* Slim: tools, search and states only. */
+@media (min-width:901px) {
+  [data-side-slim] .side-head {flex-direction:column; padding:10px 8px 6px}
+  [data-side-slim] .side-brand {flex:none}
+  [data-side-slim] :is(.side-brand span,.side-project,.side-find :is(span,kbd),.side-features,.side-toggle,.side-row span,.side-connection :is(span,small),.stack-more>summary span) {display:none}
+  [data-side-slim] .stack-navigation .side-find {justify-content:center; margin:6px 12px 8px; padding:0}
+  [data-side-slim] .side-row>a {justify-content:center; min-height:44px}
+  [data-side-slim] .side-tool.is-current .side-row>a {background:color-mix(in srgb,var(--tool) 16%,var(--suite-panel)); box-shadow:inset 2px 0 var(--tool)}
+  [data-side-slim] .side-connections {grid-template-columns:1fr}
+  [data-side-slim] .side-connection {grid-template-columns:auto; justify-content:center; padding:9px}
+  [data-side-slim] .side-foot .stack-more>summary {justify-content:center}
+}
+
+/* Narrow windows: a bar on top, the sidebar opens as a drawer. */
+@media (max-width:900px) {
+  html[data-shell=side],html[data-shell=side][data-side-slim] {--side:0px; scroll-padding-top:64px}
+  html[data-shell=side] .stack-navigation {position:sticky; inset:auto; top:0; width:auto; height:auto; border-inline-end:0; border-bottom:1px solid var(--suite-line)}
+  .side-bar {display:flex; padding:6px 10px}
+  .stack-navigation :is(.side-menu,.side-quick) {width:44px; height:44px}
+  .side-panel {position:fixed; z-index:2; inset:0 auto 0 0; width:min(300px,86vw); height:100dvh; background:var(--suite-panel); border-inline-end:1px solid var(--suite-line); transform:translateX(-101%); visibility:hidden; transition:transform .22s cubic-bezier(.2,.8,.2,1),visibility 0s .22s}
+  .is-open .side-panel {transform:none; visibility:visible; transition-delay:0s}
+  .is-open .side-shade {display:block; position:fixed; z-index:1; inset:0; background:#0009}
+  .side-panel .side-slim {display:none}
+}
+@media (pointer:coarse) {
+  .side-row>a,.side-features a,.side-connection,.side-foot .stack-more>summary {min-height:44px; display:flex; align-items:center}
+  .stack-navigation :is(.side-manage,.side-new,.side-toggle) {width:44px; height:44px}
+}
+@media print {html[data-shell=side] body {padding-inline-start:0}}
+
+/* Search */
+dialog.finder,dialog.side-dialog {
+  width:min(40rem,calc(100vw - 32px)); padding:0; border:1px solid var(--suite-line); border-radius:var(--suite-card-radius);
+  background:var(--suite-panel); color:var(--suite-ink); font:500 15px/1.4 var(--suite-font); box-shadow:0 18px 50px #0005;
+}
+dialog.finder {margin-top:10vh}
+:is(dialog.finder,dialog.side-dialog)::backdrop {background:#0009}
+html[data-suite][data-stack-mode] body .finder input {
+  width:100%; min-height:58px; padding:0 20px; border:0; border-bottom:1px solid var(--suite-line); border-radius:0; font:500 19px/1.3 var(--suite-font); outline:0;
+}
+#hits {max-height:min(60vh,34rem); overflow:auto; padding:6px}
+#hits>* {
+  display:grid; grid-template-columns:9px minmax(0,1fr) auto; gap:0 12px; align-items:center; width:100%; min-height:44px; padding:6px 12px;
+  border:0; border-radius:var(--suite-radius); background:none; color:inherit; font:inherit; text-align:start; text-decoration:none; cursor:pointer;
+}
+#hits>[aria-selected=true] {background:var(--suite-raised)}
+#hits strong {display:block; font-weight:600}
+#hits small {color:var(--suite-muted); font-size:13px}
+#hits i {width:9px; height:12px; border-radius:1.5px; background:var(--tool,transparent)}
+#hits>[data-tool=flow] {--tool:var(--wire-flow)}
+#hits>[data-tool=doc] {--tool:var(--wire-doc)}
+#hits>[data-tool=api] {--tool:var(--wire-api)}
+#hits>[data-tool=llm] {--tool:var(--wire-llm)}
+.finder-none {margin:0; padding:0 20px 20px; color:var(--suite-muted)}
+.finder-none:empty {display:none}
+dialog.side-dialog {width:min(28rem,calc(100vw - 32px)); padding:24px}
+.side-dialog h2 {margin:0 0 16px; font:600 22px/1.2 var(--suite-head)}
+html[data-suite][data-stack-mode] body .side-dialog input {width:100%; min-height:44px; padding:0 12px; border:1px solid var(--suite-line); font:500 16px/1.3 var(--suite-font)}
+.side-actions {display:flex; flex-wrap:wrap; gap:8px; margin-top:16px}
+.side-problem {margin:8px 0 0; color:var(--suite-bad)}
+.side-problem:empty {display:none}
+.side-dialog .button {min-height:40px; padding:6px 16px; border:1px solid var(--suite-line); border-radius:var(--suite-radius); background:none; color:var(--suite-ink); font:600 15px/1.3 var(--suite-font); cursor:pointer}
+.side-dialog .button:not(.secondary) {background:var(--suite-ink); border-color:var(--suite-ink); color:var(--suite-bg)}
+
+/* Page head: what this function does and where the work continues. */
+.page-head {display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:12px 32px; margin:0 0 20px}
+.page-head h1 {margin:0; font:var(--suite-title); color:var(--suite-ink); letter-spacing:0; background:none; -webkit-text-fill-color:currentColor}
+.page-head p {margin:4px 0 0; color:var(--suite-muted); font:400 16px/1.45 var(--suite-font); max-width:70ch}
+.page-next {
+  display:inline-flex; align-items:center; gap:10px; min-height:40px; padding:4px 14px; border:1px solid var(--suite-control-line); border-radius:var(--suite-radius);
+  color:var(--suite-ink); font:600 14px/1.3 var(--suite-font); text-decoration:none; background:var(--suite-panel);
+}
+.page-next::after {content:""; width:7px; height:7px; border:solid var(--suite-action); border-width:2px 2px 0 0; rotate:45deg}
+:is(.page-head,.page-next)[hidden] {display:none}
+.page-next:hover {border-color:var(--suite-action); background:var(--suite-selected)}
+
+/* NutaDoc: the page head replaces the tool's header and the title of the open card. */
+html[data-shell=side][data-suite=NutaDoc] .ns-header {display:none}
+html[data-shell=side][data-suite=NutaDoc] body.ns .app {max-width:1180px; margin:0; padding:24px var(--suite-gutter) 48px}
+/* data-feature is empty on the overview; data-step is NutaDoc's own progress. */
+[data-feature]:not([data-feature=""]) .app>.card.suite-entry,
+:is([data-step=entry],[data-feature=snapshot],[data-feature=""]) .app>.steps,
+[data-shell=side] .app>.steps>.step-pill:nth-of-type(1),
+:is([data-step=compare],[data-step=connect]) .app>.card>h2 {display:none!important}
+.app .snapshot-drop {display:none; flex-wrap:wrap; align-items:center; gap:8px 16px; margin:0; padding:32px; border:1.5px dashed var(--suite-control-line); border-radius:var(--suite-card-radius); color:var(--suite-muted); font:500 15px/1.5 var(--suite-font); cursor:pointer}
+[data-step=entry][data-feature=snapshot] .app .snapshot-drop {display:flex}
+.app .snapshot-drop:is(:hover,.is-over,:focus-within) {border-color:var(--suite-action); background:var(--suite-selected); color:var(--suite-ink)}
+.snapshot-drop input {position:absolute; width:1px; height:1px; opacity:0}
+:is([data-step=connect],[data-step=scope]) .app>.card form {max-width:560px}
+.app details.optional {margin:18px 0; padding-block:12px; border-block:1px solid var(--suite-line)}
+.app details.optional>summary {min-height:24px; font:600 14px/1.5 var(--suite-font); cursor:pointer}
+
+/* NutAPI: the head names the page, the button that runs the query stays in view. */
+html[data-shell=side][data-suite=NutAPI] main :is(.hero>div:first-child,#query>p:first-child),
+html[data-shell=side][data-suite=NutAPI] main>.intro {display:none}
+html[data-shell=side][data-suite=NutAPI] main {margin:0}
+html[data-shell=side][data-suite=NutAPI] main .hero {margin:0 0 16px; padding:0; border:0; display:block}
+html[data-shell=side][data-suite=NutAPI] main .hero .notice {max-width:none; display:flex; flex-wrap:wrap; gap:0 10px; padding:8px 14px}
+html[data-shell=side][data-suite=NutAPI] main .hero .notice p {margin:0; font-size:14px}
+html[data-shell=side][data-suite=NutAPI] main :is(#simulate,#run) {position:sticky; bottom:12px; z-index:2; box-shadow:0 0 0 12px var(--suite-panel)}
+
+@media (min-width:901px) and (max-width:1120px) {html[data-shell=side][data-suite=NutAPI] main .layout {grid-template-columns:minmax(0,1fr)}}
+
+/* NutaLLM: functions and conversations sit in the sidebar, the bar keeps the cluster and the model. */
+html[data-shell=side][data-suite=NutaLLM] :is(#side,.ns-header #menu,.ns-header .ns-brand,.ns-header .ns-tag.hide-narrow,.ns-header .theme-btn,#btnTokens,#btnAudit,#btnTemplates,#btnFavorites,#btnSearch,#btnReports,#btnTrends,#btnSchedule) {display:none!important}
+html[data-shell=side][data-suite=NutaLLM] body .ns-header {min-height:0; padding:8px var(--suite-gutter); flex-wrap:wrap}
+html[data-shell=side][data-suite=NutaLLM] body {box-sizing:border-box}
+.side-chats:not(:has(li)) {display:none}
+html[data-suite] .side-chats #convList {overflow:visible}
+html[data-suite] .side-chats #convList li {margin-inline-start:24px; padding:0 4px 0 8px; min-height:30px; gap:2px; border-radius:6px; box-shadow:none; color:var(--suite-ink); font:500 14px/1.4 var(--suite-font)}
+html[data-suite] .side-chats #convList li:hover {background:var(--suite-raised)}
+html[data-suite] .side-chats #convList li.active {background:color-mix(in srgb,var(--tool) 16%,var(--suite-panel)); font-weight:650}

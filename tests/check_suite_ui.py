@@ -54,9 +54,28 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     page.on("pageerror",lambda e: errors.append(str(e)))
     page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(base+"/") else route.abort())
     page.goto(base+"/desktop/session?token=browser-check")
-    page.wait_for_selector(".suite-project")
+    page.wait_for_selector(".side-panel")
+
+    def settings(show=True):
+        """Appearance, language and extras sit at the foot of the sidebar, which is a drawer in narrow windows."""
+        drawer, menu = page.locator(".side-menu"), page.locator(".stack-more")
+        menu.wait_for(state="attached")
+        narrow = drawer.is_visible()
+        if show and narrow and drawer.get_attribute("aria-expanded") != "true":
+            drawer.click()
+        if (menu.get_attribute("open") is not None) != show:
+            menu.locator("summary").click()
+        if not show and narrow:
+            page.keyboard.press("Escape")
+
+    def pick(control, value):
+        settings()
+        page.select_option(control, value)
+        settings(False)
+
     locales = page.evaluate("window.NutaStackLanguage.catalog.map(item=>item[0])")
     assert len(locales)==20
+    settings()
     for code in locales:
         page.select_option(".suite-language", code)
         expect(page.locator("html")).to_have_attribute("lang", "de" if code=="hes" else code)
@@ -65,6 +84,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
         assert page.locator('#ai-save').text_content() == page.evaluate("suiteText('Für alle Werkzeuge speichern','Save for all tools')"), (code, page.locator('#ai-save').text_content())
     for path in ['/nutallm/', '/nutadoc/', '/nutaflow/', '/nutapi/', '/nutapi/live/']:
         page.goto(base+path)
+        settings()
         for code in locales:
             page.select_option('.suite-language',code)
             lang = page.locator('html').get_attribute('lang').split('-')[0]
@@ -74,10 +94,11 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
                 expect(page.locator('.step-pill')).to_have_text(['Inicio','Conectar','Alcance','Recopilar','Resultado'])
                 assert page.evaluate("Alpine.$data(document.querySelector('[x-data]')).reportLanguage") == 'es'
             if code == 'fr':
-                expect(page.locator('.suite-ai')).to_have_text('Connexion IA')
+                expect(page.locator('.side-connection[data-connection=ai] span')).to_have_text('Connexion IA')
                 expect(page.locator('#btnSeason')).to_contain_text('Effets saisonniers')
                 if path == '/nutaflow/':
-                    expect(page.locator('#nfHeroTitle')).to_contain_text('Planifier une matrice')
+                    expect(page.locator('.page-head h1')).to_have_text('Produits')
+                    expect(page.locator('.page-next')).to_have_text('Suite : Valeurs réseau')
                 if path == '/nutapi/':
                     expect(page.locator('[data-i18n="simulate"]')).to_have_text('Simuler avec des exemples')
                 if path == '/nutallm/':
@@ -85,7 +106,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
             assert not errors, (path, code, errors)
     page.select_option(".suite-language","de")
     page.goto(base+"/nutallm/")
-    expect(page.locator(".stack-links a[href='/nutallm/']")).to_have_attribute("aria-current","page")
+    expect(page.locator(".side-tool.is-current>.side-row>a")).to_have_attribute("href","/nutallm/")
     page.wait_for_timeout(1200)
     assert not errors,errors
     expect(page.locator("#meta")).to_contain_text("desktop")
@@ -95,16 +116,16 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     expect(options.locator("ul").first).to_be_visible()
     options.locator("summary").press("Enter")
     for code in ['en','de']:
-        page.select_option('.suite-language',code)
+        pick('.suite-language',code)
         expect(page.locator('html')).to_have_attribute('lang',code)
     assert page.locator('.ns-actions a[href*="settings=ai"]').count()==0
-    page.locator('.suite-ai').click()
+    page.locator('.side-connection[data-connection=ai]').click()
     page.wait_for_url(base+'/#ai-settings')
     expect(page.locator('#global-ai-form')).to_be_visible()
     page.select_option('#global-ai-form [name=provider]','ollama')
     expect(page.locator('#global-ai-form [name=base_url]')).to_have_value('http://127.0.0.1:11434/v1')
     page.fill('#global-ai-form [name=model]','local-test-model')
-    page.select_option('.suite-language','en')
+    pick('.suite-language','en')
     expect(page.locator('#ai-save')).to_have_text('Save for all tools')
     expect(page.locator('#global-ai-form [name=model]')).to_have_value('local-test-model')
     page.locator('#ai-save').click()
@@ -122,10 +143,10 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     page.wait_for_url(base+'/#ai-settings')
     expect(page.locator('#global-ai-form')).to_be_visible()
     page.goto(base+'/nutaflow/')
-    assert page.locator('.nf-desktop-tools button').count()==1
+    assert page.locator('.nf-desktop-tools button').count()==0
     assert page.locator('#nfAI').count()==0
     page.goto(base+'/')
-    page.select_option('.suite-language','de')
+    pick('.suite-language','de')
     page.goto(base+'/nutaflow/')
     assert page.locator('#btnMetaMenu').count()==0
     assert page.locator('#metaMenu').count()==0
@@ -139,11 +160,11 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
         page.locator('.stack-more summary').click()
     page.goto(base+'/')
     page.set_viewport_size(dict(width=390,height=890))
-    page.locator('.stack-more summary').click()
+    settings()
     box=page.locator('.stack-more-menu').bounding_box()
     assert box['x']>=0 and box['x']+box['width']<=390
     page.screenshot(path=shots/'shared-menu-mobile.png')
-    page.locator('.stack-more summary').click()
+    settings(False)
     page.set_viewport_size(dict(width=1366,height=890))
     page.goto(base+'/nutaflow/')
     page.locator('.stack-more summary').click()
@@ -163,13 +184,16 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
         page.wait_for_timeout(80)
         page.locator('#gameBack').click()
         assert page.locator('[data-game]').count()==4
-    page.select_option('.suite-language','en')
+    page.locator('#gameClose').click()
+    pick('.suite-language','en')
+    settings()
+    page.locator('#btnGame').click()
     page.locator('[data-game="tetris"]').click()
     expect(page.locator('#gameMount .hint').first).to_contain_text('move')
     page.locator('#gameBack').click()
-    page.select_option('.suite-language','de')
     page.screenshot(path=shots/'shared-games.png')
     page.locator('#gameClose').click()
+    pick('.suite-language','de')
     expect(page.locator('#gameModal')).not_to_be_visible()
     page.locator('.stack-more summary').click()
     page.locator('#btnHelp').click()
@@ -276,13 +300,17 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     order=lambda:page.evaluate("[...document.querySelectorAll('.tool-list>li')].map(li=>li.dataset.tool)")
     page.locator("[data-tool=flow] .unit-grip").press("ArrowDown")
     assert order()==["doc","flow","api","llm"]
+    # Measure once the open project is drawn above the rack and the moved unit rests.
+    page.wait_for_selector(".side-panel")
+    page.locator(".tool-list").evaluate("list=>Promise.all(list.getAnimations({subtree:true}).map(a=>a.finished.catch(()=>{})))")
+    page.locator(".tool-list>li").last.scroll_into_view_if_needed()
     grip=page.locator("[data-tool=llm] .unit-grip").bounding_box()
     page.mouse.move(grip["x"]+10,grip["y"]+40)
     page.mouse.down()
-    page.mouse.move(grip["x"]+10,grip["y"]-400,steps=5)
+    page.mouse.move(grip["x"]+10,page.locator(".tool-list>li").first.bounding_box()["y"]+5,steps=5)
     page.mouse.up()
     page.reload()
-    assert order()==["llm","doc","flow","api"]
+    assert order()==["llm","doc","flow","api"],order()
     page.keyboard.press("Control+k")
     page.locator("#term").fill("alp")
     expect(page.locator("#hits>*")).to_have_count(1)
@@ -299,26 +327,26 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     print("Start page: undo, delete, tool order, finder and backup OK",flush=True)
     page.goto(base+"/")
     page.locator(".stack-open",has_text="Alpha").click()
-    page.wait_for_url(base+"/nutaflow/")
+    page.wait_for_url(base+"/nutaflow/#products")
     expect(page.locator("#in-PE")).to_have_value("192.0.2.1")
     for width,theme,language in [(1366,"dark","de"),(390,"light","en"),(780,"light","de"),(1024,"dark","de")]:
         page.set_viewport_size(dict(width=width,height=890))
         for slug in ("","nutaflow","nutadoc","nutapi","nutapi/live","nutallm"):
             page.goto(base+"/"+(slug+"/" if slug else ""))
             expect(page.locator(".suite-project option:checked")).to_have_text("Alpha")
-            page.select_option(".suite-mode",theme)
-            page.select_option(".suite-language",language)
+            pick(".suite-mode",theme)
+            pick(".suite-language",language)
             page.wait_for_function("v=>document.documentElement.dataset.stackMode===v",arg=theme)
-            expect(page.locator(".stack-links [aria-current=page]")).to_have_count(1)
-            page.locator(".stack-version summary").press("Enter")
+            # The start page has no tool of its own; every other page marks its tool or the open function.
+            expect(page.locator(".side-tools [aria-current=page]")).to_have_count(1 if slug else 0)
+            settings()
             expect(page.locator(".stack-version-number")).to_be_visible()
-            page.keyboard.press("Escape")
+            settings(False)
             expect(page.locator(".stack-version-number")).not_to_be_visible()
-            page.locator(".stack-version summary").blur()
             page.screenshot(path=shots/f'suite-{width}-{slug.replace("/","-") or "home"}.png')
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),(slug,width)
             if slug=="nutallm" and width==390:
-                assert page.locator("#menu svg").bounding_box()["width"] >= 16
+                assert page.locator(".side-menu svg").bounding_box()["width"] >= 16
             if slug=="nutaflow":
                 product = page.locator("#productChips .product-toggle").first
                 before = product.get_attribute("aria-pressed")
@@ -341,6 +369,69 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
                 page.locator(".suite-entry section").first.locator("button").first.click()
                 expect(page.locator(".suite-entry")).not_to_be_visible()
         print(width,theme,language,"navigation, snapshot picker and connection form OK",flush=True)
+    page.set_viewport_size(dict(width=1366,height=890))
+    # Every function in the list opens from its address and is named on its page.
+    page.goto(base+"/")
+    listed=page.evaluate("""StackCatalog.flatMap(tool=>tool.groups.flatMap(g=>g.items.map(item=>
+      ({tool:tool.key,id:item.id,url:item.url||tool.url+'#'+item.id,name:suiteText(...item.name)}))))""")
+    assert len({item["id"] for item in listed})==len(listed)
+    assert page.locator(".unit-ports a").count()==len(listed)
+    for item in listed:
+        page.goto("about:blank")
+        page.goto(base+item["url"])
+        if item["tool"]!="llm":
+            expect(page.locator(".page-head h1")).to_have_text(item["name"])
+            expect(page.locator(".side-features [aria-current=page]")).to_have_text(item["name"])
+        elif item["id"]=="new":
+            expect(page.locator("#messages .home")).to_be_visible()
+        else:
+            expect(page.locator("#modal:not([hidden]),#banner:not([hidden]),#messages>:not(.home)").first).to_be_visible()
+        assert not errors,(item,errors)
+    print(len(listed),"functions open from their address",flush=True)
+    # A new project saves clicks as well as typed values, and the back button returns to the page before.
+    page.goto(base+"/nutadoc/#compare")
+    page.locator(".side-new").click()
+    page.locator(".side-dialog input").fill("Delta")
+    page.locator(".side-dialog .button").first.click()
+    page.wait_for_url(base+"/nutaflow/#products")
+    expect(page.locator(".suite-project option:checked")).to_have_text("Delta")
+    expect(page.locator("#customerName")).to_have_value("Delta")
+    product=page.locator("#productChips .product-toggle[aria-pressed=false]").first
+    with page.expect_response(lambda r:"/api/desktop/projects/" in r.url and r.request.method=="PUT") as response:
+        product.click()
+    assert response.value.ok
+    expect(page.locator(".side-project .suite-info")).to_have_attribute("data-state","saved")
+    page.locator(".page-next").click()
+    page.wait_for_url(base+"/nutaflow/#network")
+    page.locator("#in-PE").fill("192.0.2.77")
+    page.locator(".side-features a[href$='#review']").click()
+    expect(page.locator("#reviewList .nf-review-item").first).to_be_visible()
+    expect(page.locator(".nf-outputs #btnFirewallHandoff")).to_be_visible()
+    page.go_back()
+    expect(page.locator(".page-head h1")).to_have_text("Netzwerk-Werte")
+    page.locator(".side-brand:visible").click()
+    page.wait_for_url(base+"/")
+    delta=next(p for p in page.request.get(base+"/api/desktop/projects").json() if p["name"]=="Delta")
+    assert page.request.get(base+"/api/desktop/projects/"+delta["id"]).json()["data"]["values"]["PE"]=="192.0.2.77"
+    # Opening a project and looking around does not write it. An old project gets its default values only in the page.
+    old=page.request.post(base+"/api/desktop/projects",data={"name":"Echo","data":{"app":"NutaFlow","customerName":"Echo"}}).json()["id"]
+    assert page.request.put(base+"/api/desktop/workspace",data={"id":old}).ok
+    page.goto(base+"/nutaflow/#foundation")
+    expect(page.locator(".suite-project option:checked")).to_have_text("Echo")
+    expect(page.locator("#customerName")).to_have_value("Echo")
+    writes=[]
+    watch=lambda r:writes.append(r.url) if r.method=="PUT" and "/api/desktop/projects/" in r.url else None
+    page.on("request",watch)
+    page.locator(".side-features a[href$='#rack']").click()
+    page.locator(".page-head h1").click()
+    page.wait_for_timeout(2000)
+    page.remove_listener("request",watch)
+    assert not writes,writes
+    for project in (delta["id"],old):
+        assert page.request.delete(base+"/api/desktop/projects/"+project).ok
+    alpha=next(p for p in page.request.get(base+"/api/desktop/projects").json() if p["name"]=="Alpha")
+    assert page.request.put(base+"/api/desktop/workspace",data={"id":alpha["id"]}).ok
+    print("New project, saving, next step and back button OK",flush=True)
     page.goto(base+"/nutadoc/")
     example=Snapshot(metadata=dict(pc_version="demo",customer_name="Example",created_by="Test",created_at="2026-12-01T10:00:00Z"))
     page.locator(".suite-entry input[type=file]").set_input_files({
@@ -367,7 +458,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     expect(page.locator("#json-path")).to_contain_text("name")
     page.goto(base+"/")
     page.locator(".stack-open",has_text="Beta").click()
-    page.wait_for_url(base+"/nutaflow/")
+    page.wait_for_url(base+"/nutaflow/#products")
     expect(page.locator("#in-PE")).to_have_value("192.0.2.1")
     assert not page.request.get(base+"/api/desktop/workspace").json()["templates"]
     with page.expect_download() as download:

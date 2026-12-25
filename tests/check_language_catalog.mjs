@@ -25,6 +25,16 @@ for (const [,key,values] of source.matchAll(/^    (".*?"): (\[.*\]),?$/gm)) {
 for (const [,label] of read('portal.html').matchAll(/data-(?:ai|suite)-en="([^"]+)"/g)) {
   assert(rows.has(label),label);
 }
+// The function list and the shared shell are visible on every page, so none of their texts may fall back to English.
+const functions = {window:{}};
+vm.runInNewContext(read('stack-catalog.js'),functions);
+const pairs = functions.window.StackCatalog.flatMap(tool=>tool.groups.flatMap(group=>[group.name,...group.items.flatMap(item=>[item.name,item.text])]));
+for (const file of ['stack-side.js','desktop.js','nutadoc-desktop.js','nutallm-desktop.js','stack-home.js']) {
+  const quoted = String.raw`'((?:[^'\\]|\\.)*)'`;
+  for (const [,de,en] of read(file).matchAll(new RegExp(String.raw`(?:\bt\(|\[)\s*${quoted},\s*${quoted}\s*[\])]`,'g'))) pairs.push([de,en]);
+}
+assert(pairs.length > 100);
+for (const [de,en] of pairs) assert(de===en || rows.has(en),en);
 assert(rows.size > 0);
 console.log(rows.size,'shared labels checked for',catalog.length,'languages');
 
