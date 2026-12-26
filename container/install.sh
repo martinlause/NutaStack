@@ -8,6 +8,8 @@
 #   /var/lib/nutastack   projects and access key
 #   /etc/nutastack       port, names and certificate
 set -euo pipefail
+# "pct exec" can pass a shorter search path.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Inside a function, so a download that breaks off never runs half a script.
 main() {
