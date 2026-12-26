@@ -267,6 +267,26 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
         }''')
         assert effects == [preference=='no-preference']*2, (preference,effects)
     page.emulate_media(reduced_motion='no-preference')
+    # The switch at the foot of the sidebar repaints the window from its own place and ends in a clean state.
+    look=page.locator('.side-mode')
+    before=page.evaluate('document.documentElement.dataset.stackMode')
+    page.evaluate("""()=>{const start=document.startViewTransition;window.disc=null;
+        if(start)document.startViewTransition=apply=>{const change=start.call(document,apply);
+            change.ready.then(()=>Promise.resolve()).then(()=>{const own=document.getAnimations().find(a=>a.effect.pseudoElement==='::view-transition-new(root)');window.disc=own?.effect.getKeyframes()[0].maskPosition||'none'});return change}}""")
+    spot=look.bounding_box()
+    look.click()
+    page.wait_for_function("v=>document.documentElement.dataset.stackMode!==v",arg=before)
+    assert look.get_attribute('aria-checked')==str(before=='light').lower()
+    page.wait_for_function("()=>window.disc")
+    left,top=[float(part.removesuffix('px')) for part in page.evaluate('window.disc').split()]
+    assert abs(left-spot['x']-spot['width']/2)<2 and abs(top-spot['y']-spot['height']/2)<2,(left,top,spot)
+    page.wait_for_function("()=>!document.documentElement.classList.contains('theme-wipe')")
+    page.emulate_media(reduced_motion='reduce')
+    look.click()
+    page.wait_for_function("v=>document.documentElement.dataset.stackMode===v",arg=before)
+    assert not page.evaluate("document.documentElement.classList.contains('theme-wipe')")
+    page.emulate_media(reduced_motion='no-preference')
+    print('Theme switch and its transition OK',flush=True)
     print('Christmas edition, cross-tool Grinch preference and reduced motion OK',flush=True)
     page.locator("#prism-title").click()
     expect(page.locator("#shared-prism")).to_be_visible()

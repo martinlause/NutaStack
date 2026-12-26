@@ -29,7 +29,7 @@ html[data-suite=NutaFlow] #mainContent .nf-envs .envtab {padding:0 4px 0 10px; m
 html[data-suite=NutaFlow] #mainContent .nf-envs .envname {min-height:0; padding:4px; border:0; background:none; font-size:14px}
 .nf-ai-missing {margin:0; padding:20px; border:1px dashed var(--suite-control-line); border-radius:var(--suite-radius); font:500 15px/1.5 var(--suite-font)}
 .nf-ai-missing a {font-weight:650; color:var(--suite-action)}
-#sec-products>h2,#sec-network>h2 {font-size:0!important; margin:0 0 14px}
+#sec-products>h2,#sec-network>h2 {display:block!important; font-size:0!important; margin:0 0 14px}
 #sec-products>h2 {display:none!important}
 #sec-network>h2 small {margin:0!important; line-height:1.45}
 html[data-suite=NutaFlow] #mainContent .field:not(#roleInputs .field) {background:none; border:0}

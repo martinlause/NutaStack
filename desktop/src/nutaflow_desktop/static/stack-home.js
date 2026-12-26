@@ -138,7 +138,7 @@
     }
     const actions = make('div', 'current-actions');
     if (active) {
-      const go = make('a', 'button', next ? fill(t('Weiter: {0}', 'Next: {0}'), next.name) : t('Prüfen und exportieren', 'Review and export'));
+      const go = make('a', 'button go', next ? fill(t('Weiter: {0}', 'Next: {0}'), next.name) : t('Prüfen und exportieren', 'Review and export'));
       go.href = next ? next.url : '/nutaflow/#review';
       actions.append(go);
       const recent = side.catalog[0].groups.flatMap(group => group.items).find(item => item.id === workspace.projects.find(p => p.id === active.id)?.activity?.page);
@@ -205,7 +205,8 @@
     follow();
   }});
 
-  /* Cables show which connection a tool uses. A connected line is plugged in, an open one stays dashed. */
+  /* Cables show which connection a tool uses. A connected line is plugged in, an open one stays dashed.
+     Packets run along the line of the tool under the pointer, and once along all lines after connecting. */
   const bay = document.querySelector('.bay'), svg = document.querySelector('.cables');
   const ports = {
     prism: {node: document.querySelector('[data-port=prism]'), status: id('prism-status'), tools: ['flow', 'doc', 'api']},
@@ -215,7 +216,7 @@
   for (const [port, {tools}] of Object.entries(ports)) for (const tool of tools) {
     const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     group.dataset.tool = tool;
-    group.innerHTML = '<path class="cable-rest"/><path class="cable-live" pathLength="1"/><rect class="plug" width="9" height="12" rx="1.5"/><rect class="plug" width="9" height="12" rx="1.5"/>';
+    group.innerHTML = '<path class="cable-rest"/><path class="cable-live" pathLength="1"/><path class="cable-data" pathLength="1"/><rect class="plug" width="9" height="12" rx="1.5"/><rect class="plug" width="9" height="12" rx="1.5"/>';
     svg.append(group);
     cables[tool] = {group, port};
   }
@@ -256,13 +257,21 @@
     const update = () => {
       const state = status.dataset.state;
       if (state === before) return;
-      for (const cable of Object.values(cables)) if (cable.port === port) cable.group.classList.toggle('is-live', state === 'ok');
+      for (const [tool, cable] of Object.entries(cables)) if (cable.port === port) {
+        cable.group.classList.toggle('is-live', state === 'ok');
+        list.querySelector(`[data-tool=${tool}]`).classList.toggle('is-linked', state === 'ok');
+      }
       if (state === 'ok' && before === 'busy') motion.toast(`Prism Central: ${t('Verbunden', 'Connected')}`);
       before = state;
     };
     new MutationObserver(update).observe(status, {attributes: true, attributeFilter: ['data-state']});
     update();
   }
+
+  for (const type of ['pointerover', 'pointerout', 'focusin', 'focusout']) list.addEventListener(type, () => requestAnimationFrame(() => {
+    for (const unit of units()) cables[unit.dataset.tool].group.classList.toggle('is-busy', unit.matches(':hover, :focus-within'));
+  }));
+  if ('boot' in document.documentElement.dataset) setTimeout(() => { delete document.documentElement.dataset.boot; }, 1900);
 
   /* Save the Cluster */
   const game = id('rescueGame'), board = game.querySelector('.rescue-board');

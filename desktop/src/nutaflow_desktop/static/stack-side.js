@@ -13,7 +13,22 @@
   const mac = /Mac/.test(navigator.platform);
   // Set before the first paint, so the page does not jump when the sidebar is built.
   root.dataset.shell = 'side';
+  // The page appears complete: hidden until the sidebar stands, and in NutaFlow until the open project is in.
+  root.dataset.starting = '';
   root.toggleAttribute('data-side-slim', store.get('nutastack_side') === 'slim');
+  // A page change without a transition is no error: the other page may not take part, or motion is reduced.
+  for (const moment of ['pageswap', 'pagereveal']) {
+    addEventListener(moment, ({viewTransition: change}) => {
+      if (change) for (const step of [change.ready, change.finished]) step?.catch(() => {});
+    });
+  }
+  // The rack on the start page is populated once per session.
+  if (location.pathname === '/' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    try {
+      if (!sessionStorage.getItem('nutastack_started')) root.dataset.boot = '';
+      sessionStorage.setItem('nutastack_started', '1');
+    } catch { /* Storage can be disabled. */ }
+  }
 
   const drawn = {
     menu: 'M4 7h16M4 12h16M4 17h16', find: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 21 21',
@@ -58,19 +73,28 @@
   const find = id => tool && features(tool).find(item => item.id === id);
 
   /* Active function */
-  let current = null;
+  let current = null, headline = null;
   const marks = new Map();
   function setFeature(id) {
     const item = find(id) || null;
     if (item === current) return;
+    if (current && item && headline) {
+      window.StackMotion.enter(...[...headline.parentElement.children].filter(node => node.getClientRects().length).slice(0, 4));
+    }
     current = item;
     markFeature();
     title();
     if (item) window.dispatchEvent(new CustomEvent('stack-feature', {detail: item.id}));
   }
+  // Scrolls the list only. The page behind it keeps its place.
+  function reveal(link) {
+    const list = link.closest('.side-tools'), box = list?.getBoundingClientRect(), row = link.getBoundingClientRect();
+    if (!box?.height || !row.height) return;
+    list.scrollTop += Math.min(0, row.top - box.top) + Math.max(0, row.bottom - box.bottom);
+  }
   function markFeature() {
     for (const [link, entry] of marks) {
-      if (entry === current) { link.setAttribute('aria-current', 'page'); link.scrollIntoView({block: 'nearest'}); }
+      if (entry === current) { link.setAttribute('aria-current', 'page'); reveal(link); }
       else link.removeAttribute('aria-current');
     }
     document.querySelector('.side-tool.is-current>.side-row>a')?.setAttribute('aria-current', current ? 'true' : 'page');
@@ -81,6 +105,7 @@
     const heading = el('h1'), about = el('p'), link = el('a', 'page-next');
     const node = el('div', 'page-head', el('div', '', heading, about), link);
     node.setAttribute('data-no-i18n', '');
+    headline = node;
     let item = null, next = null;
     function fill() {
       node.hidden = !item;
@@ -104,6 +129,7 @@
   function plug() {
     const box = nav?.querySelector('.is-current .side-features');
     const link = box?.querySelector('[aria-current=page]');
+    box?.classList.toggle('is-plugged', Boolean(link));
     box?.style.setProperty('--cable', link ? link.offsetTop + link.offsetHeight / 2 + 'px' : '0px');
   }
   const place = document.title;
@@ -142,8 +168,9 @@
       texts.push(describe);
       describe();
       more.onclick = () => {
-        box.hidden = !box.hidden;
-        more.setAttribute('aria-expanded', String(!box.hidden));
+        const open = more.getAttribute('aria-expanded') !== 'true';
+        more.setAttribute('aria-expanded', String(open));
+        window.StackMotion.unfold(box, open);
       };
       for (const group of entry.groups) {
         const heading = text(el('h3'), group.name);
@@ -158,6 +185,7 @@
         }
         box.append(heading, items);
       }
+      if (mine) box.append(el('i', 'side-plug'));
       block.append(el('div', 'side-row', link, more), box);
       list.append(block);
     }
@@ -208,6 +236,28 @@
     menu.append(summary, box);
     return menu;
   }
+  /* The theme switch. The new palette spreads from here, see StackMotion.wipe. */
+  function themeSwitch(mode) {
+    const node = button('side-mode', null);
+    node.setAttribute('role', 'switch');
+    node.innerHTML = '<span><svg viewBox="0 0 24 24" aria-hidden="true"><mask id="side-moon"><path fill="#fff" d="M0 0h24v24H0z"/><circle cx="12" cy="12" r="6"/></mask>'
+      + '<path class="rays" d="M12 1.8v2.4M12 19.8v2.4M1.8 12h2.4M19.8 12h2.4M4.8 4.8l1.7 1.7M17.5 17.5l1.7 1.7M4.8 19.2l1.7-1.7M17.5 6.5l1.7-1.7"/>'
+      + '<circle class="disc" cx="12" cy="12" r="5" mask="url(#side-moon)"/></svg></span>';
+    const dark = () => root.dataset.stackMode !== 'light';
+    const show = () => {
+      node.setAttribute('aria-checked', String(dark()));
+      node.setAttribute('aria-label', `${t('Darstellung', 'Appearance')}: ${t('Dunkel', 'Dark')}`);
+      node.title = `${t('Darstellung', 'Appearance')}: ${dark() ? t('Dunkel', 'Dark') : t('Hell', 'Light')}`;
+    };
+    texts.push(show);
+    show();
+    new MutationObserver(show).observe(root, {attributes: true, attributeFilter: ['data-stack-mode']});
+    node.onclick = () => {
+      mode.value = dark() ? 'light' : 'dark';
+      mode.dispatchEvent(new Event('change'));
+    };
+    return node;
+  }
   function mount(parts) {
     ({nav} = parts);
     const {picker, info, icons, data} = parts;
@@ -236,7 +286,7 @@
     parts.bar.replaceChildren(settings(parts));
     panel = el('div', 'side-panel',
       el('div', 'side-head', brand(), slim), project, seek, toolList(icons),
-      el('div', 'side-foot', connections(), parts.bar));
+      el('div', 'side-foot', connections(), el('div', 'side-foot-row', parts.bar, themeSwitch(parts.mode))));
     nav.replaceChildren(el('div', 'side-bar', menu, brand(), quick), panel);
     const shade = el('div', 'side-shade');
     shade.onclick = () => toggleDrawer(false);
@@ -250,6 +300,11 @@
         menu.focus();
       }
     });
+    delete root.dataset.starting;
+    if (tool?.key === 'flow' && data.active) {
+      root.dataset.filling = '';
+      addEventListener('stack-loaded', () => requestAnimationFrame(() => { delete root.dataset.filling; }), {once: true});
+    }
     projects = data.projects;
     // A tool can open its function before the sidebar is there.
     if (extra) extend(extra);
@@ -404,6 +459,8 @@
       const all = [...hits.children];
       selected = Math.max(0, Math.min(all.length - 1, index));
       all.forEach((hit, i) => hit.setAttribute('aria-selected', String(i === selected)));
+      hits.style.setProperty('--mark', all[selected] ? all[selected].offsetTop + 'px' : '0px');
+      hits.style.setProperty('--mark-size', all[selected] ? all[selected].offsetHeight + 'px' : '0px');
       if (all[selected]) { term.setAttribute('aria-activedescendant', all[selected].id); all[selected].scrollIntoView({block: 'nearest'}); }
       else term.removeAttribute('aria-activedescendant');
     }

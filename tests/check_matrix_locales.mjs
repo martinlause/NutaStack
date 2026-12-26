@@ -32,4 +32,8 @@ for(const lang of locales)for(const layout of run('Object.keys(LAYOUTS)')){
     assert(output.includes(run("matrixLabel('Destination')")));
   }
 }
+// The compact language packs address their keys by position. A key that is dropped or added in between shifts every later text.
+const table=name=>JSON.parse(source.match(new RegExp(`const ${name} = (.*?);?\\r?\\n`))[1]);
+const position=Object.keys(table('I18N_EN')).indexOf('Umgebung')-531+468;
+for(const [lang,word] of [['fr','Environnement'],['es','Entorno'],['nl','Omgeving']])assert.equal(table('I18N_PACK')[lang][position],word);
 console.log('20 locales × 3 layouts × CSV/HTML/Markdown passed');

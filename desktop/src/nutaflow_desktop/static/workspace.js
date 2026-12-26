@@ -117,7 +117,11 @@
     node.dataset.suiteEn=en;
     return node;
   }
-  const state = fetch(api,{cache:'no-store'}).then(r => r.ok ? r.json() : null).catch(()=>null);
+  // The desktop sends the state with the page. NKP asks for it.
+  const sent = () => { const node = byId('stack-state'); return node && JSON.parse(node.textContent); };
+  const ask = () => fetch(api,{cache:'no-store'}).then(r => r.ok ? r.json() : null).catch(()=>null);
+  const state = window.nutaStackDesktopLanguage
+    ? new Promise(done => document.addEventListener('DOMContentLoaded',() => done(sent() || ask()),{once:true})) : ask();
   async function save(id, templates, preferences={}) {
     const r = await fetch(api,{method:'PUT',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({id,templates,...preferences})});
@@ -188,7 +192,7 @@
       if(root.dataset.suite==='NutaFlow')root.dataset.look='neo';
       else if(window.NutaStack?.getLook)root.dataset.look=light?'classic':window.NutaStack.getLook();
     }
-    const wipe=()=>window.StackMotion?StackMotion.wipe(theme):theme();
+    const wipe=()=>window.StackMotion?StackMotion.wipe(theme,mode):theme();
     mode.onchange = () => { wipe(); save('',undefined,{theme:mode.value}).catch(e=>info.textContent=e.message); };
     media.addEventListener('change',()=>{if(mode.value==='auto')wipe();});
     theme();

@@ -213,6 +213,12 @@
     side.setFeature(id);
     window.scrollTo(0,0);
   }
+  // Column names for the role rows. The rows themselves are drawn again after every import.
+  const columns=document.createElement('div');
+  columns.className='role-head';
+  columns.setAttribute('data-no-i18n','');
+  columns.append(side.text(document.createElement('span'),['Rolle','Role']),Object.assign(document.createElement('span'),{textContent:'VLAN'}),side.text(document.createElement('span'),['Adressen','Addresses']));
+  document.getElementById('roleInputs').before(columns);
   // Which file for whom. The buttons and their handlers stay the same.
   const outputs=[
     [['Für das Firewall-Team','For the firewall team'],[
@@ -244,6 +250,11 @@
     row.before(grid);
     row.hidden=true;
   }
+  // The rack plan has its own document. Its palette follows the app.
+  const rackFrame=document.getElementById('rackFrame');
+  const paintRack=()=>rackFrame?.contentWindow?.postMessage({palette:document.documentElement.dataset.stackMode},'*');
+  rackFrame?.addEventListener('load',paintRack);
+  new MutationObserver(paintRack).observe(document.documentElement,{attributes:true,attributeFilter:['data-stack-mode']});
   // The plan is the page: show it at once instead of behind a button.
   function showRack(){
     const model=rackMakeModel(),ready=model.environments.length>0,page=document.getElementById('page-rack');
