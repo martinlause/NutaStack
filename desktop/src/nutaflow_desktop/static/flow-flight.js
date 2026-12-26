@@ -62,7 +62,8 @@ export function createFlight(kit){
       if(kind==='tunnel') node(.08,0,0,{in:0})
       if(kind==='tunnel') node(.12,turn*.05,0,{in:1})
       node(.38,turn*.9,rise*.6,{wide:kind==='start'?17:CLEAR,...dark})
-      node(core?.69:.68,turn*.35,rise,dark)
+      // The last approach to the core is straight, so aiming at the port is fair.
+      node(core?.65:.68,turn*(core?.5:.35),rise,dark)
       if(kind==='tunnel') node(.72,turn*.4,rise,{in:0})
       if(core) node(.78,turn*.5,rise,{wide:27,rim:y+rise+46})
       else node(.9,turn*1.15,rise)
@@ -527,6 +528,23 @@ export function createFlight(kit){
     return {group,fields}
   }
 
+  const eyeMaterial = new T.ShaderMaterial({
+    uniforms:{time,power:{value:0}},
+    vertexShader:`varying vec2 vP;void main(){vP=position.xy/8.6;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`uniform float time,power;varying vec2 vP;
+      ${NOISE}
+      void main(){
+        float r=length(vP),turn=time*.5+2.6/(r+.35);
+        vec2 q=mat2(cos(turn),-sin(turn),sin(turn),cos(turn))*vP;
+        float fire=clouds(vec3(q*3.4,time*.7)),rays=clouds(vec3(q/max(r,.05)*2.6,r*2.-time*1.7));
+        float heat=smoothstep(.18,.85,fire*.65+rays*.5)*(1.05-r*.55)+.75*exp(-r*r*16.)+.35*smoothstep(.86,.98,r);
+        vec3 cold=mix(vec3(.35,.02,.01),vec3(1.,.34,.08),heat)+vec3(1.,.75,.4)*heat*heat*heat;
+        vec3 warm=mix(vec3(.01,.22,.12),vec3(.2,1.,.55),heat)+vec3(.7,1.,.85)*heat*heat*heat;
+        gl_FragColor=vec4(mix(cold,warm,power)*(.25+heat*(1.1+power*.5))*(1.-1.6*power*(1.-power)),1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  })
   // The core at the end: a reactor and three network sockets
   function buildCore(stop){
     const group = new T.Group(), wide = 34, tall = 50
@@ -536,25 +554,10 @@ export function createFlight(kit){
       box(group,trench.plain,side*24,tall/2,-.2,5,tall+4,4)
       box(group,lamp('#4ee08a',1.5),side*21.3,tall/2,1.9,.25,tall-8,.2)
     }
-    const eye = new T.Mesh(new T.CircleGeometry(8.6,64),new T.ShaderMaterial({
-      uniforms:{time,power:{value:0}},
-      vertexShader:`varying vec2 vP;void main(){vP=position.xy/8.6;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader:`uniform float time,power;varying vec2 vP;
-        ${NOISE}
-        void main(){
-          float r=length(vP),turn=time*.5+2.6/(r+.35);
-          vec2 q=mat2(cos(turn),-sin(turn),sin(turn),cos(turn))*vP;
-          float fire=clouds(vec3(q*3.4,time*.7)),rays=clouds(vec3(q/max(r,.05)*2.6,r*2.-time*1.7));
-          float heat=smoothstep(.18,.85,fire*.65+rays*.5)*(1.05-r*.55)+.75*exp(-r*r*16.)+.35*smoothstep(.86,.98,r);
-          vec3 cold=mix(vec3(.35,.02,.01),vec3(1.,.34,.08),heat)+vec3(1.,.75,.4)*heat*heat*heat;
-          vec3 warm=mix(vec3(.01,.22,.12),vec3(.2,1.,.55),heat)+vec3(.7,1.,.85)*heat*heat*heat;
-          gl_FragColor=vec4(mix(cold,warm,power)*(.25+heat*(1.1+power*.5))*(1.-1.6*power*(1.-power)),1.);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`
-    }))
+    eyeMaterial.uniforms.power.value = 0
+    const eye = new T.Mesh(new T.CircleGeometry(8.6,64),eyeMaterial)
     eye.position.set(0,13,-.7)
-    eye.userData.own = true
+    eye.userData.own = 'shape'
     group.add(eye)
     const rings = [9.4,10.8].map((r,k)=>{
       const ring = new T.Mesh(new T.TorusGeometry(r,k?.28:.5,10,64),k?lamp('#ffbb58',1.5):metal('#59646a',.4,.6))

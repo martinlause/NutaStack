@@ -873,6 +873,17 @@ export function createGame(page){
     course.add(leg.group)
     return leg
   }
+  // Prepares all shaders before they are needed, so the picture does not stop when the first firewall or the core
+  // comes into view. For that, one of each is built and thrown away again.
+  function warmUp(){
+    const early = [stops.findIndex(stop=>stop.kind==='fly'),stops.findIndex(stop=>stop.kind==='core')].filter(i=>i>=0)
+      .flatMap(i=>[buildStation(i).group,buildWay(i).group])
+    renderer.setRenderTarget(LEVELS[quality][1]?target:null)
+    renderer.compile(scene,lens)
+    renderer.compile(new T.Mesh(new T.PlaneGeometry().deleteAttribute('normal'),rush.material),lens)
+    renderer.setRenderTarget(null)
+    early.forEach(discard)
+  }
   // Only the part of the course around the player exists.
   function lay(){
     const at = gateNear(player.s), ahead = real?6:4
@@ -992,7 +1003,7 @@ export function createGame(page){
     })
     dropChunks()
     placeAt(-14)
-    if(pad) flight.park(pad.s)
+    if(pad){ flight.park(pad.s); warmUp() }
     hush()
     document.body.classList.add('mission')
     askButton()
@@ -1426,6 +1437,7 @@ export function createGame(page){
     const at = gateNear(player.s)
     buildCourse()
     placeAt(stops[at].at-14)
+    if(real) warmUp()
     askButton()
     if(page.active()) showPath(page.active())
     toast(real?'Real Game Mode':t('Rundgang','Walkthrough'),'#ffbb58',real?t('Vorsicht, Absturzgefahr!','Watch your step!'):'')
@@ -1988,6 +2000,7 @@ export function createGame(page){
       flight.state.parked = null
       askButton()
       buildCourse()
+      if(real) warmUp()
     },
     reset(){
       if(!stops.length) return
