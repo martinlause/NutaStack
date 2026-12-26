@@ -167,6 +167,7 @@ body.walk footer,body.walk #detail{display:block}
 @media(max-width:540px){#mapStops button{grid-template-columns:1fr minmax(74px,28%) 1fr;gap:6px;padding:8px;font-size:12px}#mapStops button::before{display:none}#mapCaption{display:none}}
 </style>
 <link rel="stylesheet" href="/stack-shell.css">
+<link rel="stylesheet" href="flow-game.css">
 </head>
 <body>
 <div id="products" role="group"></div>
@@ -180,6 +181,7 @@ body.walk footer,body.walk #detail{display:block}
 </div>
 <main>
   <canvas id="scene" tabindex="0"></canvas>
+  <canvas id="world" aria-hidden="true"></canvas>
   <div class="controls">
     <span id="simulation"></span>
     <div class="tools">
@@ -187,6 +189,10 @@ body.walk footer,body.walk #detail{display:block}
       <button id="reset">↺</button>
       <button id="speed">1×</button>
       <button id="motion"></button>
+      <button id="realMode" class="play"></button>
+      <button id="firstPerson" class="play"></button>
+      <button id="sound" class="play"></button>
+      <button id="full" class="play"></button>
     </div>
   </div>
   <div id="badge" hidden><small>Firewall</small><strong id="port"></strong></div>
@@ -199,16 +205,18 @@ body.walk footer,body.walk #detail{display:block}
     <button id="minus">−</button><button id="fit">100%</button><button id="plus">+</button>
     <button id="fitAll">⛶</button>
   </div>
+  <div id="game"></div>
   <div id="tour" hidden>
     <div id="heightKey"><span></span><strong></strong><canvas id="profile" width="344" height="84" aria-hidden="true"></canvas></div>
     <div id="stops"><button id="backStop">‹</button><button id="aisleMap" aria-haspopup="dialog"><span id="mapCaption"></span> <span id="position"></span></button><button id="nextStop">›</button></div>
     <span id="instructions"></span>
-    <div id="walkKeys"><button data-walk="a">←</button><button data-walk="w">↑</button><button data-walk="s">↓</button><button data-walk="d">→</button></div>
+    <div id="walkKeys"><button data-walk="a">←</button><button data-walk="w">↑</button><button data-walk="s">↓</button><button data-walk="d">→</button><button id="walkJump">⤒</button></div>
   </div>
   <dialog id="mapDialog" aria-labelledby="mapHeading">
     <div class="mapHead"><strong id="mapHeading"></strong><button id="mapClose">×</button></div>
     <div id="mapStops"></div>
   </dialog>
+  <div id="gameLoading"></div>
   <div id="empty" hidden><strong></strong><button id="clear"></button></div>
 </main>
 <div class="portline"><span id="portTitle">Ports</span><div id="ports"></div></div>
@@ -453,6 +461,7 @@ function filter(prefer=-1,reset=false){
   canvas.style.cursor=''
   document.body.classList.toggle('walk',mode==='walk')
   document.body.classList.toggle('map',grouped())
+  if(mode==='walk')loadGame()
   $('pan').hidden=grouped()
   $('focusNode').hidden=!grouped()
   for(const btn of $('modes').children)btn.setAttribute('aria-pressed',String(btn.dataset.mode===mode))
@@ -833,7 +842,7 @@ function paint(){
   ctx.setTransform(1,0,0,1,0,0)
   ctx.clearRect(0,0,canvas.width,canvas.height)
   if(!selected)return
-  if(mode==='walk'){tour.draw();return}
+  if(mode==='walk'){if(gameState!=='loading')tour.draw();return}
   if(grouped()){paintMap();return}
   if(dirty)rebuild()
   ctx.drawImage(base,0,0)
@@ -863,6 +872,14 @@ let visible=true
 function animate(now){
   request=0
   if(!visible||document.hidden||!width||!height){clock=0;return}
+  if(mode==='walk'&&tour.frame&&selected){
+    if(playing&&clock)elapsed+=Math.min(.1,(now-clock)/1000)*speed
+    clock=now
+    dirty=false
+    tour.frame(now,playing)
+    request=requestAnimationFrame(animate)
+    return
+  }
   if(mode==='walk')tour.move(now)
   else if(flight)advanceCamera(now)
   if(!clock || now-clock>=30 || dirty || !playing){
@@ -1176,7 +1193,7 @@ canvas.onpointermove=e=>{
     if(mode==='walk'){
       const hit=tour.pick(e.offsetX,e.offsetY)
       canvas.style.cursor=hit?'pointer':'grab'
-      canvas.title=hit?hit.a.name+' → '+hit.b.name+' · '+[...hit.ports].join(', '):''
+      canvas.title=hit?.text||(hit?hit.a.name+' → '+hit.b.name+' · '+[...hit.ports].join(', '):'')
     }else if(grouped()){
       const hit=hitAt(e.offsetX,e.offsetY)
       canvas.style.cursor=hit?'pointer':'grab'
@@ -1209,7 +1226,8 @@ function release(e){
   if(e.type==='pointerup' && drag&&!drag.moved&&grouped()){
     if(mode==='walk'){
       const b=tour.pick(e.offsetX,e.offsetY)
-      if(b)visit(b)
+      if(b?.run)b.run()
+      else if(b)visit(b)
       drag=null
       return
     }
@@ -1261,14 +1279,14 @@ function motion(){
   clock=0
   invalidate()
 }
-$('motion').onclick=()=>{playing=!playing;motion()}
+$('motion').onclick=()=>{if(tour.mission){tour.pause();return}playing=!playing;motion()}
 // Map port numbers to elevation, independent of filters or route order.
 // A range starts at its lower bound. Named services use the base deck.
 function portHeight(channel){
   const m=channel.match(/(?:^|\s)(\d{1,5})(?:\s*[-–:]\s*\d+)?$/)
   return m&&+m[1]<=65535 ? .85*Math.log2(1+Number(m[1])) : 0
 }
-const tour=(()=>{
+const classic=(()=>{
   const gap=14, approach=9, rackX=4.5, keys=new Set(), targets=[]
   const smooth=v=>{v=clamp(v,0,1);return v*v*(3-2*v)}
   const centerX=i=>8.4*Math.sin(i*1.73)
@@ -1313,7 +1331,7 @@ const tour=(()=>{
   map.onclose=()=>{if(mode==='walk')canvas.focus({preventScroll:true})}
   function openMap(){
     if(!activeBundle)return
-    camera.stop()
+    tour.stop()
     $('mapHeading').textContent=t('Rundgang','Walkthrough')+' · '+$('summary').textContent
     const list=document.createDocumentFragment()
     let current
@@ -1323,6 +1341,7 @@ const tour=(()=>{
         button.setAttribute('aria-current','location')
         current=button
       }
+      if(tour.visited?.(b))button.classList.add('seen')
       const nodeText=n=>(n.kind==='internal'?'':zoneNames[n.kind]+' · ')+n.name
       const ports=[...b.ports]
       for(const [text,kind] of [[nodeText(b.a),b.a.kind],[b.channel+(ports.length>1?' +'+(ports.length-1):''),'ports'],[nodeText(b.b),b.b.kind]]){
@@ -1334,7 +1353,7 @@ const tour=(()=>{
       button.title=ports.join(' · ')
       button.onclick=()=>{
         if(b!==activeBundle)visit(b)
-        else camera.reset()
+        else tour.reset()
         map.close()
       }
       list.append(button)
@@ -1374,7 +1393,7 @@ const tour=(()=>{
   }
   let last=0,zoom=1
   const camera={
-    x:0,z:0,angle:0,horizon:.44,current:null,keys,prepareRoute,
+    x:0,z:0,angle:0,horizon:.44,current:null,keys,prepareRoute,go,openMap,direction,
     stop(){keys.clear();last=0},
     reset(){
       this.stop()
@@ -1391,16 +1410,23 @@ const tour=(()=>{
         this.lift=null
       }
       this.current=b
+      const from=b.level
+      this.assign(b)
+      if(playing&&!reduce.matches&&from!==b.level){
+        this.lift={bundle:b,from,to:b.level,start:performance.now()}
+        b.level=from
+      }else this.lift=null
+      canvas.setAttribute('aria-label',guide+' · '+heightHint+' · '+canvas.getAttribute('aria-label'))
+    },
+    // Take over the selected port and show where on the route it is.
+    assign(b){
       b.row=rows.indexOf(selected)
       b.channel=$('port').textContent
-      const to=portHeight(b.channel)
-      if(playing&&!reduce.matches&&to!==b.level)this.lift={bundle:b,from:b.level,to,start:performance.now()}
-      else{this.lift=null;b.level=to}
+      b.level=portHeight(b.channel)
       profile(b)
       $('position').textContent=(b.slot+1)+' / '+bundles.length
       $('backStop').disabled=b.slot===0
       $('nextStop').disabled=b.slot===bundles.length-1
-      canvas.setAttribute('aria-label',guide+' · '+heightHint+' · '+canvas.getAttribute('aria-label'))
     },
     zoom(f){zoom=clamp(zoom*f,.65,2);invalidate()},
     pick(x,y){return targets.find(r=>x>=r.l&&x<=r.r&&y>=r.t&&y<=r.b)?.link},
@@ -1447,26 +1473,29 @@ const tour=(()=>{
     },
     draw
   }
-  window.addEventListener('keyup',e=>keys.delete(direction(e)))
-  canvas.addEventListener('blur',()=>camera.stop())
-  window.addEventListener('blur',()=>camera.stop())
-  for(const [i,button] of [...$('walkKeys').children].entries()){
+  window.addEventListener('keyup',e=>tour.keys.delete(direction(e)))
+  canvas.addEventListener('blur',()=>tour.stop())
+  window.addEventListener('blur',()=>tour.stop())
+  for(const [i,button] of [...$('walkKeys').querySelectorAll('[data-walk]')].entries()){
     const k=button.dataset.walk
     button.setAttribute("aria-label",[t('Links','Left'),t('Vorwärts','Forward'),t('Rückwärts','Back'),t('Rechts','Right')][i])
     button.onpointerdown=e=>{
       e.preventDefault()
       button.setPointerCapture(e.pointerId)
-      keys.add(k)
+      tour.keys.add(k)
       invalidate()
     }
-    button.onlostpointercapture=button.onpointercancel=button.onpointerup=()=>keys.delete(k)
+    button.onlostpointercapture=button.onpointercancel=button.onpointerup=()=>tour.keys.delete(k)
     button.onclick=e=>{
       if(!e.detail){
-        keys.add(k)
-        const now=performance.now()
-        last=now-60
-        camera.move(now)
-        keys.delete(k)
+        tour.keys.add(k)
+        if(tour.advance)tour.advance(.06)
+        else{
+          const now=performance.now()
+          last=now-60
+          camera.move(now)
+        }
+        tour.keys.delete(k)
         invalidate()
       }
     }
@@ -1779,6 +1808,44 @@ const tour=(()=>{
   }
   return camera
 })()
+
+// The walkthrough is a game with its own 3D engine, loaded on the first visit.
+// Without WebGL the canvas walkthrough above stays in use.
+let tour=classic,gameState='idle'
+$('gameLoading').textContent=t('Rundgang wird geladen …','Loading walkthrough …')
+label('walkJump',t('Springen','Jump'))
+$('walkJump').onpointerdown=e=>{e.preventDefault();tour.jump?.()}
+$('walkJump').onclick=e=>{if(!e.detail)tour.jump?.()}
+function showGame(state){
+  gameState=state
+  document.body.classList.toggle('loading',state==='loading')
+  document.body.classList.toggle('game',state==='ready')
+}
+async function loadGame(){
+  if(gameState!=='idle')return
+  showGame('loading')
+  try{
+    const {createGame}=await import('./flow-game.js')
+    tour=createGame({
+      t,main:document.querySelector('main'),classic,endpoint,channels,show,
+      rows:()=>rows,bundles:()=>bundles,active:()=>activeBundle,dragging:()=>Boolean(drag),
+      colorOf:r=>catalog.get(productId(r)).color,
+      openRule:()=>$('open').click(),direction:classic.direction,go:classic.go,openMap:classic.openMap,close:()=>switchView('overview'),
+      lost(){tour=classic;showGame('failed');if(mode==='walk')filter(rows.indexOf(selected))}
+    })
+    showGame('ready')
+  }catch(error){
+    console.warn('NutaFlow 3D: canvas walkthrough in use.',error)
+    showGame('failed')
+  }
+  if(mode==='walk'){
+    classic.stop()
+    tour.prepareRoute()
+    tour.current=null
+    if(selected)show(rows.indexOf(selected),$('port').textContent)
+  }
+  invalidate()
+}
 
 motion()
 addEventListener('message',e=>{

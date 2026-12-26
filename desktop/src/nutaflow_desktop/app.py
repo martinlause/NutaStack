@@ -505,7 +505,16 @@ def create_app(
     @app.get("/nutaflow/3d/index.html")
     async def flow_explorer(request: Request) -> HTMLResponse:
         path = request.app.state.assets_path / "flow-explorer.html"
-        return HTMLResponse(path.read_text(encoding="utf-8"))
+        return HTMLResponse(path.read_text(encoding="utf-8"), headers={"Cache-Control": "no-cache"})
+
+    @app.get("/nutaflow/3d/flow-game.js")
+    @app.get("/nutaflow/3d/flow-guide.js")
+    @app.get("/nutaflow/3d/flow-game.css")
+    @app.get("/nutaflow/3d/three.min.js")
+    async def flow_game(request: Request) -> Response:
+        path = request.app.state.assets_path / request.url.path.rpartition("/")[2]
+        kind = "text/css" if path.suffix == ".css" else "application/javascript"
+        return Response(path.read_bytes(), media_type=kind, headers={"Cache-Control": "no-cache"})
 
     @app.get("/nutaflow/nutaflow-logo-full.webp")
     async def nutaflow_logo(request: Request) -> Response:

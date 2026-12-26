@@ -13,10 +13,18 @@ Open the flow diagram and select **3D → Walkthrough**. Each gate groups planne
 
 The walkway curves between platforms. Higher port numbers put a platform higher up. A logarithmic scale keeps ports such as 53, 443 and 9440 distinguishable. A range uses its first port. Rules without a numeric port sit at the base. Choose a different port to change the height of that path. The elevation profile on larger screens marks your current path in yellow.
 
-- Click the scene, then move with WASD or the arrow keys. Drag to look around or turn with Q and E. Use the wheel or pinch to zoom.
+You run through the scene as a small data packet. Gates open as you come near, and the display counts the paths you have visited.
+
+- Click the scene, then run with WASD or the arrow keys. Space jumps, Shift sprints. Drag to look around or turn with Q and E. V switches between the camera behind the packet and its own view. F fills the screen, N turns the sound on or off.
 - Press M to jump to a path on the map. Page Up and Page Down step between paths. Touch controls are available on the scene.
 - Select a port to inspect its rule. Switch to **Single path** to isolate it. Orange globes identify Internet endpoints.
 - Press 0 to reset the camera or Escape to return to the overview.
+
+**Start port mission** turns the rules into a game. Each of up to ten firewalls has three ports, and only one is allowed between the two endpoints. A wrong port costs one of three shields. The TTL counts down, right answers add to it. Between the firewalls there are gaps, beams and moving barriers. The result lists the ports with their services. P or Escape pauses.
+
+**Real Game Mode** (G) adds the platform game: you can fall off the path, every port hangs above the gate as a question block to hit from below, coins and bugs wait on the ramps, and a flag marks the end of a mission. Ziggy, the guard at each firewall, explains who talks to whom and what each port is for (I). In a mission a hint from Ziggy costs five seconds of TTL.
+
+The scene needs WebGL. Without it, a simpler version of the walkthrough without the mission opens.
 
 The home screen shows an ASCII Christmas tree. Grinch mode hides it across the suite. Reduced motion keeps the tree still.
 

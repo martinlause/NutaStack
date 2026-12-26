@@ -18,7 +18,10 @@ class MemorySecrets:
 
 root = Path(__file__).resolve().parents[1]
 with TemporaryDirectory() as temp, sync_playwright() as playwright:
-    browser = playwright.chromium.launch(headless=True, executable_path=os.getenv("CHROME"))
+    # Without WebGL the walkthrough falls back to the canvas version, which is checked here.
+    # check_flow_game.py covers the game.
+    browser = playwright.chromium.launch(headless=True, executable_path=os.getenv("CHROME"),
+                                         args=["--disable-3d-apis"])
     state = Path(temp)
     def server():
         listener, port = bound_loopback_socket()
@@ -199,6 +202,8 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     expect(frame.locator('#fit')).not_to_have_text('100%')
     # The walk shares directed bundles and rule selection with the existing modes.
     frame.locator('[data-mode="walk"]').click()
+    page.wait_for_function("()=>document.querySelector('#nf3dFrame').contentWindow.eval('gameState')==='failed'")
+    expect(frame.locator('#world')).to_be_hidden()
     expect(frame.locator('#position')).to_have_text('2 / 3')
     expect(frame.locator('#service')).to_contain_text('UDP 123')
     expect(frame.locator('#zoom')).to_be_hidden()
