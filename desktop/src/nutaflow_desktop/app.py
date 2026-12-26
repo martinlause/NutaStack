@@ -231,6 +231,12 @@ def create_app(
             state = json.dumps(workspace_state()).replace("<", "\\u003c")
             nav += f'<script type="application/json" id="stack-state">{state}</script>'
         shell = '<link rel="stylesheet" href="/stack-shell.css"><link rel="stylesheet" href="/stack-side.css"><link rel="stylesheet" href="/stack-look.css"><link rel="stylesheet" href="/stack-extras.css"><script defer src="/stack-extras.js"></script><script defer src="/stack-season.js"></script>'
+        if 'rel="icon"' not in html:
+            # Seen in the browser tab of the server edition.
+            shell += (
+                "<link rel=\"icon\" href=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'"
+                " stroke='%232f9e5b' stroke-width='2' stroke-linejoin='round'><path d='M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5'/></svg>\">"
+            )
         # The first paint waits for the whole document, so a page change goes from one finished page to the next.
         shell += '<link rel="expect" href="#stack-end" blocking="render">'
         start, end, rest = html.rpartition("</body>")

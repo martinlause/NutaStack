@@ -131,7 +131,8 @@
     const next = active ? steps.find(step => !step.done) : null;
     const track = make('ol', 'steps-track');
     for (const step of steps) {
-      const link = make('a', '', make('i'), make('strong', '', step.name), make('span', '', !active ? '' : step.done ? step.state : step === next ? t('Nächster Schritt', 'Next step') : t('Offen', 'Open')));
+      // The soft hyphen lets the longest German name break properly in narrow columns.
+      const link = make('a', '', make('i'), make('strong', '', step.name.replace('Dokumentation', 'Dokumen\u00adtation')), make('span', '', !active ? '' : step.done ? step.state : step === next ? t('Nächster Schritt', 'Next step') : t('Offen', 'Open')));
       link.href = step.url;
       const item = make('li', active && step.done ? 'is-done' : step === next ? 'is-next' : '', link);
       track.append(item);
