@@ -44,7 +44,7 @@ const LIGHTS = `${NOISE}
     vec3 c=vec3(1.,.93,.8)*cone*beam*7./(1.+r*r*.012)*(.25+.75*max(0.,-dot(v,n)*4.));
     c+=glow*1.6/(1.+dot(d.xz,d.xz)*.35+d.y*d.y);
     vec3 s=w-siren.xyz;float q=dot(s,s);
-    return c+sirenColor*siren.w*5./(1.+q*.02);
+    return c+sirenColor*siren.w*2.2/(1.+q*.009);
   }
   vec3 haze(vec3 c,vec3 w){
     float d=distance(w,cameraPosition),low=exp(-max(w.y,0.)/60.);
@@ -685,7 +685,7 @@ export function createCity(scene){
           float line=1.-smoothstep(.03,.09,min(min(f.x,1.-f.x)*1.7,min(f.y,1.-f.y)*.8));
           float scan=smoothstep(.06,0.,abs(vUv.y-fract(time*.35)))*.8;
           float beat=pow(.5+.5*sin(time*1.7+r*30.),8.);
-          float a=.09+line*.75+scan*.5+beat*.2+hit*1.5+smoothstep(.12,0.,burn)*step(.01,open)*1.5;
+          float a=.09+line*.75+scan*.5+beat*.2+hit*.6+smoothstep(.12,0.,burn)*step(.01,open)*1.5;
           gl_FragColor=vec4(color*a,1.);
         }`
     }))
