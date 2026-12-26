@@ -1,0 +1,81 @@
+body.game{--line:#3a4246;--glass:#0f1214e0}
+/* Display of the walkthrough game on top of the 3D scene. The scene is dark in both palettes. */
+#world,#game,#gameLoading{display:none}
+body.walk.game #world,body.walk.game #game{display:block}
+#world{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#game{position:absolute;inset:0;pointer-events:none;color:#eef1f1;font-size:14px;}
+#game button{pointer-events:auto}
+body.loading #gameLoading{display:grid;place-content:center;position:absolute;inset:0;background:#0b0e10;color:#a4acb0;pointer-events:none}
+.tools .play{display:none}
+body.walk.game .tools .play:not([hidden]){display:block}
+body.walk.game #speed,body.walk.game #simulation{visibility:hidden;width:0;padding:0;border:0;margin:0;min-width:0}
+#gameCard{position:absolute;left:14px;top:12px;display:grid;gap:6px;max-width:min(400px,46%);padding:10px 13px;background:var(--glass);border:1px solid var(--line);border-radius:6px}
+.game-route{font-weight:650;font-size:15px;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.game-ask{color:#a4acb0;font-size:13px}
+.game-ports{display:flex;flex-wrap:wrap;gap:4px;font:600 12px "Red Hat Mono",ui-monospace,monospace}
+.game-ports:empty{display:none}
+.game-ports span{padding:3px 7px;border:1px solid var(--line);border-radius:4px;color:#c6ced1}
+.game-ports .on{color:#101314;background:#eef1f1;border-color:#eef1f1}
+.game-ports .denied{color:#ff8478;border-color:#7c332c;text-decoration:line-through}
+#missionStart{justify-self:start;margin-top:3px;padding:8px 14px;font-weight:650;color:#101314;background:#ffbb58;border:0;border-radius:6px}
+#missionStart:hover{background:#ffcb7c}
+#gameStats{display:none;position:absolute;left:14px;bottom:14px;align-items:center;gap:18px;padding:8px 16px;background:var(--glass);border:1px solid var(--line);border-radius:6px;font-variant-numeric:tabular-nums}
+#gameStats b{font:700 22px/1 "Red Hat Mono",ui-monospace,monospace}
+#gameStats i{font-style:normal}
+#gameTtl i{font-size:12px;color:#a4acb0;margin-right:6px}
+#gameTtl.low b{color:#ff6a5c}
+#gameScore i{color:#ffbb58;font-weight:700;margin-left:6px}
+#gameShields,#gameDots{display:flex;gap:4px}
+#gameShields i{width:15px;height:18px;background:#7fd8ff;clip-path:polygon(50% 0,100% 16%,94% 66%,50% 100%,6% 66%,0 16%)}
+#gameShields .off{background:#3a4246}
+#gameDots i{width:9px;height:9px;border-radius:2px;background:#3a4246}
+#gameDots .now{background:#eef1f1}
+#gameDots .right{background:#4ee08a}
+#gameDots .late{background:#ffbb58}
+#gameToast{position:absolute;left:50%;top:27%;transform:translate(-50%,8px);display:grid;justify-items:center;gap:3px;max-width:80%;text-align:center;padding:9px 18px;background:var(--glass);border:1px solid var(--tone,#fff);border-radius:6px;opacity:0;transition:opacity .2s,transform .2s}
+#gameToast.on{opacity:1;transform:translate(-50%,0)}
+#gameToast b{color:var(--tone);font:700 17px "Red Hat Mono",ui-monospace,monospace}
+#gameToast span{font-size:13px;color:#c6ced1}
+#gameToast span:empty{display:none}
+#gameCount{position:absolute;inset:0;display:grid;place-content:center;font:700 min(20vh,120px)/1 "Red Hat Mono",ui-monospace,monospace;text-shadow:0 2px 20px #000}
+#gamePanel{position:absolute;inset:0;margin:auto;width:min(560px,94%);height:fit-content;max-height:94%;display:flex;flex-direction:column;background:#15191b;border:1px solid var(--line);border-radius:8px;pointer-events:auto;overflow:hidden}
+#gamePanel>div{padding:18px 20px 4px;overflow:auto;overscroll-behavior:contain}
+#gamePanel h2{margin:0 0 4px;font-size:22px}
+#gamePanel div p{margin:0 0 10px;color:#a4acb0}
+#gamePanel .game-total{color:#ffbb58;font-weight:650;font-size:17px}
+#gamePanel>p{display:flex;gap:8px;flex-wrap:wrap;margin:0;padding:12px 20px 18px}
+#gamePanel>p button{color:#eef1f1;background:#262c2f;border-color:#465055}
+#gamePanel>p button:first-child{color:#101314;background:#ffbb58;border-color:#ffbb58;font-weight:650}
+#gamePanel ol{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+#gamePanel ol:empty{display:none}
+#gamePanel li button{display:grid;grid-template-columns:1fr auto;gap:0 12px;width:100%;text-align:left;font-weight:500;color:#eef1f1;background:#1d2225;border:0;border-left:4px solid #4ee08a;border-radius:4px;padding:7px 10px}
+#gamePanel li.wrong button{border-left-color:#ff6a5c}
+#gamePanel li button:hover{background:#262c2f}
+#gamePanel li b{font:600 13px/1.5 "Red Hat Mono",ui-monospace,monospace}
+#gamePanel li small{grid-column:1/-1;color:#a4acb0}
+#walkJump{display:none}
+body.walk.game #walkJump{display:block}
+/* A mission hides the rule, its ports and the filters, because they show the answer. */
+body.mission :is(#products,.toolbar,.portline,footer,#panel,#heightKey,#stops,#missionStart,#instructions){display:none!important}
+body.mission #gameStats{display:flex}
+body.mission #tour{justify-content:end}
+body.full :is(#products,.toolbar,.portline,footer,#panel){display:none!important}
+#mapStops .seen::before{color:#4ee08a;content:"✓"}
+@media(max-width:900px){
+ #gameStats{gap:12px;padding:7px 11px}
+ #gameDots{display:none}
+ #gameCard{top:52px}
+}
+@media(max-width:540px){
+ #gameCard{left:8px;max-width:72%;padding:7px 9px}
+ #gameStats{bottom:52px;left:8px}
+ #gameStats b{font-size:18px}
+ body.walk.game .controls{justify-content:end}
+ body.walk.game #firstPerson:not([hidden]),body.walk.game #reset{display:none!important}
+}
+@media(max-height:380px){#gameCard .game-ask,#instructions{display:none}}
+@media(prefers-reduced-motion:reduce){#gameToast{transition:none}}
+/* The rule line below already names addresses and port. */
+body.walk.game footer{display:none}
+body.walk.game :is(#tour button,#stops,#instructions,#heightKey){background:var(--glass);border-color:var(--line);color:#eef1f1}
+body.walk.game #heightKey strong{color:#ffbb58}

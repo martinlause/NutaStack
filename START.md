@@ -10,10 +10,16 @@ Im Flow-Diagramm **3D-Ansicht → Rundgang** wählen. Jedes Tor bündelt die gep
 
 Geschwungene Stege verbinden die Plattformen. Je größer die Portnummer, desto höher liegt die Plattform. Durch die logarithmische Skala sind auch 53, 443 und 9440 gut zu unterscheiden. Bei Bereichen zählt der erste Port. Regeln ohne numerischen Port liegen auf der Grundebene. Wähle einen anderen Port, um die Höhe des Pfads zu ändern. Auf größeren Bildschirmen zeigt der gelbe Punkt im Höhenprofil den aktuellen Pfad.
 
-- In die Szene klicken und mit WASD oder den Pfeiltasten laufen. Zum Umsehen ziehen oder mit Q und E drehen. Zum Zoomen das Mausrad oder zwei Finger verwenden.
+Du läufst als kleines Datenpaket durch die Szene. Tore öffnen sich, wenn du näher kommst, und die Anzeige zählt die besuchten Pfade.
+
+- In die Szene klicken und mit WASD oder den Pfeiltasten laufen. Die Leertaste springt, Umschalt sprintet. Zum Umsehen ziehen oder mit Q und E drehen. V wechselt zwischen Verfolgerkamera und Ich-Ansicht, F schaltet das Vollbild ein, N den Ton an oder aus.
 - Mit M die Karte öffnen und direkt zu einem Pfad springen. Bild auf und Bild ab wechseln die Station. Auf Touchscreens gibt es dafür Schaltflächen.
 - Einen Port wählen und über **Einzelpfad** die Verbindung isolieren. Orange Globen kennzeichnen Internetziele.
 - Mit 0 die Kamera zurücksetzen oder mit Escape zum Überblick zurückkehren.
+
+**Port-Mission starten** macht aus den Regeln ein Spiel. An bis zu zehn Firewalls stehen je drei Ports, nur einer ist zwischen den beiden Endpunkten freigegeben. Ein falscher Port kostet einen von drei Schilden. Die TTL läuft ab, richtige Antworten verlängern sie. Dazwischen liegen Lücken, Schranken und bewegliche Sperren. Das Ergebnis zeigt die Ports mit ihren Diensten. P oder Escape hält das Spiel an.
+
+Die Szene braucht WebGL. Ohne WebGL öffnet sich eine einfachere Fassung des Rundgangs ohne Mission.
 
 Der ASCII-Weihnachtsbaum steht auf der Startseite. Der Grinch-Modus blendet ihn aus. Bei reduzierter Bewegung bleibt der Baum statisch.
 

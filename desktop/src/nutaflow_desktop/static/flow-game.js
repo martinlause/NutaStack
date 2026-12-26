@@ -1,0 +1,1382 @@
+// The walkthrough of NutaFlow 3D as a game. The player is a data packet that runs through the firewall paths.
+// Exploring opens every gate. In a mission the player has to find the port that the rule allows.
+// flow-explorer.html loads this file on demand and falls back to its canvas walkthrough without WebGL.
+import * as T from './three.min.js'
+
+const PITCH = 44            // distance between two gates
+const FLAT = 12             // level ground before and after a gate
+const NARROW = 2.3, WIDE = 8 // half width of the path and of the landing
+const WALL = 5, DOOR = 3.2
+const REACH = 1             // how close the player gets to a wall
+const RACK_S = 6, RACK_U = 6.8
+const RUN = 10, SPRINT = 15, JUMP = 8.6, GRAVITY = 23
+const BEAM = 4.2           // two beams, far enough apart to land between them
+const LENGTH = 10, SHIELDS = 3, TTL = 45, REFILL = 6
+const INK = '#eef1f1', RED = '#ff4d3d', GREEN = '#4ee08a'
+const TINTS = [['internet','#ffbb58'],['unknown','#c6b8fb']]
+
+const clamp = (v,lo,hi) => Math.max(lo,Math.min(v,hi))
+const smooth = v => { v = clamp(v,0,1); return v*v*(3-2*v) }
+const ease = (from,to,rate,dt) => to+(from-to)*Math.exp(-rate*dt)
+const tintOf = (node,target) => TINTS.find(([kind])=>kind===node.kind)?.[1] || (target ? '#67baff' : '#5bf3db')
+const mono = '"Red Hat Mono",ui-monospace,Menlo,monospace'
+
+/* Ports */
+
+function parseChannel(name){
+  const m = name.match(/^(\S+)\s+(\d{1,5})(?:\s*[-–:]\s*(\d{1,5}))?$/)
+  return m && {protocol:m[1].toUpperCase(),from:+m[2],to:+(m[3]??m[2])}
+}
+// Whether a rule for one channel also lets traffic of the other pass.
+export function overlaps(a,b){
+  const x = parseChannel(a), y = parseChannel(b)
+  if(!x||!y) return a.toUpperCase()===b.toUpperCase()
+  return x.protocol===y.protocol && x.from<=y.to && y.from<=x.to
+}
+const USUAL = ['TCP 22','TCP 25','UDP 53','TCP 80','UDP 123','UDP 161','TCP 389','TCP 443','UDP 514','TCP 636','TCP 2049','TCP 3260','TCP 3389','TCP 8443','TCP 9440']
+const shuffle = list => {
+  for(let i=list.length-1;i>0;i--){
+    const j = Math.floor(Math.random()*(i+1))
+    ;[list[i],list[j]] = [list[j],list[i]]
+  }
+  return list
+}
+/** Picks questions with one allowed port and two that no rule between the same endpoints allows. */
+export function buildQuestions(links,allowedFor,length=LENGTH){
+  const pool = [...new Set([...links.flatMap(link=>[...link.ports]),...USUAL])].filter(parseChannel)
+  const first = [], more = []
+  for(const link of shuffle([...links])){
+    const allowed = allowedFor(link)
+    // "Any" and named services say nothing about a single port.
+    if(!allowed.every(name=>parseChannel(name)||/^ICMP/i.test(name))) continue
+    const wrong = pool.filter(name=>!allowed.some(rule=>overlaps(rule,name)))
+    if(wrong.length<2) continue
+    shuffle([...link.ports].filter(parseChannel)).forEach((answer,i)=>{
+      const near = shuffle(wrong.filter(name=>!overlaps(name,answer)))
+      const options = [answer,near[0],near.find(name=>!overlaps(name,near[0]))]
+      if(options[2]) (i?more:first).push({link,answer,options:shuffle(options)})
+    })
+  }
+  return [...first,...shuffle(more)].slice(0,length)
+}
+
+/* Sound, made on the spot */
+
+function createSound(){
+  let context, out, on = true
+  try { on = localStorage.getItem('nutaflow_walk_sound')!=='off' } catch { /* Storage can be disabled. */ }
+  // Browsers allow sound only after a key or a click, so this is called from there.
+  function wake(){
+    if(!on) return
+    try {
+      if(!context){
+        context = new AudioContext()
+        out = context.createGain()
+        out.gain.value = .16
+        out.connect(context.destination)
+      }
+      if(context.state==='suspended') context.resume()
+    } catch { on = false }
+  }
+  function note(from,to,duration,type='triangle',volume=1,delay=0){
+    if(!on||context?.state!=='running') return
+    const at = context.currentTime+delay, wave = context.createOscillator(), gain = context.createGain()
+    wave.type = type
+    wave.frequency.setValueAtTime(from,at)
+    wave.frequency.exponentialRampToValueAtTime(to,at+duration)
+    gain.gain.setValueAtTime(0,at)
+    gain.gain.linearRampToValueAtTime(volume,at+.008)
+    gain.gain.exponentialRampToValueAtTime(.001,at+duration)
+    wave.connect(gain).connect(out)
+    wave.start(at)
+    wave.stop(at+duration+.02)
+  }
+  const chord = (notes,gap,length) => notes.forEach((f,i)=>note(f,f,length,'triangle',.8,i*gap))
+  return {
+    wake,
+    get on(){return on},
+    toggle(){
+      on = !on
+      try { localStorage.setItem('nutaflow_walk_sound',on?'on':'off') } catch { /* Storage can be disabled. */ }
+      if(on) wake()
+    },
+    jump:()=>note(260,520,.16),
+    land:()=>note(140,70,.09,'sine',.8),
+    bit:n=>note(660*2**((n%8)/12*2),660*2**((n%8)/12*2)*1.5,.1,'sine',.7),
+    open:()=>chord([523,659,784],.06,.22),
+    seen:()=>chord([523,784],.07,.16),
+    deny:()=>{note(190,90,.3,'sawtooth',.6);note(95,60,.35,'square',.35)},
+    hit:()=>note(320,80,.2,'square',.45),
+    boost:()=>note(180,900,.4,'sawtooth',.3),
+    fall:()=>note(500,60,.55,'sine',.9),
+    tick:last=>note(last?880:440,last?880:440,last?.35:.12,'sine',.9),
+    win:()=>chord([523,659,784,1047,1319],.1,.4),
+    lose:()=>chord([392,330,262,196],.14,.35)
+  }
+}
+
+/* Scenery */
+
+const fogUniforms = {fogColor:{value:new T.Color('#0b0e10')},fogNear:{value:38},fogFar:{value:190}}
+const shaderEnd = `
+  gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,smoothstep(fogNear,fogFar,vDepth));
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>`
+
+// Racks with height units, vents and blinking lights, drawn in the shader so hundreds of them cost little.
+function rackMaterial(time){
+  return new T.ShaderMaterial({
+    uniforms:{...fogUniforms,time},
+    vertexShader:`
+      varying vec3 vPos; varying vec3 vN; varying float vDepth; varying float vSeed;
+      void main(){
+        vec4 world=modelMatrix*instanceMatrix*vec4(position,1.);
+        vec3 size=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+        vPos=position*size; vN=normal;
+        // World position survives the wrap-around, so a rack keeps its lights.
+        vSeed=fract(sin(dot(instanceMatrix[3].xz,vec2(12.99,78.23)))*4375.5);
+        vec4 view=viewMatrix*world; vDepth=-view.z;
+        gl_Position=projectionMatrix*view;
+      }`,
+    fragmentShader:`
+      uniform float time; uniform vec3 fogColor; uniform float fogNear; uniform float fogFar;
+      varying vec3 vPos; varying vec3 vN; varying float vDepth; varying float vSeed;
+      float hash(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1))+vSeed*91.7)*43758.5);}
+      void main(){
+        vec2 p=abs(vN.x)>.5?vec2(vPos.z,vPos.y):vec2(vPos.x,vPos.y);
+        vec3 c=vec3(.021,.025,.028)*(abs(vN.x)>.5?1.5:1.);
+        if(abs(vN.y)<.5){
+          float row=floor(p.y/.62), y=fract(p.y/.62);
+          float kind=hash(vec2(row,3.));
+          float near=1.-smoothstep(45.,95.,vDepth);
+          c*=.75+.7*kind;
+          c*=mix(1.,smoothstep(0.,.07,y)*smoothstep(1.,.93,y)*.7+.3,near);
+          float slot=fract(p.x*3.2);
+          if(kind<.55) c*=mix(1.,.55+.45*step(.3,slot),near);
+          vec2 cell=vec2(floor(p.x*3.2),row);
+          vec2 q=vec2(slot-.5,(y-.5)*1.9);
+          float led=smoothstep(.2,.09,length(q));
+          float live=step(.8,hash(cell))*(.35+.65*step(.45,fract(time*(.25+hash(cell+7.)*1.4)+hash(cell+3.))));
+          vec3 tint=mix(vec3(.18,.95,.62),vec3(1.,.62,.2),step(.8,hash(cell+11.)));
+          tint=mix(tint,vec3(.35,.68,1.),step(.86,hash(cell+17.)));
+          c+=tint*led*live*1.5;
+        }
+        gl_FragColor=vec4(c,1.);${shaderEnd}
+      }`
+  })
+}
+function floorMaterial(){
+  return new T.ShaderMaterial({
+    uniforms:fogUniforms,
+    vertexShader:`varying vec2 vPos; varying float vDepth;
+      void main(){vec4 w=modelMatrix*vec4(position,1.);vPos=w.xz;vec4 v=viewMatrix*w;vDepth=-v.z;gl_Position=projectionMatrix*v;}`,
+    fragmentShader:`uniform vec3 fogColor; uniform float fogNear; uniform float fogFar; varying vec2 vPos; varying float vDepth;
+      void main(){
+        vec2 g=abs(fract(vPos/6.)-.5)/fwidth(vPos/6.);
+        float l=1.-min(min(g.x,g.y),1.);
+        gl_FragColor=vec4(vec3(.012,.015,.017)+l*vec3(.05,.065,.07),1.);${shaderEnd}
+      }`
+  })
+}
+// The closed gate. It burns away from the middle when it opens.
+function fieldMaterial(color,time){
+  return new T.ShaderMaterial({
+    transparent:true,depthWrite:false,side:T.DoubleSide,
+    uniforms:{...fogUniforms,time,color:{value:new T.Color(color)},open:{value:0},flash:{value:0}},
+    vertexShader:`varying vec2 vUv; varying float vDepth;
+      void main(){vUv=uv;vec4 v=modelViewMatrix*vec4(position,1.);vDepth=-v.z;gl_Position=projectionMatrix*v;}`,
+    fragmentShader:`uniform float time; uniform float open; uniform float flash; uniform vec3 color;
+      uniform vec3 fogColor; uniform float fogNear; uniform float fogFar; varying vec2 vUv; varying float vDepth;
+      float hash(vec2 p){return fract(sin(dot(p,vec2(12.98,78.2)))*43758.5);}
+      void main(){
+        vec2 cell=floor(vUv*vec2(14.,12.));
+        float burn=length(vUv-.5)*.8+hash(cell)*.3;
+        if(burn<open*1.05) discard;
+        float bars=.5+.5*sin(vUv.y*70.-time*5.);
+        float edge=smoothstep(.42,.5,max(abs(vUv.x-.5),abs(vUv.y-.5)));
+        float rim=smoothstep(.14,0.,burn-open*1.05)*step(.01,open);
+        float a=.2+bars*.13+edge*.5+rim+flash*.5;
+        gl_FragColor=vec4(color*(.75+edge*1.1+rim*2.+flash*2.),clamp(a,0.,.95));${shaderEnd}
+      }`
+  })
+}
+
+export function createGame(page){
+  const {t,main,classic} = page
+  const $ = id => document.getElementById(id)
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)')
+  const surface = $('world')
+  // Throws when the browser has no WebGL. The page then keeps the canvas walkthrough.
+  const renderer = new T.WebGLRenderer({canvas:surface,antialias:true,powerPreference:'high-performance'})
+  renderer.toneMapping = T.NeutralToneMapping
+  renderer.toneMappingExposure = 1.15
+  const sound = createSound()
+  const scene = new T.Scene()
+  scene.background = fogUniforms.fogColor.value
+  scene.fog = new T.Fog(fogUniforms.fogColor.value,fogUniforms.fogNear.value,fogUniforms.fogFar.value)
+  const lens = new T.PerspectiveCamera(62,1,.12,230)
+  scene.add(new T.HemisphereLight('#dfe9ee','#1a2024',1.5))
+  const sun = new T.DirectionalLight('#fff3e2',2.1)
+  scene.add(sun,sun.target)
+  const time = {value:0}
+
+  /* Shared shapes and materials */
+
+  const unit = new T.BoxGeometry(1,1,1)
+  const solid = {}, light = {}
+  const metal = (color,rough=.55,metalness=.35) =>
+    solid[color+rough+metalness] ??= new T.MeshStandardMaterial({color,roughness:rough,metalness})
+  // Colours above 1 are what the bloom pass picks up.
+  const lamp = (color,power=1.5) =>
+    light[color+power] ??= new T.MeshBasicMaterial({color:new T.Color(color).multiplyScalar(power)})
+  function box(parent,material,x,y,z,w,h,d){
+    const mesh = new T.Mesh(unit,material)
+    mesh.position.set(x,y,z)
+    mesh.scale.set(w,h,d)
+    parent.add(mesh)
+    return mesh
+  }
+  function drawText(canvas,text,{color=INK,background='#0f1214',border=color,size=64,maxWidth=900}={}){
+    const g = canvas.getContext('2d')
+    g.font = `600 ${size}px ${mono}`
+    let label = text
+    while(label.length>3&&g.measureText(label+'…').width>maxWidth) label = label.slice(0,-1)
+    if(label!==text) label += '…'
+    canvas.width = Math.ceil(g.measureText(label).width)+size
+    canvas.height = Math.round(size*1.7)
+    g.font = `600 ${size}px ${mono}`
+    if(background){
+      g.beginPath()
+      g.roundRect(3,3,canvas.width-6,canvas.height-6,14)
+      g.fillStyle = background
+      g.fill()
+      g.strokeStyle = border
+      g.lineWidth = 5
+      g.stroke()
+    }
+    g.fillStyle = color
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillText(label,canvas.width/2,canvas.height*.53)
+    return canvas.width/canvas.height
+  }
+  function textTexture(text,options){
+    const canvas = document.createElement('canvas')
+    const aspect = drawText(canvas,text,options)
+    const map = new T.CanvasTexture(canvas)
+    map.colorSpace = T.SRGBColorSpace
+    map.anisotropy = 4
+    return {map,aspect}
+  }
+  function plate(text,height,maxWidth,options){
+    const {map,aspect} = textTexture(text,options)
+    const h = Math.min(height,maxWidth/aspect)
+    const mesh = new T.Mesh(new T.PlaneGeometry(h*aspect,h),new T.MeshBasicMaterial({map,transparent:true}))
+    mesh.userData.own = true
+    return mesh
+  }
+  function sign(text,height,options){
+    const {map,aspect} = textTexture(text,options)
+    const sprite = new T.Sprite(new T.SpriteMaterial({map,transparent:true}))
+    sprite.scale.set(height*aspect,height,1)
+    sprite.userData.own = true
+    return sprite
+  }
+  // Frees what belongs to one part of the course. Shared shapes and materials stay.
+  function discard(group){
+    group.removeFromParent()
+    group.traverse(node=>{
+      if(node.isInstancedMesh) node.dispose()
+      if(!node.userData.own) return
+      if(!node.isSprite) node.geometry.dispose()
+      node.material.map?.dispose()
+      if(node.userData.own===true) node.material.dispose()
+    })
+  }
+
+  /* Data centre around the path */
+
+  const place = new T.Object3D()
+  const RACKS = 26, STEP = 8
+  const hall = new T.InstancedMesh(unit,rackMaterial(time),RACKS*4)
+  hall.frustumCulled = false
+  const ground = new T.Mesh(new T.PlaneGeometry(420,420),floorMaterial())
+  ground.rotation.x = -Math.PI/2
+  ground.position.y = -16
+  const streaks = new T.InstancedMesh(unit,lamp('#8fd8ff',1.3),46)
+  streaks.frustumCulled = false
+  scene.add(hall,ground,streaks)
+  const random = n => { const v = Math.sin(n*127.1)*43758.5453; return v-Math.floor(v) }
+  let hallAt = null
+  function layHall(s){
+    const at = Math.floor(s/STEP)
+    if(at===hallAt) return
+    hallAt = at
+    let n = 0
+    for(let i=0;i<RACKS;i++){
+      const cell = at-5+i
+      for(const side of [-1,1]) for(const row of [0,1]){
+        const seed = cell*4+side+row*7
+        const height = 26+random(seed)*22+row*16
+        place.position.set(side*(27+row*17+random(seed+.3)*5),-16+height/2,-cell*STEP)
+        place.scale.set(6.5+random(seed+.6)*3,height,STEP*(.72+random(seed+.9)*.2))
+        place.updateMatrix()
+        hall.setMatrixAt(n++,place.matrix)
+      }
+    }
+    hall.instanceMatrix.needsUpdate = true
+  }
+  function layStreaks(s){
+    for(let i=0;i<streaks.count;i++){
+      const way = i%2?1:-1, span = 210
+      const z = ((random(i)*span+way*time.value*(16+random(i+.5)*26)-s)%span+span)%span-50
+      place.position.set((i%4<2?-1:1)*(13+random(i+.2)*10),-10+random(i+.7)*28,-(s+z))
+      place.scale.set(.09,.09,1.6+random(i+.4)*2.6)
+      place.updateMatrix()
+      streaks.setMatrixAt(i,place.matrix)
+    }
+    streaks.instanceMatrix.needsUpdate = true
+  }
+
+  /* The player: a packet with a face */
+
+  const hero = new T.Group(), body = new T.Group(), feet = []
+  {
+    const shell = new T.Mesh(new T.RoundedBoxGeometry(.95,.86,.82,4,.16),metal('#e9edee',.4,.1))
+    shell.position.y = .78
+    const visor = new T.Mesh(new T.RoundedBoxGeometry(.74,.46,.1,3,.05),metal('#111416',.2,.6))
+    visor.position.set(0,.84,-.4)
+    body.add(shell,visor)
+    for(const side of [-1,1]){
+      const eye = box(body,lamp('#7ff5e2',1.8),side*.17,.86,-.46,.11,.17,.03)
+      eye.name = 'eye'
+      box(body,metal('#2a3034'),side*.51,.74,0,.09,.34,.34)
+      const foot = new T.Mesh(new T.RoundedBoxGeometry(.3,.2,.44,3,.08),metal('#2a3034'))
+      foot.position.set(side*.25,.11,0)
+      hero.add(foot)
+      feet.push(foot)
+    }
+    box(body,metal('#2a3034'),0,1.33,.12,.045,.28,.045)
+    hero.add(body)
+  }
+  const antenna = new T.Mesh(new T.SphereGeometry(.09,14,10),lamp(GREEN))
+  antenna.position.set(0,1.5,.12)
+  const badgeCanvas = document.createElement('canvas')
+  const badge = new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:new T.CanvasTexture(badgeCanvas),transparent:true}))
+  badge.material.map.colorSpace = T.SRGBColorSpace
+  badge.position.set(0,.78,.42)
+  body.add(antenna,badge)
+  const shadow = new T.Mesh(new T.CircleGeometry(.62,28),new T.MeshBasicMaterial({color:'#000',transparent:true,opacity:.45,depthWrite:false}))
+  shadow.rotation.x = -Math.PI/2
+  scene.add(hero,shadow)
+  let badgeText = ''
+  function carry(text,color){
+    antenna.material = lamp(color)
+    if(text===badgeText) return
+    badgeText = text
+    const aspect = drawText(badgeCanvas,text,{color:'#14181a',background:null,size:60,maxWidth:420})
+    const map = new T.CanvasTexture(badgeCanvas)
+    map.colorSpace = T.SRGBColorSpace
+    badge.material.map.dispose()
+    badge.material.map = map
+    const h = Math.min(.5,.86/aspect)
+    badge.scale.set(h*aspect,h,1)
+  }
+
+  /* Sparks */
+
+  const sparks = new T.InstancedMesh(unit,new T.MeshBasicMaterial(),160)
+  sparks.frustumCulled = false
+  const pieces = Array.from({length:sparks.count},()=>({life:0,x:0,y:-99,z:0,vx:0,vy:0,vz:0}))
+  for(let i=0;i<sparks.count;i++) sparks.setColorAt(i,new T.Color(1,1,1))
+  scene.add(sparks)
+  let nextPiece = 0
+  const mix = new T.Color()
+  function burst(x,y,z,color,count,speed=5){
+    if(reduce.matches) return
+    mix.set(color).multiplyScalar(1.7)
+    for(let i=0;i<count;i++){
+      const n = nextPiece++%pieces.length, a = Math.random()*Math.PI*2, up = Math.random()
+      Object.assign(pieces[n],{life:.5+Math.random()*.5,x,y,z,
+        vx:Math.cos(a)*speed*Math.random(),vz:Math.sin(a)*speed*Math.random(),vy:up*speed})
+      sparks.setColorAt(n,mix)
+    }
+    sparks.instanceColor.needsUpdate = true
+  }
+  function moveSparks(dt){
+    pieces.forEach((p,i)=>{
+      const size = p.life>0 ? .13*Math.min(1,p.life*2.5) : 0
+      if(p.life>0){
+        p.life -= dt
+        p.vy -= 12*dt
+        p.x += p.vx*dt; p.y += p.vy*dt; p.z += p.vz*dt
+      }
+      place.position.set(p.x,p.y,p.z)
+      place.scale.setScalar(size)
+      place.updateMatrix()
+      sparks.setMatrixAt(i,place.matrix)
+    })
+    sparks.instanceMatrix.needsUpdate = true
+  }
+
+  /* Course: one station per gate, one ramp to the next */
+
+  let stops = [], mission = null
+  const chunks = new Map()
+  const seen = new Set()
+  const pathKey = b => JSON.stringify([b.a.id,b.b.id])
+  const bendAt = i => 11*Math.sin(i*1.73)
+  const lastS = () => (stops.length-1)*PITCH
+  const START = -17
+  const endS = () => lastS()+(mission?24:17)
+  const levelAt = i => stops[clamp(i,0,stops.length-1)].level
+  function blend(s,from,to){
+    const i = clamp(Math.floor(s/PITCH),0,stops.length-1), j = Math.min(i+1,stops.length-1)
+    return from(i)+(from(j)-from(i))*smooth((s-i*PITCH-FLAT)/(PITCH-2*FLAT))
+  }
+  const centre = s => s<0 ? bendAt(0) : blend(s,i=>stops[i].x)
+  const height = s => s<0 ? levelAt(0) : blend(s,levelAt)
+  const gateNear = s => clamp(Math.round(s/PITCH),0,stops.length-1)
+  const half = s => WIDE+(NARROW-WIDE)*smooth((Math.abs(s-gateNear(s)*PITCH)-8.5)/3.5)
+  const inGap = s => {
+    const ramp = stops[Math.floor(s/PITCH)]?.ramp
+    return ramp?.kind==='gap' && Math.abs(s-ramp.at)<2
+  }
+
+  const deckMaterial = metal('#23282b',.7,.3)
+  const edgeMaterial = new T.MeshBasicMaterial({vertexColors:true})
+  // A strip of deck between s0 and s1 with side walls. Colours of the edge lights run from one path to the next.
+  function deck(group,s0,s1,y,from,to){
+    const n = Math.max(2,Math.ceil((s1-s0)/1.1)), top = [], glowing = [], colors = []
+    const a = new T.Color(from).multiplyScalar(1.45), b = new T.Color(to).multiplyScalar(1.45)
+    const cut = []
+    for(let i=0;i<=n;i++){
+      const s = s0+(s1-s0)*i/n
+      cut.push({s,x:centre(s),y:y(s),w:half(s),c:a.clone().lerp(b,i/n)})
+    }
+    const quad = (list,p,q,r,o) => list.push(...p,...q,...r,...p,...r,...o)
+    for(let i=0;i<n;i++){
+      const p = cut[i], q = cut[i+1]
+      if(inGap((p.s+q.s)/2)) continue
+      const at = (c,u,h) => [c.x+u*c.w,c.y+h,-c.s]
+      quad(top,at(p,-1,0),at(p,1,0),at(q,1,0),at(q,-1,0))
+      quad(top,at(p,1,-.55),at(q,1,-.55),at(q,1,0),at(p,1,0))
+      quad(top,at(q,-1,-.55),at(p,-1,-.55),at(p,-1,0),at(q,-1,0))
+      quad(top,at(p,-1,-.55),at(q,-1,-.55),at(q,1,-.55),at(p,1,-.55))
+      if(i===0||inGap(p.s-1)) quad(top,at(p,-1,-.55),at(p,1,-.55),at(p,1,0),at(p,-1,0))
+      if(i===n-1||inGap(q.s+1)) quad(top,at(q,1,-.55),at(q,-1,-.55),at(q,-1,0),at(q,1,0))
+      for(const side of [-1,1]){
+        const line = (c,o,h) => [c.x+side*(c.w-o),c.y+h,-c.s]
+        const strip = side<0
+          ? [line(p,.02,.02),line(p,.14,.02),line(q,.14,.02),line(q,.02,.02)]
+          : [line(p,.14,.02),line(p,.02,.02),line(q,.02,.02),line(q,.14,.02)]
+        quad(glowing,...strip)
+        colors.push(...[p,p,q,p,q,q].flatMap(({c})=>[c.r,c.g,c.b]))
+      }
+    }
+    const surface = new T.BufferGeometry()
+    surface.setAttribute('position',new T.BufferAttribute(new Float32Array(top),3))
+    surface.computeVertexNormals()
+    const edges = new T.BufferGeometry()
+    edges.setAttribute('position',new T.BufferAttribute(new Float32Array(glowing),3))
+    edges.setAttribute('color',new T.BufferAttribute(new Float32Array(colors),3))
+    for(const mesh of [new T.Mesh(surface,deckMaterial),new T.Mesh(edges,edgeMaterial)]){
+      mesh.userData.own = 'shape'
+      group.add(mesh)
+    }
+  }
+  const chevron = new T.BufferGeometry()
+  chevron.setAttribute('position',new T.BufferAttribute(new Float32Array([
+    -.5,0,.3, 0,0,-.1, 0,0,-.35, -.5,0,.3, 0,0,-.35, -.5,0,.05,
+    .5,0,.3, .5,0,.05, 0,0,-.35, .5,0,.3, 0,0,-.35, 0,0,-.1]),3))
+
+  function buildRamp(i){
+    const stop = stops[i], group = new T.Group()
+    const s0 = i*PITCH+FLAT, s1 = i===stops.length-1 ? endS()+.6 : s0+PITCH-2*FLAT
+    const to = stops[Math.min(i+1,stops.length-1)]
+    deck(group,s0,s1,height,stop.color,to.color)
+    for(let s=s0+1.5;s<s1-1;s+=3.4){
+      if(inGap(s)||inGap(s+.6)||inGap(s-.6)) continue
+      const arrow = new T.Mesh(chevron,lamp(to.color,.6))
+      const ahead = s+.5
+      arrow.position.set(centre(s),height(s)+.03,-s)
+      arrow.lookAt(centre(ahead)*2-centre(s)*1,height(ahead)*2-height(s)+.03,-(ahead*2-s))
+      arrow.rotateY(Math.PI)
+      group.add(arrow)
+    }
+    const ramp = stop.ramp, moving = {}
+    if(ramp){
+      const y = height(ramp.at), x = centre(ramp.at)
+      if(ramp.kind==='gap'){
+        for(const end of [-2,2]) box(group,lamp(RED,1.6),centre(ramp.at+end),height(ramp.at+end)+.03,-(ramp.at+end*1.06),NARROW*2-.3,.04,.12)
+      }
+      if(ramp.kind==='beams') for(const d of [-BEAM,BEAM]){
+        const s = ramp.at+d
+        box(group,lamp(RED,2),centre(s),height(s)+.5,-s,NARROW*2,.09,.09)
+        for(const side of [-1,1]) box(group,metal('#3a4246'),centre(s)+side*NARROW,height(s)+.35,-s,.26,.7,.36)
+      }
+      if(ramp.kind==='sweep'){
+        moving.sweep = new T.Group()
+        moving.sweep.position.set(x,y,-ramp.at)
+        box(moving.sweep,lamp(RED,1.7),0,1.2,0,1.5,2.4,.1)
+        box(moving.sweep,metal('#3a4246'),0,2.5,0,1.7,.22,.4)
+        box(moving.sweep,metal('#3a4246'),0,.06,0,1.7,.12,.4)
+        group.add(moving.sweep)
+      }
+      const p = stop.pad
+      const pad = box(group,lamp('#ffbb58',.85),centre(p),height(p)+.04,-p,2.4,.05,1.8)
+      pad.rotation.x = Math.atan2(height(p+1)-height(p-1),2)
+      moving.bits = stop.bits.map(bit=>{
+        const mesh = new T.Mesh(bitShape,lamp('#ffd873',1.05))
+        mesh.position.set(centre(bit.s)+bit.u,bit.y,-bit.s)
+        mesh.visible = !bit.taken
+        group.add(mesh)
+        return mesh
+      })
+      if(i===stops.length-1){
+        moving.goal = new T.Mesh(new T.TorusGeometry(2.3,.16,14,60),lamp(GREEN,1.7))
+        moving.goal.position.set(centre(endS()-5),height(endS())+2.2,-(endS()-5))
+        group.add(moving.goal)
+      }
+    }
+    scene.add(group)
+    return {group,...moving}
+  }
+  const bitShape = new T.OctahedronGeometry(.24)
+
+  function rack(group,node,u,z,color){
+    const base = new T.Group()
+    base.position.set(u,0,z)
+    box(base,metal('#30373b'),0,.1,0,2.6,.2,2.6)
+    box(base,lamp(color),0,.23,0,2.3,.05,2.3)
+    if(node.kind==='internet'){
+      const globe = new T.LineSegments(globeShape,new T.LineBasicMaterial({color:new T.Color(color).multiplyScalar(1.3)}))
+      globe.position.y = 2.1
+      globe.name = 'globe'
+      const core = new T.Mesh(sphereShape,metal('#4a3216',.6,.1))
+      globe.add(core)
+      base.add(globe)
+    }else{
+      box(base,metal('#1b1f22',.5,.5),0,1.95,0,1.9,3.4,1.8)
+      for(let k=0;k<8;k++){
+        const y = .55+k*.4
+        box(base,metal(k%3===1?'#4a5459':'#3a4246',.45,.5),0,y,.88,1.7,.32,.14)
+        box(base,lamp(color,1.3),.62,y,.965,.22,.06,.02)
+        for(let v=0;v<3;v++) box(base,metal('#14181a'),-.62+v*.3,y,.96,.2,.16,.02)
+      }
+    }
+    const caption = sign((node.kind==='internet'?'Internet · ':'')+node.name,.62,{color,size:56,maxWidth:760})
+    caption.position.set(0,node.kind==='internet'?4:4.25,0)
+    base.add(caption)
+    group.add(base)
+  }
+  const globeShape = new T.WireframeGeometry(new T.SphereGeometry(1.45,14,9))
+  const sphereShape = new T.SphereGeometry(1.38,24,16)
+
+  const brickShape = new T.BoxGeometry(1,.46,.7)
+  const brickColors = ['#a8432f','#b94f38','#9c3d2c','#c25a41','#8f3627'].map(c=>new T.Color(c))
+  const brickMaterial = new T.MeshStandardMaterial({color:'#fff',roughness:.85})
+  function bricks(group,doors){
+    const spots = [], end = WIDE+.3
+    for(let row=0;row<WALL*2;row++){
+      // The openings split the lower rows into piers. Every other row is shifted by half a brick.
+      let from = -end
+      const holes = row*.5<DOOR?doors:[]
+      for(const to of [...holes.map(d=>d.u-d.w/2),end]){
+        for(let x=from,k=0;x<to-.01;k++){
+          const size = Math.min(k===0&&row%2?.5:1,to-x)
+          spots.push([x+size/2,row*.5+.25,size,row])
+          x += size
+        }
+        const hole = holes.find(d=>d.u-d.w/2===to)
+        if(hole) from = hole.u+hole.w/2
+      }
+    }
+    const wall = new T.InstancedMesh(brickShape,brickMaterial,spots.length)
+    spots.forEach(([x,y,size,row],n)=>{
+      place.position.set(x,y,0)
+      place.scale.set(size-.04,1,1)
+      place.updateMatrix()
+      wall.setMatrixAt(n,place.matrix)
+      wall.setColorAt(n,brickColors[Math.floor(random(n+row)*brickColors.length)])
+    })
+    place.scale.setScalar(1)
+    group.add(wall)
+  }
+  function buildStation(i){
+    const stop = stops[i], group = new T.Group(), g = i*PITCH
+    const landing = new T.Group()
+    // The landing is drawn in place, everything else around the gate.
+    deck(landing,i===0?START-.6:g-FLAT,g+FLAT,()=>0,stop.color,stop.color)
+    landing.position.set(-stop.x,0,g)
+    group.add(landing)
+    group.position.set(stop.x,stop.level,-g)
+    bricks(group,stop.doors)
+    box(group,metal('#3a4246'),0,WALL+.12,0,WIDE*2+1,.24,1)
+    box(group,lamp(stop.color),0,WALL+.28,0,WIDE*2+1,.07,.25)
+    const fields = stop.doors.map(door=>{
+      const frame = mission?'#dfe7ea':stop.color
+      for(const side of [-1,1]) box(group,lamp(frame,1.2),door.u+side*(door.w/2+.04),DOOR/2,0,.12,DOOR,.86)
+      box(group,lamp(frame,1.2),door.u,DOOR+.04,0,door.w+.2,.12,.86)
+      const field = new T.Mesh(new T.PlaneGeometry(door.w,DOOR),fieldMaterial(mission?'#8fb4c4':stop.color,time))
+      field.position.set(door.u,DOOR/2,0)
+      field.userData.own = true
+      group.add(field)
+      const label = plate(door.label,.86,door.w+1.3,{color:mission?INK:stop.color,size:72})
+      label.position.set(door.u,4.08,.4)
+      group.add(label)
+      return field
+    })
+    const {a,b} = stop.link
+    rack(group,a,-RACK_U,RACK_S,tintOf(a,false))
+    rack(group,b,RACK_U,-RACK_S,tintOf(b,true))
+    const parcels = []
+    if(!mission||stop.solved){
+      const u = stop.doors.find(d=>d.right).u
+      const way = [[-RACK_U+1.3,RACK_S],[u,3],[u,-3],[RACK_U-1.3,-RACK_S]]
+      for(let k=0;k<3;k++){
+        const [x0,z0] = way[k], [x1,z1] = way[k+1]
+        const c = k===0?tintOf(a,false):k===2?tintOf(b,true):stop.color
+        const cable = box(group,lamp(c,1),(x0+x1)/2,.035,(z0+z1)/2,.12,.03,Math.hypot(x1-x0,z1-z0))
+        cable.rotation.y = Math.atan2(x1-x0,z1-z0)
+      }
+      for(let k=0;k<4;k++){
+        const parcel = box(group,lamp('#ffffff',1.2),0,.22,0,.26,.26,.26)
+        parcel.userData.way = way
+        parcels.push(parcel)
+      }
+    }
+    scene.add(group)
+    const globes = []
+    group.traverse(node=>{ if(node.name==='globe') globes.push(node) })
+    return {group,fields,parcels,globes}
+  }
+  function dropChunks(){
+    for(const chunk of chunks.values()){ discard(chunk.station.group); discard(chunk.ramp.group) }
+    chunks.clear()
+  }
+  function refresh(i){
+    const chunk = chunks.get(i)
+    if(!chunk) return
+    discard(chunk.station.group)
+    chunk.station = buildStation(i)
+  }
+  // Only the part of the course around the player exists.
+  function lay(){
+    const at = gateNear(player.s)
+    for(const [i,chunk] of chunks) if(i<at-2||i>at+5){
+      discard(chunk.station.group)
+      discard(chunk.ramp.group)
+      chunks.delete(i)
+    }
+    for(let i=Math.max(0,at-2);i<=Math.min(stops.length-1,at+4);i++)
+      if(!chunks.has(i)) chunks.set(i,{station:buildStation(i),ramp:buildRamp(i)})
+  }
+
+  /* State of the player */
+
+  const keys = new Set()
+  const player = {s:-14,u:0,y:0,vs:0,vu:0,vy:0,grounded:true,heading:0,stride:0,boost:0,hurt:0,squash:0,coyote:0}
+  const view = {yaw:0,y:0,fov:62,shake:0,first:false}
+  let zoom = 1, acc = 0, last = 0, idle = 0, stale = true, jumpAsked = 0, tangentYaw = 0
+  function placeAt(s){
+    Object.assign(player,{s,u:0,y:height(s),vs:0,vu:0,vy:0,grounded:true,heading:0,boost:0,hurt:0})
+    game.angle = 0
+    game.horizon = .44
+    view.yaw = tangent(s)
+    view.y = player.y
+    stale = true
+  }
+  const tangent = s => Math.atan2(centre(s+2.5)-centre(s-2.5),5)
+
+  /* Rules of the mission */
+
+  const best = {
+    get(){ try { return Number(localStorage.getItem('nutaflow_walk_best'))||0 } catch { return 0 } },
+    set(v){ try { localStorage.setItem('nutaflow_walk_best',String(v)) } catch { /* Storage can be disabled. */ } }
+  }
+  function allowedFor(link){
+    // All rules count here, not only the filtered ones. A port that another product allows is not a wrong answer.
+    const names = new Set()
+    for(const r of page.rows()){
+      if(page.endpoint(r,'Source').id===link.a.id&&page.endpoint(r,'Destination').id===link.b.id)
+        for(const name of page.channels(r)) names.add(name)
+    }
+    return [...names]
+  }
+  function serviceOf(link,answer){
+    const row = link.indices.map(i=>page.rows()[i]).find(r=>page.channels(r).includes(answer))
+    return {row,text:[row.Product,row.Service].filter(Boolean).join(' · ')}
+  }
+  function startMission(){
+    const questions = buildQuestions(page.bundles(),allowedFor)
+    if(!questions.length){
+      toast(t('Für diese Auswahl gibt es keine Ports zum Abfragen.','This selection has no ports to ask for.'),RED)
+      return
+    }
+    sound.wake()
+    keys.clear()
+    mission = {phase:'count',count:2.4,ttl:TTL,shields:SHIELDS,score:0,streak:0,bestStreak:0,bits:0,first:0,elapsed:0,log:[],paused:false}
+    const kinds = shuffle(['gap','beams','sweep'])
+    stops = questions.map(({link,answer,options},i)=>({
+      link,answer,x:bendAt(i),level:3,
+      color:page.colorOf(page.rows()[link.indices[0]]),
+      solved:false,tries:0,...serviceOf(link,answer),
+      doors:options.map((name,k)=>({u:(k-1)*4.6,w:2.8,label:name,right:name===answer,denied:false,open:0,wanted:0}))
+    }))
+    // A gap uphill could not be jumped, so those ramps lead gently down.
+    stops.forEach((stop,i)=>{
+      if(!i) return
+      const change = kinds[(i-1)%3]==='gap'?-2.5*Math.random():(1.5+2.5*Math.random())*(Math.random()<.35?-1:1)
+      stop.level = clamp(stops[i-1].level+change,0,12)
+    })
+    stops.forEach((stop,i)=>{
+      const from = i*PITCH+FLAT
+      const kind = i===stops.length-1?'none':kinds[i%3]
+      stop.ramp = {kind,at:from+11}
+      stop.pad = from+(kind==='gap'?4.5:kind==='none'?-90:17)
+      stop.bits = kind==='none'?[]:[0,1,2,3,4].map(k=>{
+        const s = from+6+k*2.5
+        const arc = kind==='gap'?Math.max(0,1.6-Math.abs(s-stop.ramp.at)*.35):0
+        return {s,u:kind==='gap'?0:Math.sin(i*2+k*.9)*1.3,y:height(s)+.75+arc,taken:false}
+      })
+    })
+    dropChunks()
+    placeAt(-14)
+    document.body.classList.add('mission')
+    panel(null)
+    $('gameToast').classList.remove('on')
+    showQuestion()
+    showScore()
+    sound.tick(false)
+    $('scene').focus({preventScroll:true})
+    stale = true
+  }
+  const currentGate = () => stops.findIndex(stop=>!stop.solved)
+  function answer(i,k){
+    const stop = stops[i], door = stop.doors[k]
+    if(door.denied||stop.solved) return
+    stop.tries++
+    const z = -i*PITCH
+    if(door.right){
+      stop.solved = true
+      door.wanted = 1
+      mission.streak++
+      mission.bestStreak = Math.max(mission.bestStreak,mission.streak)
+      if(stop.tries===1) mission.first++
+      const points = 100*Math.min(5,mission.streak)
+      mission.score += points
+      mission.ttl += REFILL
+      mission.log.push(stop)
+      sound.open()
+      burst(stop.x+door.u,stop.level+1.6,z,GREEN,46,8)
+      toast(`${door.label} ${t('freigegeben','allowed')} · +${points}`,GREEN,stop.text)
+      refresh(i)
+      const field = chunks.get(i)?.station.fields[k]
+      field?.material.uniforms.color.value.set(GREEN)
+    }else{
+      door.denied = true
+      mission.shields--
+      mission.streak = 0
+      knock(-11)
+      sound.deny()
+      burst(stop.x+door.u,stop.level+1.6,z,RED,30,7)
+      const field = chunks.get(i)?.station.fields[k]
+      field?.material.uniforms.color.value.set(RED)
+      if(field) field.material.uniforms.flash.value = 1
+      toast(`${door.label} ${t('verworfen','dropped')}`,RED,mission.shields?'':t('Kein Schild mehr','No shields left'))
+      if(!mission.shields) finish('dropped')
+    }
+    showQuestion()
+    showScore()
+  }
+  function knock(speed){
+    player.vs = speed
+    player.vy = 4.5
+    player.grounded = false
+    player.boost = 0
+    player.hurt = .7
+    view.shake = 1
+  }
+  function hit(){
+    if(player.hurt>0) return
+    mission.ttl -= 3
+    knock(-8)
+    sound.hit()
+    burst(centre(player.s)+player.u,player.y+.8,-player.s,RED,16)
+    toast('TTL −3',RED)
+  }
+  function finish(reason){
+    if(mission.phase==='over') return
+    mission.phase = 'over'
+    mission.reason = reason
+    keys.clear()
+    const done = reason==='delivered'
+    if(done) mission.score += Math.round(mission.ttl)*5+mission.shields*100
+    const record = mission.score>best.get()
+    if(record) best.set(mission.score)
+    ;(done?sound.win:sound.lose)()
+    showScore()
+    document.exitPointerLock?.()
+    const summary = document.createDocumentFragment()
+    const say = (tag,text,name) => {
+      const node = document.createElement(tag)
+      node.textContent = text
+      if(name) node.className = name
+      summary.append(node)
+      return node
+    }
+    say('h2',{delivered:t('Paket zugestellt','Packet delivered'),dropped:t('Paket verworfen','Packet dropped'),expired:t('TTL abgelaufen','TTL expired')}[reason])
+    say('p',`${mission.score} ${t('Punkte','points')}`+(record?` · ${t('neuer Bestwert','new best')}`:` · ${t('Bestwert','best')} ${best.get()}`),'game-total')
+    say('p',t(`${mission.first} von ${stops.length} Ports auf Anhieb · beste Serie ${mission.bestStreak} · ${Math.round(mission.elapsed)} Sekunden`,
+      `${mission.first} of ${stops.length} ports at first try · best streak ${mission.bestStreak} · ${Math.round(mission.elapsed)} seconds`))
+    const list = say('ol','')
+    for(const stop of stops){
+      // Gates that were never reached stay open questions for the next run.
+      if(!stop.tries) continue
+      const item = document.createElement('li'), open = document.createElement('button')
+      item.className = stop.solved&&stop.tries===1?'right':'wrong'
+      const route = document.createElement('span'), port = document.createElement('b'), what = document.createElement('small')
+      route.textContent = `${stop.link.a.name} → ${stop.link.b.name}`
+      port.textContent = stop.answer
+      what.textContent = stop.text
+      open.title = t('Im Rundgang ansehen','Show in the walkthrough')
+      open.append(route,port,what)
+      open.onclick = () => leave(stop)
+      item.append(open)
+      list.append(item)
+    }
+    panel(summary,[[t('Nochmal','Play again'),startMission],[t('Frei erkunden','Explore freely'),()=>leave()]])
+  }
+  function leave(stop){
+    mission = null
+    document.body.classList.remove('mission')
+    panel(null)
+    buildCourse()
+    const link = stop&&page.bundles().find(b=>b===stop.link)
+    game.current = null
+    if(link) page.show(page.rows().indexOf(stop.row),stop.answer)
+    else if(page.active()) page.show(page.active().row,page.active().channel)
+    $('scene').focus({preventScroll:true})
+  }
+  function pause(on=true){
+    if(!mission||mission.phase==='over'||mission.paused===on) return
+    mission.paused = on
+    keys.clear()
+    if(!on){ panel(null); $('scene').focus({preventScroll:true}); return }
+    const text = document.createDocumentFragment()
+    const title = document.createElement('h2')
+    title.textContent = 'Pause'
+    text.append(title)
+    panel(text,[[t('Weiter','Resume'),()=>pause(false)],[t('Neu starten','Restart'),startMission],[t('Beenden','Quit'),()=>leave()]])
+  }
+
+  /* Display on top of the scene */
+
+  const hud = $('game')
+  hud.innerHTML = `
+    <div id="gameCard"><span class="game-route"></span><span class="game-ask"></span><span class="game-ports"></span><button id="missionStart"></button></div>
+    <div id="gameStats">
+      <span id="gameShields"></span><span id="gameTtl"><i>TTL</i><b></b></span>
+      <span id="gameScore"><b></b><i></i></span><span id="gameDots"></span>
+    </div>
+    <div id="gameToast" aria-live="polite"><b></b><span></span></div>
+    <div id="gameCount" aria-hidden="true"></div>
+    <div id="gamePanel" role="dialog" aria-modal="true" hidden><div></div><p></p></div>`
+  const part = selector => hud.querySelector(selector)
+  $('missionStart').textContent = t('▶ Port-Mission starten','▶ Start port mission')
+  $('missionStart').title = t('Finde an jeder Firewall den freigegebenen Port, bevor die TTL abläuft.','Find the allowed port at every firewall before the TTL runs out.')
+  $('missionStart').onclick = startMission
+  function panel(content,actions=[]){
+    const box = $('gamePanel')
+    box.hidden = !content
+    if(!content) return
+    box.firstElementChild.replaceChildren(content)
+    box.setAttribute('aria-label',box.querySelector('h2').textContent)
+    box.lastElementChild.replaceChildren(...actions.map(([name,run])=>{
+      const button = document.createElement('button')
+      button.textContent = name
+      button.onclick = run
+      return button
+    }))
+    box.querySelector('p:last-child button').focus({preventScroll:true})
+  }
+  let toastTimer
+  function toast(text,color,more=''){
+    const node = $('gameToast')
+    node.style.setProperty('--tone',color)
+    node.firstElementChild.textContent = text
+    node.lastElementChild.textContent = more
+    node.classList.remove('on')
+    void node.offsetWidth
+    node.classList.add('on')
+    clearTimeout(toastTimer)
+    toastTimer = setTimeout(()=>node.classList.remove('on'),more?3200:1700)
+  }
+  function chips(list){
+    part('.game-ports').replaceChildren(...list.map(([text,state])=>{
+      const chip = document.createElement('span')
+      chip.textContent = text
+      if(state) chip.className = state
+      return chip
+    }))
+  }
+  function card(link){
+    part('.game-route').textContent = `${link.a.name} → ${link.b.name}`
+    part('.game-route').title = part('.game-route').textContent
+  }
+  function showQuestion(){
+    const i = currentGate(), stop = stops[i<0?stops.length-1:i]
+    card(stop.link)
+    part('.game-ask').textContent = i<0?t('Alle Firewalls passiert. Lauf durchs Ziel!','All firewalls passed. Run to the finish!'):
+      t('Welcher Port ist freigegeben?','Which port is allowed?')
+    chips(i<0?[]:stop.doors.map(d=>[d.label,d.denied?'denied':'']))
+    carry('?', '#ffbb58')
+  }
+  function showPath(b){
+    card(b)
+    part('.game-ask').textContent = t(`${pathCount()} von ${page.bundles().length} Pfaden besucht`,`${pathCount()} of ${page.bundles().length} paths visited`)
+    const ports = [...b.ports]
+    chips([[b.channel,'on'],...ports.filter(name=>name!==b.channel).slice(0,5).map(name=>[name,''])].concat(ports.length>6?[['+'+(ports.length-6),'']]:[]))
+    carry(b.channel,page.colorOf(page.rows()[b.row]))
+  }
+  const pathCount = () => page.bundles().filter(b=>seen.has(pathKey(b))).length
+  let shownTtl = null
+  function showScore(){
+    $('gameShields').replaceChildren(...Array.from({length:SHIELDS},(_,i)=>{
+      const icon = document.createElement('i')
+      if(i>=mission.shields) icon.className = 'off'
+      return icon
+    }))
+    $('gameShields').title = $('gameShields').ariaLabel = t(`${mission.shields} Schilde`,`${mission.shields} shields`)
+    part('#gameScore b').textContent = mission.score
+    part('#gameScore i').textContent = mission.streak>1?`×${Math.min(5,mission.streak)}`:''
+    $('gameDots').replaceChildren(...stops.map((stop,i)=>{
+      const dot = document.createElement('i')
+      dot.className = stop.solved?(stop.tries===1?'right':'late'):i===currentGate()?'now':''
+      return dot
+    }))
+    shownTtl = null
+  }
+  function tickDisplay(){
+    if(!mission) return
+    const ttl = Math.max(0,Math.ceil(mission.ttl))
+    if(ttl!==shownTtl){
+      shownTtl = ttl
+      part('#gameTtl b').textContent = ttl
+      $('gameTtl').classList.toggle('low',ttl<=10)
+    }
+    const count = mission.phase==='count'?String(Math.ceil(mission.count/.8)):mission.elapsed<.7?t('Los!','Go!'):''
+    if($('gameCount').textContent!==count) $('gameCount').textContent = count
+  }
+
+  /* One step of the world, 1/120 second */
+
+  function blocked(s,u){
+    const i = gateNear(s), d = Math.abs(s-i*PITCH)
+    if(d<REACH){
+      const door = stops[i].doors.find(door=>Math.abs(u-door.u)<door.w/2-.42)
+      if(!door||door.open<.6) return true
+    }
+    const stopU = side => Math.hypot(u-side*RACK_U,s-(i*PITCH+side*RACK_S))<1.75
+    return stopU(-1)||stopU(1)
+  }
+  function step(dt){
+    const free = !mission||mission.phase==='run'
+    const p = player
+    const f = free?keys.has('w')-keys.has('s'):0, r = free?keys.has('d')-keys.has('a'):0
+    game.angle += (keys.has('e')-keys.has('q'))*dt*2
+    const yaw = game.angle, size = Math.max(1,Math.hypot(f,r))
+    const top = keys.has('shift')?SPRINT:RUN
+    p.boost = Math.max(0,p.boost-dt)
+    p.hurt = Math.max(0,p.hurt-dt)
+    const speed = p.boost>0?Math.max(top,21):top
+    const steer = p.hurt>.35?0:p.grounded?13:6
+    const ws = (Math.cos(yaw)*f-Math.sin(yaw)*r)/size*speed, wu = (Math.sin(yaw)*f+Math.cos(yaw)*r)/size*speed*.8
+    p.vs = ease(p.vs,ws,steer,dt)
+    p.vu = ease(p.vu,wu,steer,dt)
+
+    const s = clamp(p.s+p.vs*dt,START,endS())
+    const g = gateNear(p.s), gate = stops[g]
+    if(blocked(s,p.u)&&!blocked(p.s,p.u)){
+      if(mission?.phase==='run'&&Math.abs(s-g*PITCH)<REACH&&p.s<g*PITCH&&p.vs>0){
+        const k = gate.doors.findIndex(d=>Math.abs(p.u-d.u)<d.w/2-.1)
+        if(k>=0&&g===currentGate()) answer(g,k)
+      }
+      if(p.vs>0) p.vs = Math.min(p.vs,0)
+      else if(p.hurt<=0) p.vs = 0
+    }else p.s = s
+    const edge = half(p.s)-.5
+    const u = clamp(p.u+p.vu*dt,-edge,edge)
+    if(blocked(p.s,u)&&!blocked(p.s,p.u)) p.vu = 0
+    else p.u = u
+
+    // Jump a moment too early or too late still counts.
+    jumpAsked = Math.max(0,jumpAsked-dt)
+    p.coyote = p.grounded?.1:Math.max(0,p.coyote-dt)
+    if(jumpAsked>0&&p.coyote>0&&free){
+      p.vy = JUMP
+      p.grounded = false
+      p.coyote = jumpAsked = 0
+      p.squash = -.22
+      sound.jump()
+    }
+    const floor = inGap(p.s)?-Infinity:height(p.s)
+    if(p.grounded&&floor>-Infinity) p.y = floor
+    else{
+      p.grounded = false
+      p.vy -= GRAVITY*dt
+      p.y += p.vy*dt
+      // Below the edge of the deck the player has missed it.
+      if(p.y<=floor&&p.y>floor-.9&&p.vy<=0){
+        if(p.vy<-5){ sound.land(); p.squash = .3 }
+        p.y = floor
+        p.vy = 0
+        p.grounded = true
+      }
+    }
+    if(mission&&p.y<height(p.s)-9){
+      sound.fall()
+      mission.ttl -= 5
+      toast('TTL −5',RED)
+      placeAt(Math.floor(p.s/PITCH)*PITCH+FLAT-3)
+    }
+
+    if(f||r||Math.abs(p.vs)>1){
+      const goal = Math.atan2(p.vu,p.vs)
+      if(p.hurt<=0) p.heading += Math.atan2(Math.sin(goal-p.heading),Math.cos(goal-p.heading))*(1-Math.exp(-14*dt))
+    }
+    p.stride += Math.hypot(p.vs,p.vu)*dt
+    p.squash = ease(p.squash,0,11,dt)
+
+    // The view swings back behind the player when running on.
+    if(f>0&&!page.dragging()&&Math.abs(game.angle)<1.6) game.angle = ease(game.angle,0,.9,dt)
+    tangentYaw = tangent(p.s)
+
+    if(mission) return stepMission(dt)
+    for(const [i,stop] of stops.entries()){
+      const door = stop.doors[0]
+      if(!door.wanted&&Math.abs(p.s-i*PITCH)<10){
+        door.wanted = 1
+        sound.seen()
+        burst(stop.x,stop.level+1.6,-i*PITCH,stop.color,20,5)
+      }
+    }
+  }
+  function stepMission(dt){
+    const m = mission, p = player
+    if(m.phase==='count'){
+      const before = Math.ceil(m.count/.8)
+      m.count -= dt
+      const now = Math.ceil(m.count/.8)
+      if(now<before) sound.tick(now<=0)
+      if(m.count<=0) m.phase = 'run'
+      return
+    }
+    if(m.phase!=='run') return
+    m.elapsed += dt
+    m.ttl -= dt
+    const stop = stops[Math.floor(p.s/PITCH)]
+    if(stop){
+      const {kind,at} = stop.ramp, above = p.y-height(p.s)
+      if(kind==='beams'&&above<.55&&Math.abs(Math.abs(p.s-at)-BEAM)<.45) hit()
+      if(kind==='sweep'&&Math.abs(p.s-at)<.5&&above<2.4&&Math.abs(p.u-sweepAt(stop))<1.15) hit()
+      if(p.grounded&&p.boost<=0&&p.vs>0&&Math.abs(p.s-stop.pad)<1&&Math.abs(p.u)<1.5){
+        p.boost = kind==='gap'?.75:.9
+        sound.boost()
+      }
+      for(const bit of stop.bits){
+        if(bit.taken||Math.abs(bit.s-p.s)>.8||Math.abs(bit.u-p.u)>.95||Math.abs(bit.y-p.y-.7)>1.1) continue
+        bit.taken = true
+        sound.bit(m.bits++)
+        m.score += 10
+        burst(centre(bit.s)+bit.u,bit.y,-bit.s,'#ffe08a',7,4)
+        part('#gameScore b').textContent = m.score
+      }
+    }
+    if(p.s>endS()-6&&currentGate()<0) finish('delivered')
+    else if(m.ttl<=0) finish('expired')
+  }
+  const sweepAt = stop => Math.sin((mission.elapsed+stop.ramp.at)*1.9)*1.5
+
+  /* Everything that moves but does not decide */
+
+  function animate(dt,ambient){
+    if(ambient) time.value += dt
+    const p = player, x = centre(p.s)+p.u
+    const still = reduce.matches
+    for(const [i,{station,ramp}] of chunks){
+      const stop = stops[i]
+      stop.doors.forEach((door,k)=>{
+        door.open = still?door.wanted:clamp(door.open+(door.wanted-door.open>0?dt*2.6:0),0,1)
+        const field = station.fields[k], uniforms = field.material.uniforms
+        uniforms.open.value = door.open
+        uniforms.flash.value = ease(uniforms.flash.value,0,4,dt)
+        if(door.denied) uniforms.color.value.set(RED)
+        field.visible = door.open<1
+      })
+      station.parcels.forEach((parcel,k)=>{
+        const way = parcel.userData.way, q = ((time.value*.22+k/4)%1)*3, n = Math.floor(q)
+        parcel.position.x = way[n][0]+(way[n+1][0]-way[n][0])*(q-n)
+        parcel.position.z = way[n][1]+(way[n+1][1]-way[n][1])*(q-n)
+        parcel.rotation.y = time.value*2
+      })
+      for(const globe of station.globes) globe.rotation.y = time.value*.3
+      ramp.bits?.forEach((bit,k)=>{
+        bit.visible = !stop.bits[k].taken
+        bit.rotation.y = time.value*2.4+k
+      })
+      if(ramp.sweep) ramp.sweep.position.x = centre(stop.ramp.at)+sweepAt(stop)
+      if(ramp.goal) ramp.goal.rotation.y = time.value*.6
+    }
+    layHall(p.s)
+    layStreaks(p.s)
+    moveSparks(dt)
+    ground.position.set(x,-16,-p.s)
+
+    // Running figure
+    const pace = Math.min(1,Math.hypot(p.vs,p.vu)/RUN)
+    const phase = p.stride*1.5
+    hero.position.set(x,p.y,-p.s)
+    hero.rotation.y = -p.heading
+    feet.forEach((foot,k)=>{
+      const swing = Math.sin(phase+k*Math.PI)
+      foot.position.z = p.grounded?-swing*.42*pace:.12
+      foot.position.y = p.grounded?.11+Math.max(0,Math.cos(phase+k*Math.PI))*.24*pace:.18
+    })
+    body.position.y = p.grounded?Math.abs(Math.sin(phase))*.09*pace+(still?0:Math.sin(time.value*2.6)*.015):.05
+    body.scale.set(1+p.squash*.5,1-p.squash,1+p.squash*.5)
+    body.rotation.x = -.16*pace-(p.boost>0?.14:0)
+    body.rotation.z = ease(body.rotation.z,clamp(-p.vu*.02,-.2,.2),10,dt)
+    const blink = !still&&time.value%3.7<.12
+    for(const part of body.children) if(part.name==='eye') part.scale.y = blink?.03:.17
+    hero.visible = !view.first&&!(p.hurt>0&&!still&&Math.floor(p.hurt*18)%2)
+    const under = inGap(p.s)?-99:height(p.s)
+    shadow.position.set(x,under+.04,-p.s)
+    shadow.scale.setScalar(clamp(1.1-(p.y-under)*.18,.35,1.1))
+    shadow.visible = !view.first
+
+    // Camera on a soft arm behind the player
+    const turn = tangentYaw*.85+game.angle
+    view.yaw += Math.atan2(Math.sin(turn-view.yaw),Math.cos(turn-view.yaw))*(1-Math.exp(-7*dt))
+    view.y = p.y<view.y-6?view.y:ease(view.y,p.y,p.grounded?9:4,dt)
+    const tilt = clamp((game.horizon-.44)*3.2,-1.3,1.3)
+    const sin = Math.sin(view.yaw), cos = Math.cos(view.yaw)
+    const wantFov = clamp(62/Math.sqrt(zoom),38,86)+(still?0:Math.max(0,Math.hypot(p.vs,p.vu)-SPRINT)*1.6)
+    view.fov = ease(view.fov,wantFov,6,dt)
+    if(view.first){
+      lens.position.set(x,p.y+1.15,-p.s)
+      lens.lookAt(x+sin*6,p.y+1.15+tilt*3+(height(clamp(p.s+cos*6,START,endS()))-height(p.s))*.6,-p.s-cos*6)
+    }else{
+      const back = 6.4
+      const s = p.s-cos*back
+      let cx = x-sin*back
+      const near = clamp(s,START,endS())
+      let cy = Math.max(view.y+2.9-tilt*1.2,height(near)+1.7)
+      // The camera follows through the same door instead of through the bricks.
+      const g = gateNear(s), d = Math.abs(s-g*PITCH)
+      if(d<1.4){
+        const stop = stops[g]
+        const door = stop.doors.reduce((a,b)=>Math.abs(b.u-(cx-stop.x))<Math.abs(a.u-(cx-stop.x))&&b.open||!a.open?b:a)
+        const share = smooth((1.4-d)/.6), room = door.w/2-.5
+        cx += (stop.x+clamp(cx-stop.x-door.u,-room,room)+door.u-cx)*share
+        cy += (Math.min(cy,stop.level+DOOR-.35)-cy)*share
+      }
+      lens.position.set(cx,cy,-s)
+      if(view.shake>.01&&!still){
+        lens.position.x += Math.sin(now()*61)*view.shake*.16
+        lens.position.y += Math.sin(now()*47)*view.shake*.16
+      }
+      lens.lookAt(x+sin*4,view.y+1.35+tilt,-p.s-cos*4)
+    }
+    view.shake = ease(view.shake,0,7,dt)
+    if(Math.abs(lens.fov-view.fov)>.01){ lens.fov = view.fov; lens.updateProjectionMatrix() }
+    sun.position.set(x+8,p.y+16,-p.s+10)
+    sun.target.position.set(x,p.y,-p.s)
+    tickDisplay()
+  }
+  const now = () => performance.now()/1000
+
+  /* Picture quality follows the speed of the computer */
+
+  const target = new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,samples:4})
+  const composer = new T.EffectComposer(renderer,target)
+  const bloom = new T.UnrealBloomPass(new T.Vector2(1,1),.42,.5,1)
+  composer.addPass(new T.RenderPass(scene,lens))
+  composer.addPass(bloom)
+  composer.addPass(new T.OutputPass())
+  const LEVELS = [[2,true],[1.35,true],[1,false],[.7,false]]
+  let quality = 0, sized = '', slow = 0
+  function render(){
+    const w = main.clientWidth, h = main.clientHeight
+    if(!w||!h) return
+    const ratio = Math.min(LEVELS[quality][0],devicePixelRatio||1)
+    const key = [w,h,ratio].join()
+    if(key!==sized){
+      sized = key
+      renderer.setPixelRatio(ratio)
+      renderer.setSize(w,h,false)
+      composer.setPixelRatio(ratio)
+      composer.setSize(w,h)
+      lens.aspect = w/h
+      lens.updateProjectionMatrix()
+    }
+    if(LEVELS[quality][1]) composer.render()
+    else renderer.render(scene,lens)
+  }
+  function judge(ms){
+    slow = ms>25?slow+1:Math.max(0,slow-2)
+    if(slow>45&&quality<LEVELS.length-1){ quality++; slow = 0 }
+  }
+
+  /* What the page calls. The canvas walkthrough has the same interface. */
+
+  function buildCourse(){
+    dropChunks()
+    stops = page.bundles().map((b,i)=>({
+      link:b,x:bendAt(i),get level(){return b.level},get color(){return page.colorOf(page.rows()[b.row])},
+      doors:[{u:0,w:4.4,get label(){return b.channel+(b.ports.size>1?`  +${b.ports.size-1}`:'')},right:true,open:0,wanted:0}]
+    }))
+    stale = true
+  }
+  function closest(){
+    const next = stops[clamp(Math.ceil((player.s-3)/PITCH),0,stops.length-1)].link
+    if(next!==page.active()) page.show(next.row,next.channel,true)
+    const at = stops[gateNear(player.s)].link
+    if(Math.abs(player.s-gateNear(player.s)*PITCH)<3&&!seen.has(pathKey(at))){
+      seen.add(pathKey(at))
+      showPath(next)
+    }
+  }
+  const game = {
+    keys,angle:0,horizon:.44,current:null,lift:null,visited:b=>seen.has(pathKey(b)),
+    get mission(){return mission},
+    get stops(){return stops},
+    player,
+    startMission,pause,leave,
+    stop(){ keys.clear(); last = 0 },
+    // The rules or the filter have changed.
+    prepareRoute(){
+      classic.prepareRoute()
+      if(mission){
+        mission = null
+        document.body.classList.remove('mission')
+        panel(null)
+      }
+      buildCourse()
+    },
+    reset(){
+      if(!stops.length) return
+      zoom = 1
+      const i = mission?Math.max(0,currentGate()):page.active()?.slot||0
+      placeAt(i*PITCH-14)
+    },
+    select(b,walking){
+      if(mission||!b) return
+      const moved = this.current!==b, before = b.level, old = b.channel
+      this.current = b
+      classic.assign(b)
+      if(moved&&!walking) this.reset()
+      if(b.level!==before||b.channel!==old){
+        // A different port lies at a different height, so the ramps on both sides change too.
+        for(const i of [b.slot-1,b.slot]){
+          const chunk = chunks.get(i)
+          if(chunk){ discard(chunk.ramp.group); chunk.ramp = buildRamp(i) }
+        }
+        refresh(b.slot)
+        if(player.grounded) player.y = height(player.s)
+      }
+      showPath(b)
+      canvasLabel()
+      stale = true
+    },
+    zoom(f){ zoom = clamp(zoom*f,.65,2); stale = true },
+    pick(){ return null },
+    key(e){
+      if(!page.active()||e.ctrlKey||e.altKey||e.metaKey) return
+      const k = page.direction(e)
+      sound.wake()
+      if(k==='escape'||k==='p'){
+        if(mission) pause(!mission.paused)
+        else if(k==='escape') page.close()
+      }else if(['w','a','s','d','q','e','shift'].includes(k)) keys.add(k)
+      else if(k===' '){ if(!e.repeat) jumpAsked = .13 }
+      else if(k==='v'){ view.first = !view.first; stale = true }
+      else if(k==='n') toggleSound()
+      else if(k==='f') toggleFull()
+      else if(k==='-'||k==='+'||k==='=') this.zoom(k==='-'?.8:1.25)
+      else if(k==='0') this.reset()
+      else if(mission) return
+      else if(k==='pageup'||k==='pagedown') page.go(k==='pageup'?-1:1)
+      else if(k==='m') page.openMap()
+      else return
+      e.preventDefault()
+    },
+    jump(){ jumpAsked = .13; sound.wake() },
+    move(){},
+    /** Moves the world on by a number of seconds, in fixed steps. */
+    advance(seconds,ambient=true){
+      acc += seconds
+      while(acc>=1/120){
+        acc -= 1/120
+        if(!mission?.paused) step(1/120)
+      }
+      if(!mission) closest()
+      lay()
+      animate(seconds,ambient&&!mission?.paused)
+    },
+    frame(at,ambient){
+      const ms = last?at-last:16
+      const busy = keys.size||mission||player.vs**2+player.vu**2>.01||!player.grounded||page.dragging()||stale
+      idle = busy?0:idle+ms
+      // At rest a third of the pictures is enough. The first half second lets the camera settle.
+      if(idle>500&&(!ambient||at-last<30)) return
+      last = at
+      stale = false
+      if(ms<200&&idle===0) judge(ms)
+      this.advance(Math.min(.05,ms/1000),ambient||Boolean(mission))
+      render()
+    },
+    draw(){ stale = true }
+  }
+  function canvasLabel(){
+    const guide = t('WASD oder Pfeile laufen, Leertaste springt, Umschalt sprintet','WASD or arrows run, space jumps, shift sprints')
+    $('scene').setAttribute('aria-label',guide+' · '+$('scene').getAttribute('aria-label'))
+  }
+
+  /* Buttons of the page */
+
+  const soundButton = $('sound'), fullButton = $('full'), viewButton = $('firstPerson')
+  function drawSound(){
+    soundButton.textContent = sound.on?t('Ton an','Sound on'):t('Ton aus','Sound off')
+    soundButton.setAttribute('aria-pressed',String(sound.on))
+  }
+  function toggleSound(){ sound.toggle(); drawSound() }
+  function toggleFull(){
+    if(document.fullscreenElement) document.exitFullscreen()
+    else document.documentElement.requestFullscreen?.().catch(()=>{ fullButton.hidden = true })
+  }
+  drawSound()
+  soundButton.onclick = toggleSound
+  soundButton.title = t('Ton (N)','Sound (N)')
+  fullButton.textContent = t('Vollbild','Full screen')
+  fullButton.title = t('Vollbild (F)','Full screen (F)')
+  fullButton.hidden = !document.fullscreenEnabled
+  fullButton.onclick = toggleFull
+  viewButton.textContent = t('Ansicht','View')
+  viewButton.title = t('Verfolgerkamera oder Ich-Ansicht (V)','Follow the player or see through its eyes (V)')
+  viewButton.onclick = () => { view.first = !view.first; stale = true; $('scene').focus({preventScroll:true}) }
+  document.addEventListener('fullscreenchange',()=>{
+    document.body.classList.toggle('full',Boolean(document.fullscreenElement))
+    if(!document.fullscreenElement) pause()
+    stale = true
+  })
+  window.addEventListener('blur',()=>pause())
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden) pause() })
+  $('gamePanel').onkeydown = e => { if(e.key==='Escape'&&mission?.paused){ e.preventDefault(); pause(false) } }
+  $('instructions').textContent = t('WASD laufen · Leertaste springen · Umschalt sprinten · Ziehen zum Umsehen','WASD run · Space jump · Shift sprint · Drag to look')
+  document.fonts?.load(`600 64px ${mono}`).then(()=>{ badgeText = ''; if(stops.length&&!mission){ dropChunks(); page.active()&&showPath(page.active()) } })
+  // A lost graphics context cannot be repaired in place. The canvas walkthrough takes over.
+  surface.addEventListener('webglcontextlost',e=>{ e.preventDefault(); if(mission) leave(); page.lost() })
+  return game
+}

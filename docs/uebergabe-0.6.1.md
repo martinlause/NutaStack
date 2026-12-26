@@ -53,6 +53,7 @@ node tests/check_matrix_locales.mjs
 # Browser-Tests, brauchen Playwright; CHROME ist der Pfad zu Chrome oder Chromium
 CHROME=/pfad/zu/chrome python tests/check_suite_ui.py
 CHROME=/pfad/zu/chrome python tests/check_flow3d.py
+CHROME=/pfad/zu/chrome python tests/check_flow_game.py
 ```
 
 Alle liefen am 23. Dezember unter Linux durch.

@@ -1,0 +1,192 @@
+"""Checks of the walkthrough game in NutaFlow 3D. Run with Playwright, CHROME and the smoke-test PYTHONPATH."""
+import os, re
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import threading, time
+import uvicorn
+from playwright.sync_api import sync_playwright, expect
+from nutaflow_desktop.app import create_app
+from nutaflow_desktop.config_store import ConfigStore
+from nutaflow_desktop.launcher import bound_loopback_socket, load_nutadoc
+from nutaflow_desktop.projects import ProjectStore
+
+class MemorySecrets:
+    def __init__(self):self.values={}
+    def get_password(self,service,account):return self.values.get((service,account))
+    def set_password(self,service,account,value):self.values[service,account]=value
+    def delete_password(self,service,account):self.values.pop((service,account),None)
+
+root = Path(__file__).resolve().parents[1]
+with TemporaryDirectory() as temp, sync_playwright() as playwright:
+    browser = playwright.chromium.launch(headless=True, executable_path=os.getenv("CHROME"),
+                                         args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+    state = Path(temp)
+    def server():
+        listener, port = bound_loopback_socket()
+        host = f"127.0.0.1:{port}"
+        app = create_app(
+            config_store=ConfigStore(data_dir=state,secrets=MemorySecrets()),
+            project_store=ProjectStore(state / "projects.sqlite3"),
+            frontend_path=root / "live-source/static-index.html",
+            vendor_path=root / "public-release/nutaflow-standalone/vendor",
+            nutapi_path=root / "nutapi-web",
+            nutapi_design_css=root / "assets/nutastack-design.css",
+            nutapi_live_path=root / "nutapi-live/static",
+            nutadoc_app=load_nutadoc(),
+            session_token="browser-check",
+            allowed_hosts={host},
+        )
+        service = uvicorn.Server(uvicorn.Config(app, log_level="error"))
+        threading.Thread(target=service.run, kwargs={"sockets": [listener]}, daemon=True).start()
+        for attempt in range(100):
+            if service.started: return f"http://{host}", service
+            time.sleep(.05)
+        raise RuntimeError("Server did not start")
+
+    base, service = server()
+    page=browser.new_page(viewport={"width":1366,"height":890})
+    page.set_default_timeout(20000)
+    errors=[]
+    page.on("pageerror",lambda e: errors.append(str(e)))
+    page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(base+"/") else route.abort())
+    page.goto(base+"/desktop/session?token=browser-check")
+    page.goto(base+"/nutaflow/")
+    page.evaluate("""()=>{
+      for(const [role,value] of Object.entries({
+        PE:'10.0.0.11',PC:'10.0.0.51',Admin:'10.99.0.0/24',AHV:'10.0.0.1'
+      })){
+        const field=document.querySelector('#in-'+role)
+        field.value=value
+        for(const name of ['input','change'])field.dispatchEvent(new Event(name,{bubbles:true}))
+      }
+    }""")
+    page.locator('.side-features a[href$="#diagram"]').click()
+    page.locator('#nf3d3d').click()
+    frame=page.frame_locator('#nf3dFrame')
+    frame.locator('[data-mode="walk"]').click()
+    expect(frame.locator('body')).to_have_class(re.compile(r'\bgame\b'))
+    scene=frame.locator('#scene')
+    # Software rendering is slow, so the checks move the world on by themselves. Only the drawing stops.
+    scene.evaluate("""()=>{
+      window.draw=tour.frame.bind(tour)
+      tour.frame=()=>{}
+      window.go=seconds=>{for(let i=0;i<seconds*60;i++)tour.advance(1/60)}
+    }""")
+
+    # Exploring: gates open, every passed path counts, buttons and map lead to a path.
+    total=scene.evaluate("()=>bundles.length")
+    assert total>5
+    expect(frame.locator('#position')).to_have_text(f'1 / {total}')
+    expect(frame.locator('.game-ask')).to_contain_text('0 von')
+    scene.evaluate("()=>{tour.keys.add('w');go(4.6);tour.keys.clear()}")
+    assert scene.evaluate("()=>tour.player.s")>30
+    expect(frame.locator('#position')).to_have_text(f'2 / {total}')
+    expect(frame.locator('.game-ask')).to_contain_text('1 von')
+    scene.evaluate("()=>{go(1);tour.jump();go(.2)}")
+    assert not scene.evaluate("()=>tour.player.grounded")
+    scene.evaluate("()=>go(1)")
+    assert scene.evaluate("()=>tour.player.grounded")
+    # Height still follows the port, and choosing another port moves the ground under the player.
+    scene.press('m')
+    expect(frame.locator('#mapStops .seen')).to_have_count(1)
+    frame.locator('#mapStops button').first.click()
+    expect(frame.locator('#position')).to_have_text(f'1 / {total}')
+    frame.locator('#ports').get_by_text('TCP 22',exact=True).click()
+    assert scene.evaluate("()=>activeBundle.level===portHeight('TCP 22')")
+    scene.evaluate("()=>go(.1)")
+    assert scene.evaluate("()=>Math.abs(tour.player.y-portHeight('TCP 22'))<.01")
+    # Without a run-up nobody walks through bricks.
+    scene.evaluate("()=>{tour.player.s=-3;tour.player.u=4;tour.keys.add('w');go(1);tour.keys.clear()}")
+    assert scene.evaluate("()=>tour.player.s")<-.9
+
+    # A mission asks only for ports that decide something, and never shows the answer.
+    frame.locator('#missionStart').click()
+    expect(frame.locator('body')).to_have_class(re.compile(r'\bmission\b'))
+    for hidden in ('.portline','#panel','#products','#heightKey','#stops'):
+        expect(frame.locator(hidden)).to_be_hidden()
+    wrong=scene.evaluate("""()=>tour.stops.filter(stop=>{
+      const {a,b}=stop.link
+      const allowed=rows.filter(r=>endpoint(r,'Source').id===a.id&&endpoint(r,'Destination').id===b.id).flatMap(channels)
+      return stop.doors.length!==3||stop.doors.filter(d=>d.right).length!==1||
+        stop.doors.some(d=>allowed.includes(d.label)!==d.right)
+    }).length""")
+    assert wrong==0, wrong
+    # A wrong port costs a shield and throws the player back, the right one opens.
+    scene.evaluate("""()=>{
+      go(2.6)
+      window.enter=right=>{
+        const i=tour.stops.findIndex(s=>!s.solved)
+        const door=tour.stops[i].doors.find(d=>d.right===right&&!d.denied)
+        Object.assign(tour.player,{s:i*44-3,u:door.u,hurt:0})
+        tour.keys.add('w');go(.5);tour.keys.clear();go(1)
+      }
+      enter(false)
+    }""")
+    assert scene.evaluate("()=>[tour.mission.shields,tour.stops[0].solved].join()")=='2,false'
+    assert scene.evaluate("()=>tour.player.s")<-3
+    expect(frame.locator('.game-ports .denied')).to_have_count(1)
+    scene.evaluate("()=>enter(true)")
+    assert scene.evaluate("()=>tour.stops[0].solved&&tour.mission.score>=100&&tour.mission.first===0")
+    # Pause stops the clock.
+    scene.press('Escape')
+    expect(frame.locator('#gamePanel')).to_be_visible()
+    before=scene.evaluate("()=>{const t=tour.mission.ttl;go(1);return t-tour.mission.ttl}")
+    assert before==0
+    frame.locator('#gamePanel').get_by_role('button',name='Weiter').click()
+    expect(frame.locator('#gamePanel')).to_be_hidden()
+    # A gap without a jump costs time and puts the player back on the ramp.
+    fell=scene.evaluate("""()=>{
+      const i=tour.stops.findIndex(s=>s.ramp.kind==='gap'),ttl=tour.mission.ttl
+      Object.assign(tour.player,{s:tour.stops[i].ramp.at,u:0,vs:0})
+      go(2)
+      return [ttl-tour.mission.ttl,tour.player.grounded,tour.player.s<tour.stops[i].ramp.at]
+    }""")
+    assert 6.9<fell[0]<7.1 and fell[1] and fell[2], fell
+    # Three wrong ports end the run.
+    scene.evaluate("()=>{enter(false);enter(false)}")
+    expect(frame.locator('#gamePanel h2')).to_have_text('Paket verworfen')
+
+    # A whole mission with the real physics: it can be won at walking pace.
+    # A fixed order of questions and obstacles keeps the result the same in every run.
+    scene.evaluate("()=>{let n=7;Math.random=()=>(n=n*16807%2147483647)/2147483647}")
+    frame.locator('#gamePanel').get_by_role('button',name='Nochmal').click()
+    result=scene.evaluate("""()=>{
+      for(let i=0;i<120*150&&tour.mission.phase!=='over';i++){
+        const p=tour.player,k=tour.keys,near=clamp(Math.round(p.s/44),0,tour.stops.length-1)
+        const u=p.s>near*44-12&&p.s<near*44+3?tour.stops[near].doors.find(d=>d.right).u:0
+        k.add('w');k.delete('a');k.delete('d')
+        if(u-p.u>.25)k.add('d')
+        else if(u-p.u<-.25)k.add('a')
+        const ramp=tour.stops[Math.floor(p.s/44)]?.ramp
+        if(ramp?.kind==='gap'&&p.s>ramp.at-3.4&&p.s<ramp.at)tour.jump()
+        if(ramp?.kind==='beams'&&[-4.2,4.2].some(d=>Math.abs(p.s-ramp.at-d+2.2)<.5))tour.jump()
+        tour.advance(1/120)
+      }
+      const {reason,first,shields,ttl,elapsed}=tour.mission
+      return {reason,first,shields,ttl,elapsed,gates:tour.stops.length}
+    }""")
+    print(result)
+    assert result['reason']=='delivered' and result['first']==result['gates']==10 and result['shields']==3, result
+    expect(frame.locator('#gamePanel h2')).to_have_text('Paket zugestellt')
+    expect(frame.locator('#gamePanel li')).to_have_count(10)
+    # A result leads back to its rule.
+    port=frame.locator('#gamePanel li b').nth(3).text_content()
+    frame.locator('#gamePanel li button').nth(3).click()
+    expect(frame.locator('body')).not_to_have_class(re.compile(r'\bmission\b'))
+    expect(frame.locator('#ports [aria-pressed=true]')).to_have_text(port)
+    # Something is drawn, and a filter during a mission ends it cleanly.
+    scene.evaluate("()=>{tour.draw();draw(performance.now(),true)}")
+    frame.locator('#missionStart').click()
+    scene.evaluate("()=>{$('query').value='443';filter()}")
+    expect(frame.locator('body')).not_to_have_class(re.compile(r'\bmission\b'))
+    expect(frame.locator('.game-ports .on')).to_contain_text('443')
+    page.set_viewport_size({'width':390,'height':808})
+    assert frame.locator('body').evaluate('el=>el.scrollWidth<=el.clientWidth')
+    expect(frame.locator('#walkJump')).to_be_visible()
+    scene.focus()
+    scene.press('Escape')
+    expect(frame.locator('#world')).to_be_hidden()
+    expect(frame.locator('[data-mode="overview"]')).to_have_attribute('aria-pressed','true')
+    assert not errors, errors
+    service.should_exit=True
+    print('Walkthrough game checks passed')
