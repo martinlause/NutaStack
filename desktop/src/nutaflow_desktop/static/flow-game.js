@@ -413,7 +413,8 @@ export function createGame(page){
   /* Course: one station per gate, one ramp to the next */
 
   let stops = [], mission = null
-  const chunks = new Map()
+  const chunks = new Map(), course = new T.Group()
+  scene.add(course)
   const seen = new Set(), found = new Set()
   let coins = 0, walkTime = 0
   const where = new T.Vector3()
@@ -583,7 +584,7 @@ export function createGame(page){
       }
       if(final&&pad) buildPad(group)
     }
-    scene.add(group)
+    course.add(group)
     return {group,...moving}
   }
   const bitShape = new T.OctahedronGeometry(.24)
@@ -788,7 +789,7 @@ export function createGame(page){
     const stop = stops[i], group = new T.Group(), g = stop.at
     if(stop.kind!=='foot'){
       const built = stop.kind==='core'?flight.buildCore(stop):flight.buildGate(stop)
-      scene.add(built.group)
+      course.add(built.group)
       return {parcels:[],globes:[],...built}
     }
     const landing = new T.Group()
@@ -849,7 +850,7 @@ export function createGame(page){
       }
     }
     batch(group)
-    scene.add(group)
+    course.add(group)
     const globes = []
     group.traverse(node=>{ if(node.name==='globe') globes.push(node) })
     return {group,fields,parcels,globes,guard,blocks,shield}
@@ -869,7 +870,7 @@ export function createGame(page){
     if(stop.kind==='foot') return buildRamp(i)
     const leg = flight.buildLeg(stop)
     leg.bits = layBits(leg.group,stop)
-    scene.add(leg.group)
+    course.add(leg.group)
     return leg
   }
   // Only the part of the course around the player exists.
@@ -1745,6 +1746,8 @@ export function createGame(page){
         mesh.visible = lens.position.distanceTo(where.set(stop.x+block.u,stop.level+mesh.position.y,-(stop.at-BLOCK_S)))>2.6
       })
     }
+    // Seen from space there is only the Monolith.
+    course.visible = !real||trench.open
     if(real) trench.animate(dt,p.s)
     else{
       layHall(p.s)

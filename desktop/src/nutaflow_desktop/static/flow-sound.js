@@ -20,10 +20,14 @@ export function createSound(){
       if(!context){
         context = new AudioContext()
         out = context.createGain()
-        out.gain.value = .16
-        out.connect(context.destination)
+        out.gain.value = .22
+        // Several explosions at once must not clip.
+        const limit = context.createDynamicsCompressor()
+        limit.threshold.value = -14
+        limit.ratio.value = 6
+        out.connect(limit).connect(context.destination)
         tune = context.createGain()
-        tune.gain.value = .34
+        tune.gain.value = .55
         tune.connect(out)
         noise = context.createBuffer(1,context.sampleRate,context.sampleRate)
         const data = noise.getChannelData(0)

@@ -132,5 +132,5 @@ body.finale #gameRadio{bottom:14px}
 #game #gameStory button{position:absolute;right:14px;bottom:14px;color:#eef1f1;background:var(--glass);border-color:var(--line)}
 body.flying #gameCard .game-ports,body:has(#gameStory:not([hidden])) :is(#gameCard,#gameStats,#tour,#gameCount){display:none}
 @media(max-width:900px){#gameComputer{width:198px;height:130px}body.mission.flying #gameCard{width:198px}}
-@media(max-width:540px){#gameRadio{left:8px;bottom:104px;max-width:78%}#gameStory div{font-size:18px}#gameStory h3{font-size:28px}}
+@media(max-width:540px){body.flying #gameToast{top:286px}#gameRadio{left:8px;bottom:104px;max-width:78%}#gameStory div{font-size:18px}#gameStory p{text-align:left}#gameStory h3{font-size:28px}}
 @media(prefers-reduced-motion:reduce){#gameFlash.on{animation:none}#gameRadio{transition:none}#gameStory div{top:12px;transform:translateX(-50%);font-size:18px}}
