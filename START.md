@@ -23,6 +23,13 @@ Du läufst als kleines Datenpaket durch die Szene. Tore öffnen sich, wenn du n�
 
 Der Real Game Mode spielt in einem tiefen Kanal in der Oberfläche eines riesigen Monolithen, am Himmel darüber tobt eine Raumschlacht. Mit R steigst du in einen Gleiter und wieder aus. **Kanalflug starten** ist die große Mission: drei Firewalls zu Fuß, dann der Flug durch den Kanal, vorbei an Balken, Spam-Kanonen und Bugs, durch den freigegebenen Port von sechs weiteren Firewalls, und am Ende der Schuss, der den Netzwerkstecker in den richtigen Port am Core bringt. WASD steuert, die Leertaste schießt, Umschalt gibt Schub, Q und E rollen. Beim Einsteigen wird die TTL auf 128 Sekunden aufgefüllt. Ein falscher Port kostet einen von drei Schilden.
 
+**Firewall City** ist die Alternative zum Laufen: eine Autofahrt durch eine nächtliche Stadt im Regen. Jeder Wagen trägt einen Port als Kennzeichen, jeder Auftrag führt zu einer Firewall. TCP fährt auf die obere Ebene, UDP auf die untere. Mit dem freigegebenen Port öffnet sich die Sperre. Mit einem falschen gibt es einen Crash, das Spiel erklärt die Regel, und du fährst mit einem anderen Wagen weiter, verfolgt von einer Streife des IDS. Pfeile auf der Straße, die Karte und das Lichtsignal am Himmel zeigen den Weg.
+
+- WASD fährt, die Leertaste ist die Handbremse, Umschalt gibt Nitro. Driften und Springen füllen es wieder auf.
+- 1, 2 und 3 wechseln den Wagen. I holt einen Tipp und kostet fünf Sekunden TTL.
+- C schaut zurück, V wechselt die Ansicht, P hält an. Ein Gamepad geht auch.
+- Ohne Auftrag fährst du frei durch die Stadt. An jeder Firewall erzählt Ziggy, wer dort mit wem spricht.
+
 Die Szene braucht WebGL. Ohne WebGL öffnet sich eine einfachere Fassung des Rundgangs ohne Mission.
 
 Der ASCII-Weihnachtsbaum steht auf der Startseite. Der Grinch-Modus blendet ihn aus. Bei reduzierter Bewegung bleibt der Baum statisch.

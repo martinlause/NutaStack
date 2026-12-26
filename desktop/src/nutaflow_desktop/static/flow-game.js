@@ -2054,7 +2054,9 @@ export function createGame(page){
     get mission(){return mission},
     get stops(){return stops},
     player,
-    startMission,pause,leave,flight,
+    startMission,pause,leave,flight,drawSound,toggleSound,
+    get soundOn(){return sound.on},
+    quiet(){ sound.engine(0) },
     stop(){ keys.clear(); last = 0 },
     // The rules or the filter have changed.
     prepareRoute(){

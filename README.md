@@ -26,6 +26,8 @@ You run through the scene as a small data packet. Gates open as you come near, a
 
 The Real Game Mode is set in a deep trench on the surface of a giant monolith, with a battle in the sky above it. R takes off with a glider and lands again. **Start trench run** is the big mission: three firewalls on foot, then a flight through the trench past beams, spam cannons and bugs, through the allowed port of six more firewalls, and finally the shot of a network plug into the right port of the core. WASD steers, Space shoots, Shift gives thrust, Q and E roll. The TTL is filled up to 128 seconds when you board. A wrong port costs one of three shields.
 
+**Firewall City** is the alternative to running: a drive through a rainy city at night. Every car carries a port on its plate, and every order leads to a firewall. TCP takes the upper level, UDP the lower one. The allowed port opens the barrier. A wrong one ends in a crash, the game explains the rule, and you go on in another car with an IDS patrol behind you. Arrows on the street, the map and the signal in the sky show the way. WASD drives, Space is the handbrake, Shift gives nitro, 1 to 3 change the car, I asks for a hint, C looks back, V changes the view, P pauses. A gamepad works too. Without an order you drive freely, and Ziggy explains each firewall you pass.
+
 The scene needs WebGL. Without it, a simpler version of the walkthrough without the mission opens.
 
 The home screen shows an ASCII Christmas tree. Grinch mode hides it across the suite. Reduced motion keeps the tree still.
