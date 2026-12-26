@@ -125,7 +125,7 @@ export function createSound(){
       engine.high.frequency.setTargetAtTime(70+power*39,at,.1)
       engine.filter.frequency.setTargetAtTime(180+power*330,at,.1)
     },
-    jump:()=>note(260,520,.16),
+    jump:again=>again?note(420,840,.18):note(260,520,.16),
     land:()=>note(140,70,.09,'sine',.8),
     bit:n=>note(660*2**((n%8)/12*2),660*2**((n%8)/12*2)*1.5,.1,'sine',.7),
     open:()=>chord([523,659,784],.06,.22),

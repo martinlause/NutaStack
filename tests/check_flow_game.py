@@ -82,9 +82,9 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
         if(u-p.u>.25)k.add('d')
         else if(u-p.u<-.25)k.add('a')
         const ramp=tour.stops[Math.floor(p.s/44)]?.ramp
-        if(ramp?.kind==='gap'&&p.s>ramp.at-3.4&&p.s<ramp.at)tour.jump()
-        if(ramp?.kind==='beams'&&[-4.2,4.2].some(d=>Math.abs(p.s-ramp.at-d+2.2)<.5))tour.jump()
-        if(ramp?.kind==='bugs'&&[-4.2,4.2].some(d=>Math.abs(p.s-ramp.at-d+2.4)<.4))tour.jump()
+        const jump=ramp?.kind==='gap'?p.s>ramp.at-3.4&&p.s<ramp.at:
+          ['beams','bugs'].includes(ramp?.kind)&&ramp.spots.some(s=>Math.abs(p.s-s+2.3)<.45)
+        if(jump&&p.grounded)tour.jump()
         tour.advance(1/120)
       }
       tour.keys.clear()
@@ -135,6 +135,8 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     expect(frame.locator('.game-ask')).to_contain_text('1 von')
     scene.evaluate("()=>{go(1);tour.jump();go(.2)}")
     assert not scene.evaluate("()=>tour.player.grounded")
+    # The calm tour has no second jump in the air.
+    assert scene.evaluate("()=>{tour.jump();go(.1);return tour.player.vy}")<3
     scene.evaluate("()=>go(1)")
     assert scene.evaluate("()=>tour.player.grounded")
     # Height still follows the port, and choosing another port moves the ground under the player.
@@ -242,10 +244,39 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
       return block.port
     }""")
     expect(frame.locator('#guideText details[open] b')).to_have_text(hit)
+    # A short press is enough to reach a block, and a second jump in the air leads on top of it.
+    top=scene.evaluate("""()=>{
+      const stop=tour.stops[gate],block=stop.blocks[1],p=tour.player,step=n=>{for(let i=0;i<n;i++)tour.advance(1/120)}
+      const stand=s=>{tour.keys.clear();Object.assign(p,{s,u:block.u,y:stop.level,vs:0,vu:0,vy:0,grounded:true});step(2)}
+      const press=()=>{tour.keys.delete(' ');scene.focus();tour.key(new KeyboardEvent('keydown',{key:' '}))}
+      stand(stop.at-4.2)
+      press();step(8);tour.keys.clear();step(24)
+      const bumped=block.bump>0
+      stand(stop.at-12)
+      p.vs=10;tour.keys.add('w')
+      press();step(30);press()
+      for(let i=0;i<200&&!p.grounded;i++){step(1);if(p.s>stop.at-4.4)tour.keys.delete('w')}
+      tour.keys.clear();step(30)
+      return [bumped,p.grounded,p.y-stop.level]
+    }""")
+    assert top[0] and top[1] and abs(top[2]-3.45)<.01, top
+    # The second jump also saves whoever has just run past the edge.
+    saved=scene.evaluate("""()=>{
+      const p=tour.player
+      Object.assign(p,{s:gate*44+18,u:0,y:99,vs:0,vu:0})
+      while(!p.grounded||p.y>98)tour.advance(1/120)
+      const deck=p.y
+      p.u=3.8
+      go(.3)
+      const below=p.y<deck-.8
+      tour.keys.add('a');tour.jump();go(.9);tour.keys.clear();go(.3)
+      return [below,p.grounded&&Math.abs(p.y-deck)<.01,Math.abs(p.u)<3]
+    }""")
+    assert saved==[True,True,True], saved
     # Past the edge the player falls and comes back.
     fall=scene.evaluate("""()=>{
       Object.assign(tour.player,{s:gate*44+14.5,u:0,vs:0,vu:0})
-      tour.keys.add('d');go(1);tour.keys.clear()
+      tour.keys.add('d');go(1.3);tour.keys.clear()
       const falling=tour.player.falling
       go(1.5)
       return [falling,tour.player.grounded,Math.abs(tour.player.u)<.01]
@@ -285,13 +316,14 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     # Hints name the service, never a port, and cost time.
     scene.evaluate("()=>go(2.6)")
     ttl=scene.evaluate("()=>tour.mission.ttl")
+    assert 63<ttl<=64, ttl
     scene.press('i')
     expect(frame.locator('#guideText')).to_contain_text('Gesucht ist')
     assert scene.evaluate("()=>tour.mission.ttl")==ttl-5
     assert not re.search(r'\d{3,}',frame.locator('#guideText').text_content())
     scene.press('i')
     result=scene.evaluate(whole_mission)
-    assert result['first']==3 and scene.evaluate("()=>tour.player.fly"), result
+    assert result['first']==3 and result['ttl']==128 and scene.evaluate("()=>tour.player.fly"), result
     expect(frame.locator('#gameComputer')).to_be_visible()
     # A wrong port throws the glider back far enough to choose again.
     wrong=scene.evaluate("""()=>{

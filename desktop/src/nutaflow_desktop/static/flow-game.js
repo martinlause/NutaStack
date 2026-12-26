@@ -15,10 +15,27 @@ const REACH = 1             // how close the player gets to a wall
 const RACK_S = 6, RACK_U = 6.8
 const GUARD_S = 9, GUARD_U = -4.9
 const BLOCK_S = 4.2, BLOCK_Y = 2.45, HEAD = 1.45
-const RUN = 10, SPRINT = 15, JUMP = 8.6, GRAVITY = 23
-const BEAM = 4.2           // two beams, far enough apart to land between them
+const RUN = 10, SPRINT = 15
 const HINT = 5              // seconds a hint costs
-const LENGTH = 10, SHIELDS = 3, TTL = 45, REFILL = 6, REFILL_FLIGHT = 14, BOARDING = 60
+const LENGTH = 10, SHIELDS = 3
+// Jumping and the clock. The calm walkthrough keeps the short jump, the Real Game Mode forgives much more.
+const CALM = {
+  jump:8.6,up:23,down:23,tap:4,   // speed of a jump, gravity on the way up and down, speed left when the key is let go early
+  steer:6,late:.1,early:.13,      // control in the air, seconds a key press may come too late or too early
+  lip:.12,rim:0,lost:1.2,         // how far the packet may stand past an edge or a gap, how deep below the deck it is lost
+  beam:4.2,low:.55,thick:.45,     // distance of beams and bugs from the middle of a ramp, height and depth of a beam
+  ttl:45,gate:6,hit:3,fall:5      // seconds at the start, won by a right port, lost by a hit and by a fall
+}
+const GAME = {
+  jump:9.2,up:20,down:24,tap:6,
+  steer:9,late:.18,early:.2,
+  lip:.35,rim:.3,lost:2.4,
+  beam:5,low:.42,thick:.3,
+  ttl:64,gate:10,hit:2,fall:3
+}
+const TWICE = 7.6           // speed of the second jump in the air
+// In the glider the packet travels in a new frame, with the TTL of a Windows packet. On foot it was a Linux one.
+const BOARDING = 128
 const PIT = -14, RIM = 26, WALLS = 22   // floor, top and half width of the trench around the path
 const INK = '#eef1f1', RED = '#ff4d3d', GREEN = '#4ee08a'
 const TINTS = [['internet','#ffbb58'],['unknown','#c6b8fb']]
@@ -197,7 +214,8 @@ export function createGame(page){
   // Without it the walkthrough stays a calm tour.
   let real = false
   try { real = localStorage.getItem('nutaflow_walk_real')==='on' } catch { /* Storage can be disabled. */ }
-  const narrow = () => real?2.7:2.3      // half width of the path
+  const rules = () => real?GAME:CALM
+  const narrow = () => real?3.2:2.3      // half width of the path
   const side = () => WIDE+(real?2.2:.3)  // half width of the wall. Wider than the ground, so nobody jumps around it.
   const sound = createSound()
   const guide = createGuide(t)
@@ -359,7 +377,10 @@ export function createGame(page){
   body.add(antenna,badge)
   const shadow = new T.Mesh(new T.CircleGeometry(.62,28),new T.MeshBasicMaterial({color:'#000',transparent:true,opacity:.45,depthWrite:false}))
   shadow.rotation.x = -Math.PI/2
-  scene.add(hero,shadow)
+  // In the Real Game Mode a ring shows where a jump ends, red above nothing.
+  const ring = new T.Mesh(new T.RingGeometry(.5,.65,40),new T.MeshBasicMaterial({transparent:true,opacity:.85,depthWrite:false}))
+  ring.visible = false
+  scene.add(hero,shadow,ring)
   let badgeText = ''
   function carry(text,color){
     antenna.material = lamp(color)
@@ -464,10 +485,17 @@ export function createGame(page){
     const d = Math.min(Math.abs(s-stops[gateNear(s)].at),pad?Math.abs(s-pad.s):Infinity)
     return WIDE+(narrow()-WIDE)*smooth((d-8.5)/3.5)
   }
-  const offDeck = (s,u) => real&&(s<START-.6||s>endS()+.6||Math.abs(u)>half(s)+.12)
-  const inGap = s => {
+  const offDeck = (s,u) => real&&(s<START-.6||s>endS()+.6||Math.abs(u)>half(s)+rules().lip)
+  const inGap = (s,rim=0) => {
     const ramp = stops[legOf(s)]?.ramp
-    return ramp?.kind==='gap' && Math.abs(s-ramp.at)<2
+    return ramp?.kind==='gap' && Math.abs(s-ramp.at)<2-rim
+  }
+  // What carries the player at a place: the deck, the top of a block, or nothing
+  function groundAt(s,u,y){
+    if(inGap(s,rules().rim)||offDeck(s,u)) return -Infinity
+    const stop = stops[gateNear(s)], top = stop.level+BLOCK_Y+1
+    const onTop = stop.blocks&&y>top-.5&&Math.abs(s-(stop.at-BLOCK_S))<.8&&stop.blocks.some(b=>Math.abs(b.u-u)<.95)
+    return onTop?top:height(s)
   }
 
   const deckMaterial = metal('#23282b',.7,.3)
@@ -538,8 +566,7 @@ export function createGame(page){
       if(ramp.kind==='gap'){
         for(const end of [-2,2]) box(group,lamp(RED,1.6),centre(ramp.at+end),height(ramp.at+end)+.03,-(ramp.at+end*1.06),narrow()*2-.3,.04,.12)
       }
-      if(ramp.kind==='beams') for(const d of [-BEAM,BEAM]){
-        const s = ramp.at+d
+      if(ramp.kind==='beams') for(const s of ramp.spots){
         box(group,lamp(RED,2),centre(s),height(s)+.5,-s,narrow()*2,.09,.09)
         for(const side of [-1,1]) box(group,metal('#3a4246'),centre(s)+side*narrow(),height(s)+.35,-s,.26,.7,.36)
       }
@@ -899,7 +926,7 @@ export function createGame(page){
   /* State of the player */
 
   const keys = new Set()
-  const player = {fly:false,h:0,s:-14,u:0,y:0,vs:0,vu:0,vy:0,grounded:true,heading:0,stride:0,boost:0,hurt:0,squash:0,coyote:0}
+  const player = {fly:false,h:0,s:-14,u:0,y:0,vs:0,vu:0,vy:0,grounded:true,heading:0,stride:0,boost:0,hurt:0,squash:0,coyote:0,air:0,twice:false,twirl:0}
   const view = {yaw:0,y:0,fov:62,shake:0,first:false}
   // A soft spot of light for flames, flashes and steam
   const glow = (()=>{
@@ -935,7 +962,7 @@ export function createGame(page){
   let zoom = 1, acc = 0, last = 0, idle = 0, stale = true, jumpAsked = 0, tangentYaw = 0
   function placeAt(s){
     flight.clear()
-    Object.assign(player,{fly:false,s,u:0,y:height(s),vs:0,vu:0,vy:0,grounded:true,heading:0,boost:0,hurt:0,falling:false})
+    Object.assign(player,{fly:false,s,u:0,y:height(s),vs:0,vu:0,vy:0,grounded:true,heading:0,boost:0,hurt:0,falling:false,air:0,twice:false,twirl:0})
     game.angle = 0
     game.horizon = .44
     view.yaw = tangent(s)
@@ -973,7 +1000,7 @@ export function createGame(page){
     }
     sound.wake()
     keys.clear()
-    mission = {phase:'count',count:2.4,ttl:TTL,shields:SHIELDS,score:0,streak:0,bestStreak:0,flag:0,first:0,elapsed:0,log:[],paused:false}
+    mission = {phase:'count',count:2.4,ttl:rules().ttl,shields:SHIELDS,score:0,streak:0,bestStreak:0,flag:0,first:0,elapsed:0,log:[],paused:false}
     trench.space(false)
     const kinds = shuffle(real?['gap','beams','sweep','bugs']:['gap','beams','sweep'])
     stops = questions.map(({link,answer,options},i)=>({
@@ -997,7 +1024,7 @@ export function createGame(page){
     stops.slice(0,foot).forEach((stop,i)=>{
       const from = stop.at+FLAT
       const kind = i===stops.length-1?'none':kinds[i%kinds.length]
-      stop.ramp = {kind,at:from+11}
+      stop.ramp = {kind,at:from+11,spots:pair(from+11)}
       stop.pad = kind==='gap'?from+4.5:kind==='none'?null:from+18
       fill(stop,i,kind)
     })
@@ -1015,15 +1042,19 @@ export function createGame(page){
     $('scene').focus({preventScroll:true})
     stale = true
   }
+  // The places of two beams or bugs around the middle of a ramp
+  const pair = at => [at-rules().beam,at+rules().beam]
   // Coins and bugs on the ramp after a gate
   function fill(stop,i,kind){
     const from = stop.at+FLAT, at = from+11
-    stop.bits = i===stops.length-1?[]:[0,1,2,3,4].map(k=>{
+    // Coins above a beam draw the jump that clears it.
+    if(real&&kind==='beams') stop.bits = pair(at).flatMap(s=>[-1.9,0,1.9].map(d=>({s:s+d,u:0,h:d?1.15:2.1,taken:false})))
+    else stop.bits = i===stops.length-1?[]:[0,1,2,3,4].map(k=>{
       const s = from+6+k*2.5
       const arc = kind==='gap'?Math.max(0,1.6-Math.abs(s-at)*.35):0
       return {s,u:kind==='gap'?0:Math.sin(i*2+k*.9)*1.3,h:.75+arc,taken:false}
     })
-    stop.bugs = kind==='bugs'?[-BEAM,BEAM].map((d,k)=>({s:at+d,phase:k*2+i,flat:0})):[]
+    stop.bugs = kind==='bugs'?pair(at).map((s,k)=>({s,phase:k*2+i,flat:0})):[]
   }
   const currentGate = () => stops.findIndex(stop=>!stop.solved)
   function answer(i,k){
@@ -1039,7 +1070,7 @@ export function createGame(page){
       if(stop.tries===1) mission.first++
       const points = 100*Math.min(5,mission.streak)
       mission.score += points
-      mission.ttl += walking?REFILL:REFILL_FLIGHT
+      mission.ttl += rules().gate
       mission.log.push(stop)
       sound.open()
       burst(stop.x+door.u,y,z,GREEN,46,walking?8:16)
@@ -1074,12 +1105,16 @@ export function createGame(page){
   }
   function hit(){
     if(player.hurt>0) return
-    if(mission) mission.ttl -= 3
+    const cost = rules().hit
+    if(mission) mission.ttl -= cost
     knock(-8)
     sound.hit()
     burst(centre(player.s)+player.u,player.y+.8,-player.s,RED,16)
-    toast(mission?'TTL −3':t('Autsch!','Ouch!'),RED)
+    toast(mission?`TTL −${cost}`:t('Autsch!','Ouch!'),RED)
   }
+  // Whoever has used the second jump does not need to be told about it any more.
+  let skilled = false
+  const secondJump = () => t('In der Luft kannst du noch einmal springen.','You can jump once more in the air.')
   // The packet fell off the path and starts again at the last safe spot.
   function resend(){
     const g = gateNear(player.s), rest = player.s-stops[g].at, onPad = pad&&player.s>pad.s-FLAT
@@ -1087,15 +1122,16 @@ export function createGame(page){
     placeAt(Math.max(START+3,onPad?pad.s-10:Math.abs(rest)<FLAT+2?stops[g].at+(passed?3:-11):stops[Math.max(0,legOf(player.s))].at+FLAT-3))
     if(pad) flight.park(pad.s)
     burst(centre(player.s),player.y+.8,-player.s,'#7ff5e2',18)
-    if(mission) mission.ttl -= 5
+    const cost = rules().fall
+    if(mission) mission.ttl -= cost
     const udp = !mission&&/^UDP/.test(stops[g].link.channel)
-    toast(mission?'TTL −5':udp?t('UDP: Hat keiner gemerkt.','UDP: nobody noticed.'):t('Paket verloren','Packet lost'),RED,
-      udp?'':t('TCP schickt dich einfach noch mal.','TCP simply sends you again.'))
+    toast(mission?`TTL −${cost}`:udp?t('UDP: Hat keiner gemerkt.','UDP: nobody noticed.'):t('Paket verloren','Packet lost'),RED,
+      real&&!skilled?secondJump():udp?'':t('TCP schickt dich einfach noch mal.','TCP simply sends you again.'))
   }
   /* Blocks to hit from below. Each one holds a port of the path. */
-  function hitBlock(){
+  function hitBlock(dt){
     const p = player, i = gateNear(p.s), stop = stops[i], top = stop.level+BLOCK_Y-HEAD
-    if(!stop.blocks||p.y<top||p.y>top+1.4||Math.abs(p.s-(stop.at-BLOCK_S))>.85) return
+    if(!stop.blocks||p.y<top||p.y>top+1.9||Math.abs(p.s-(stop.at-BLOCK_S))>.85) return
     const block = stop.blocks.find(b=>Math.abs(b.u-p.u)<.85)
     if(!block) return
     if(p.vy>0){
@@ -1108,7 +1144,8 @@ export function createGame(page){
       sound.block()
       speak(i,block.port)
     }
-    p.y = top
+    // Whoever jumps into it from the side slides below it.
+    p.y = Math.max(top,p.y-16*dt)
     p.vy = Math.min(p.vy,-1.5)
   }
   /* Bugs on the ramps. Jumping on one squashes it, touching it throws the player back. */
@@ -1124,18 +1161,19 @@ export function createGame(page){
     collect(stop,p.y+.7,.95,1.1)
     for(const bug of stop.bugs||[]){
       if(bug.flat) continue
-      const above = p.y-height(bug.s)
-      if(Math.abs(p.s-bug.s)>.85||Math.abs(p.u-bugAt(bug))>.95||above>1.05||above<-.5) continue
-      if(p.vy<-1&&above>.2){
+      const above = p.y-height(bug.s), ds = Math.abs(p.s-bug.s), du = Math.abs(p.u-bugAt(bug))
+      // Coming down close to a bug is enough to hit it, but only a real touch hurts.
+      if(p.vy<0&&above>0&&above<1.15&&ds<1.15&&du<1.25){
         bug.flat = 1
         p.vy = keys.has(' ')?10:7.5
-        p.short = false
+        p.air = 0
+        p.short = p.twice = false
         coins++
         sound.stomp()
         burst(centre(bug.s)+bugAt(bug),height(bug.s)+.4,-bug.s,'#c44ad0',14,5)
         if(mission){ mission.score += 50; showScore() }
         toast(t('Bug behoben','Bug fixed')+(mission?' · +50':''),GREEN)
-      }else hit()
+      }else if(p.vy<=0&&above>-.5&&above<.6&&ds<.7&&du<.8) hit()
     }
   }
   function collect(stop,at,side,up){
@@ -1353,7 +1391,8 @@ export function createGame(page){
     document.body.classList.toggle('real',real)
     $('realMode').title = t('Mit Herunterfallen, ?-Blöcken, Gegnern und Ziggy, der die Regeln erklärt (G)','With falling, question blocks, enemies and Ziggy, who explains the rules (G)')
     $('instructions').textContent = player.fly?t('WASD steuern · Leertaste schießt · Umschalt Schub · Q/E Rolle','WASD steer · Space shoots · Shift thrust · Q/E roll'):
-      t('WASD laufen · Leertaste springen · Umschalt sprinten · ','WASD run · Space jump · Shift sprint · ')+
+      t('WASD laufen · Leertaste springen','WASD run · Space jump')+(real?t(', zweimal für den Doppelsprung',', twice for a double jump'):'')+
+      t(' · Umschalt sprinten · ',' · Shift sprint · ')+
       (real?t('I erklärt · R fliegt','I explains · R flies'):t('Ziehen zum Umsehen','Drag to look'))
     document.body.classList.toggle('flying',player.fly)
     $('guideOpen').textContent = mission?t(`Tipp (I) · TTL −${HINT}`,`Hint (I) · TTL −${HINT}`):t('Erklären (I)','Explain (I)')
@@ -1440,7 +1479,7 @@ export function createGame(page){
     if(real) warmUp()
     askButton()
     if(page.active()) showPath(page.active())
-    toast(real?'Real Game Mode':t('Rundgang','Walkthrough'),'#ffbb58',real?t('Vorsicht, Absturzgefahr!','Watch your step!'):'')
+    toast(real?'Real Game Mode':t('Rundgang','Walkthrough'),'#ffbb58',real?t('Vorsicht, Absturzgefahr!','Watch your step!')+' '+secondJump():'')
     $('scene').focus({preventScroll:true})
   }
   askButton()
@@ -1534,12 +1573,13 @@ export function createGame(page){
 
   function blocked(s,u){
     // Whoever is falling past the deck hits nothing.
-    if(player.y<height(s)-1) return false
+    if(real?player.falling:player.y<height(s)-1) return false
     const i = gateNear(s), g = stops[i].at, d = Math.abs(s-g)
     if(stops[i].kind!=='foot') return false
     if(d<REACH&&Math.abs(u)<side()+.3){
       const door = stops[i].doors.find(door=>Math.abs(u-door.u)<door.w/2-.42)
-      if(!door||door.open<.6) return true
+      // The second jump reaches above the doors, but there are bricks.
+      if(!door||door.open<.6||real&&player.y-stops[i].level>DOOR-HEAD+.6) return true
     }
     const stopU = side => Math.hypot(u-side*RACK_U,s-(g+side*RACK_S))<1.75
     return stopU(-1)||stopU(1)||real&&Math.hypot(u-GUARD_U,s-(g-GUARD_S))<.95
@@ -1565,7 +1605,7 @@ export function createGame(page){
     p.boost = Math.max(0,p.boost-dt)
     p.hurt = Math.max(0,p.hurt-dt)
     const speed = p.boost>0?Math.max(top,21):top
-    const steer = p.hurt>.35?0:p.grounded?13:6
+    const feel = rules(), steer = p.hurt>.35?0:p.grounded?13:feel.steer
     const ws = (Math.cos(yaw)*f-Math.sin(yaw)*r)/size*speed, wu = (Math.sin(yaw)*f+Math.cos(yaw)*r)/size*speed*(real?.68:.8)
     p.vs = ease(p.vs,ws,steer,dt)
     p.vu = ease(p.vu,wu,steer,dt)
@@ -1587,22 +1627,31 @@ export function createGame(page){
 
     // Jump a moment too early or too late still counts.
     jumpAsked = Math.max(0,jumpAsked-dt)
-    p.coyote = p.grounded?.1:Math.max(0,p.coyote-dt)
-    if(jumpAsked>0&&p.coyote>0&&free){
-      p.vy = JUMP
+    p.coyote = p.grounded?feel.late:Math.max(0,p.coyote-dt)
+    p.air = p.grounded?0:p.air+dt
+    if(p.grounded) p.twice = false
+    // The second jump in the air also saves a packet that has already run past the edge.
+    const again = real&&!p.twice&&p.coyote<=0&&p.air>.15&&!p.falling
+    if(jumpAsked>0&&free&&(p.coyote>0||again)){
+      p.vy = again?Math.sqrt(TWICE**2+2*feel.up*Math.max(0,height(p.s)-p.y)):feel.jump
       p.grounded = false
       p.coyote = jumpAsked = 0
-      p.short = real&&keys.has(' ')
+      p.short = real&&!again&&keys.has(' ')
       p.squash = -.22
-      sound.jump()
+      if(again){
+        p.twice = skilled = true
+        p.twirl = 1
+        burst(centre(p.s)+p.u,p.y+.1,-p.s,'#7ff5e2',12,3)
+      }
+      sound.jump(again)
     }
     // Letting go of the key early makes a small jump.
-    if(p.short&&!keys.has(' ')&&p.vy>4){ p.vy = 4; p.short = false }
-    const floor = inGap(p.s)||offDeck(p.s,p.u)?-Infinity:height(p.s)
-    if(p.grounded&&floor>-Infinity) p.y = floor
+    if(p.short&&!keys.has(' ')&&p.vy>feel.tap){ p.vy = feel.tap; p.short = false }
+    const floor = groundAt(p.s,p.u,p.y)
+    if(p.grounded&&p.y-floor<.7) p.y = floor
     else{
       p.grounded = false
-      p.vy -= GRAVITY*dt
+      p.vy -= (p.vy>0?feel.up:feel.down)*dt
       p.y += p.vy*dt
       // Below the edge of the deck the player has missed it.
       if(p.y<=floor&&p.y>floor-.9&&p.vy<=0){
@@ -1612,9 +1661,9 @@ export function createGame(page){
         p.grounded = true
       }
     }
-    if(!p.falling&&p.y<height(p.s)-1.2){ p.falling = true; sound.fall() }
+    if(!p.falling&&p.y<height(p.s)-feel.lost){ p.falling = true; sound.fall() }
     if(p.y<height(p.s)-13) resend()
-    if(!p.grounded) hitBlock()
+    if(!p.grounded) hitBlock(dt)
     if(!mission||mission.phase==='run') meet(dt)
 
     if(f||r||Math.abs(p.vs)>1){
@@ -1659,7 +1708,9 @@ export function createGame(page){
       m.count -= dt
       const now = Math.ceil(m.count/.8)
       if(now<before) sound.tick(now<=0)
-      if(m.count<=0) m.phase = 'run'
+      if(m.count>0) return
+      m.phase = 'run'
+      if(real&&!skilled) toast(t('Doppelsprung','Double jump'),'#7ff5e2',secondJump())
       return
     }
     if(m.phase!=='run') return
@@ -1667,9 +1718,10 @@ export function createGame(page){
     m.ttl -= dt
     const stop = stops[legOf(p.s)]
     if(stop){
-      const {kind,at} = stop.ramp, above = p.y-height(p.s)
-      if(kind==='beams'&&above<.55&&Math.abs(Math.abs(p.s-at)-BEAM)<.45) hit()
-      if(kind==='sweep'&&Math.abs(p.s-at)<.5&&above<2.4&&Math.abs(p.u-sweepAt(stop))<1.15) hit()
+      const {kind,at,spots} = stop.ramp, above = p.y-height(p.s), feel = rules()
+      // In the Real Game Mode a jump that has only just begun still clears the beam.
+      if(kind==='beams'&&above<feel.low&&!(real&&p.vy>0)&&spots.some(s=>Math.abs(p.s-s)<feel.thick)) hit()
+      if(kind==='sweep'&&Math.abs(p.s-at)<.5&&above<2.4&&Math.abs(p.u-sweepAt(stop))<(real?.95:1.15)) hit()
       if(stop.pad!=null&&p.grounded&&p.boost<=0&&p.vs>0&&Math.abs(p.s-stop.pad)<1&&Math.abs(p.u)<1.5){
         p.boost = kind==='gap'?.75:.9
         sound.boost()
@@ -1696,7 +1748,26 @@ export function createGame(page){
     else if(p.s>endS()-5.6&&currentGate()<0) finish('delivered')
     else if(m.ttl<=0) finish('expired')
   }
-  const sweepAt = stop => Math.sin((mission.elapsed+stop.ramp.at)*1.9)*1.5
+  const sweepAt = stop => Math.sin((mission.elapsed+stop.ramp.at)*(real?1.5:1.9))*1.5
+
+  // Follows the jump to its end and puts the ring there.
+  function aim(){
+    const p = player, feel = rules()
+    ring.visible = real&&!p.grounded&&!p.fly&&!p.falling
+    if(!ring.visible) return
+    let {s,u,y,vy} = p, floor = -Infinity
+    for(let i=0;i<80;i++){
+      vy -= (vy>0?feel.up:feel.down)/40
+      y += vy/40
+      if(!blocked(s+p.vs/40,u)) s += p.vs/40
+      u += p.vu/40
+      floor = groundAt(s,u,y)
+      if(vy<0&&y<=Math.max(floor,height(s))) break
+    }
+    ring.position.set(centre(s)+u,Math.max(floor,height(s))+.06,-s)
+    ring.rotation.x = Math.atan(height(s+.5)-height(s-.5))-Math.PI/2
+    ring.material.color.set(floor>-Infinity?'#7ff5e2':RED).multiplyScalar(1.25)
+  }
 
   /* Everything that moves but does not decide */
 
@@ -1779,7 +1850,8 @@ export function createGame(page){
     const phase = p.stride*1.5
     hero.position.set(x,p.y,-p.s)
     // Head over heels past the edge
-    hero.rotation.set(p.falling&&!still?hero.rotation.x-dt*8:0,-p.heading,0)
+    p.twirl = Math.max(0,p.twirl-dt*2.2)
+    hero.rotation.set(p.falling&&!still?hero.rotation.x-dt*8:0,-p.heading+(still?0:smooth(p.twirl)*Math.PI*2),0)
     feet.forEach((foot,k)=>{
       const swing = Math.sin(phase+k*Math.PI)
       foot.position.z = p.grounded?-swing*.42*pace:.12
@@ -1792,10 +1864,11 @@ export function createGame(page){
     const blink = !still&&time.value%3.7<.12
     for(const part of body.children) if(part.name==='eye') part.scale.y = blink?.03:.17
     hero.visible = !view.first&&!(p.hurt>0&&!still&&Math.floor(p.hurt*18)%2)
-    const under = inGap(p.s)||offDeck(p.s,p.u)?-99:height(p.s)
+    const under = Math.max(-99,groundAt(p.s,p.u,p.y))
     shadow.position.set(x,under+.04,-p.s)
     shadow.scale.setScalar(clamp(1.1-(p.y-under)*.18,.35,1.1))
     shadow.visible = !view.first
+    aim()
 
     if(p.fly){
       flight.seat(hero,body)
@@ -2073,7 +2146,7 @@ export function createGame(page){
         else if(k==='escape'&&talking>=0) hush()
         else if(k==='escape') page.close()
       }else if(['w','a','s','d','q','e','shift'].includes(k)) keys.add(k)
-      else if(k===' '){ if(!e.repeat){ keys.add(' '); player.fly?flight.trigger():jumpAsked = .13 } }
+      else if(k===' '){ if(!e.repeat){ keys.add(' '); player.fly?flight.trigger():jumpAsked = rules().early } }
       else if(k==='i'||k==='enter'){ if(!e.repeat) ask() }
       else if(k==='v'){ view.first = !view.first; stale = true }
       else if(k==='n') toggleSound()
@@ -2091,7 +2164,7 @@ export function createGame(page){
     jump(){
       sound.wake()
       if(player.fly) flight.trigger()
-      else jumpAsked = .13
+      else jumpAsked = rules().early
     },
     move(){},
     /** Moves the world on by a number of seconds, in fixed steps. */

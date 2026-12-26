@@ -70,6 +70,7 @@ body.full :is(#products,.toolbar,.portline,footer,#panel){display:none!important
  #gameCard{left:8px;max-width:72%;padding:7px 9px}
  #gameStats{bottom:52px;left:8px}
  #gameStats b{font-size:18px}
+ #gameToast{bottom:98px}
  body.walk.game .controls{justify-content:end}
  body.walk.game #firstPerson:not([hidden]),body.walk.game #reset{display:none!important}
 }

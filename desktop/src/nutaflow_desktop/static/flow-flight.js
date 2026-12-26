@@ -5,13 +5,14 @@ import * as T from './three.min.js'
 import { NOISE } from './flow-trench.js'
 
 const CLEAR = 15, DEPTH = 24            // half width and depth of the trench in a mission
-const CRUISE = 47, THRUST = 76, APPROACH = 30, TOUR = 25, TOUR_THRUST = 44
+const CRUISE = 43, THRUST = 76, TOUR = 25, TOUR_THRUST = 44
+const SLOW = 26, APPROACH = 30          // speed in front of a firewall and on the way to the core
 const DOOR_W = 7.6, DOOR_H = 6.4
 const BODY_U = 1.25, BODY_H = .5        // half size of the glider
 const LOCK = .55                        // seconds until the target computer has a port
 const CORE_START = 250, CORE_END = 52   // the part of the last approach where the plug can be fired
 const TAIL_START = 535, TAIL_END = 305  // the part before it where a bug fires from behind
-export const COST = {crash:4,spam:3,wall:3,late:5}
+export const COST = {crash:3,spam:2,wall:2,late:4}
 // Where the three openings of a firewall lie: [u, h] of their middle
 const PATTERNS = [
   [[-9.6,9],[0,9],[9.6,9]],[[-9.6,6],[0,12],[9.6,17.4]],[[-9.6,17.4],[0,12],[9.6,6]],
@@ -744,7 +745,7 @@ export function createFlight(kit){
     let speed = m?thrust?THRUST:CRUISE:thrust?TOUR_THRUST:TOUR
     if(track.inside(p.s)>.5) speed += 16
     if(goal?.kind==='core'&&left<CORE_START+20) speed = APPROACH
-    else if(left<112) speed = thrust?CRUISE:APPROACH
+    else if(left<125) speed = thrust?CRUISE:SLOW
     if(p.boost>0) speed = m?98:58
     p.vs = ease(p.vs,speed,p.vs<speed?p.vs<0?1.45:p.boost>0?5:1.7:1.9,dt)
     // Bends push the glider outwards.
