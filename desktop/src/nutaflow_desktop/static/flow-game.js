@@ -3,6 +3,9 @@
 // flow-explorer.html loads this file on demand and falls back to its canvas walkthrough without WebGL.
 import * as T from './three.min.js'
 import { createGuide } from './flow-guide.js'
+import { createSound } from './flow-sound.js'
+import { createTrench } from './flow-trench.js'
+import { createFlight } from './flow-flight.js'
 
 const PITCH = 44            // distance between two gates
 const FLAT = 12             // level ground before and after a gate
@@ -15,7 +18,8 @@ const BLOCK_S = 4.2, BLOCK_Y = 2.45, HEAD = 1.45
 const RUN = 10, SPRINT = 15, JUMP = 8.6, GRAVITY = 23
 const BEAM = 4.2           // two beams, far enough apart to land between them
 const HINT = 5              // seconds a hint costs
-const LENGTH = 10, SHIELDS = 3, TTL = 45, REFILL = 6
+const LENGTH = 10, SHIELDS = 3, TTL = 45, REFILL = 6, REFILL_FLIGHT = 14, BOARDING = 60
+const PIT = -14, RIM = 26, WALLS = 22   // floor, top and half width of the trench around the path
 const INK = '#eef1f1', RED = '#ff4d3d', GREEN = '#4ee08a'
 const TINTS = [['internet','#ffbb58'],['unknown','#c6b8fb']]
 
@@ -62,64 +66,6 @@ export function buildQuestions(links,allowedFor,length=LENGTH){
     })
   }
   return [...first,...shuffle(more)].slice(0,length)
-}
-
-/* Sound, made on the spot */
-
-function createSound(){
-  let context, out, on = true
-  try { on = localStorage.getItem('nutaflow_walk_sound')!=='off' } catch { /* Storage can be disabled. */ }
-  // Browsers allow sound only after a key or a click, so this is called from there.
-  function wake(){
-    if(!on) return
-    try {
-      if(!context){
-        context = new AudioContext()
-        out = context.createGain()
-        out.gain.value = .16
-        out.connect(context.destination)
-      }
-      if(context.state==='suspended') context.resume()
-    } catch { on = false }
-  }
-  function note(from,to,duration,type='triangle',volume=1,delay=0){
-    if(!on||context?.state!=='running') return
-    const at = context.currentTime+delay, wave = context.createOscillator(), gain = context.createGain()
-    wave.type = type
-    wave.frequency.setValueAtTime(from,at)
-    wave.frequency.exponentialRampToValueAtTime(to,at+duration)
-    gain.gain.setValueAtTime(0,at)
-    gain.gain.linearRampToValueAtTime(volume,at+.008)
-    gain.gain.exponentialRampToValueAtTime(.001,at+duration)
-    wave.connect(gain).connect(out)
-    wave.start(at)
-    wave.stop(at+duration+.02)
-  }
-  const chord = (notes,gap,length) => notes.forEach((f,i)=>note(f,f,length,'triangle',.8,i*gap))
-  return {
-    wake,
-    get on(){return on},
-    toggle(){
-      on = !on
-      try { localStorage.setItem('nutaflow_walk_sound',on?'on':'off') } catch { /* Storage can be disabled. */ }
-      if(on) wake()
-    },
-    jump:()=>note(260,520,.16),
-    land:()=>note(140,70,.09,'sine',.8),
-    bit:n=>note(660*2**((n%8)/12*2),660*2**((n%8)/12*2)*1.5,.1,'sine',.7),
-    open:()=>chord([523,659,784],.06,.22),
-    seen:()=>chord([523,784],.07,.16),
-    deny:()=>{note(190,90,.3,'sawtooth',.6);note(95,60,.35,'square',.35)},
-    hit:()=>note(320,80,.2,'square',.45),
-    boost:()=>note(180,900,.4,'sawtooth',.3),
-    fall:()=>note(900,90,.9,'sine',.9),
-    block:()=>{note(330,330,.06,'square',.4);note(660,990,.14,'square',.35,.06)},
-    stomp:()=>{note(420,140,.1,'square',.5);note(300,700,.12,'triangle',.7,.07)},
-    talk:()=>[0,.07,.15].forEach((d,i)=>note([420,520,460][i],[480,470,540][i],.06,'square',.22,d)),
-    tick:last=>note(last?880:440,last?880:440,last?.35:.12,'sine',.9),
-    win:()=>chord([523,659,784,1047,1319],.1,.4),
-    lose:()=>chord([392,330,262,196],.14,.35)
-  }
 }
 
 /* Scenery */
@@ -208,6 +154,36 @@ function fieldMaterial(color,time){
   })
 }
 
+// Fills the trench around a firewall, so nothing gets past it. Opens from above the gate.
+function shieldMaterial(color,time){
+  return new T.ShaderMaterial({
+    transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,
+    uniforms:{...fogUniforms,time,color:{value:new T.Color(color)},open:{value:0},hole:{value:null}},
+    vertexShader:`varying vec2 vPos; varying float vDepth;
+      void main(){vPos=position.xy;vec4 v=modelViewMatrix*vec4(position,1.);vDepth=-v.z;gl_Position=projectionMatrix*v;}`,
+    fragmentShader:`uniform float time; uniform float open; uniform vec3 color; uniform vec3 hole;
+      uniform vec3 fogColor; uniform float fogNear; uniform float fogFar; varying vec2 vPos; varying float vDepth;
+      float hash(vec2 p){return fract(sin(dot(p,vec2(12.98,78.2)))*43758.5);}
+      void main(){
+        if(abs(vPos.x)<hole.x&&vPos.y>hole.y&&vPos.y<hole.z) discard;
+        // Hexagons
+        vec2 p=vPos/2.4, r=vec2(1.,1.732), a=mod(p,r)-r*.5, b=mod(p-r*.5,r)-r*.5;
+        vec2 q=dot(a,a)<dot(b,b)?a:b, id=p-q; q=abs(q);
+        float edge=.5-max(dot(q,normalize(r)),q.x), px=fwidth(p.x);
+        float gone=length((id*2.4-vec2(0.,hole.z+5.))*vec2(1.,.9))+hash(id)*7.;
+        float burn=gone-open*60.;
+        if(burn<0.) discard;
+        float line=smoothstep(.05+px,.0,edge)*(1.-smoothstep(.12,.4,px));
+        float beat=pow(abs(sin(time*.65+hash(id)*40.)),28.);
+        float glow=line*(.07+.16*smoothstep(26.,6.,length(vPos-vec2(0.,hole.z))))+beat*.07+.008+smoothstep(3.,0.,burn)*step(.01,open)*1.6;
+        glow*=1.-smoothstep(fogNear,fogFar*.8,vDepth);
+        gl_FragColor=vec4(color*glow,glow);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  })
+}
+
 export function createGame(page){
   const {t,main,classic} = page
   const $ = id => document.getElementById(id)
@@ -228,7 +204,7 @@ export function createGame(page){
   const scene = new T.Scene()
   scene.background = fogUniforms.fogColor.value
   scene.fog = new T.Fog(fogUniforms.fogColor.value,fogUniforms.fogNear.value,fogUniforms.fogFar.value)
-  const lens = new T.PerspectiveCamera(62,1,.12,230)
+  const lens = new T.PerspectiveCamera(62,1,.12,1200)
   scene.add(new T.HemisphereLight('#dfe9ee','#1a2024',1.5))
   const sun = new T.DirectionalLight('#fff3e2',2.1)
   scene.add(sun,sun.target)
@@ -321,6 +297,7 @@ export function createGame(page){
   streaks.frustumCulled = false
   scene.add(hall,ground,streaks)
   const random = n => { const v = Math.sin(n*127.1)*43758.5453; return v-Math.floor(v) }
+  const calm = [hall,ground,streaks]
   let hallAt = null
   function layHall(s){
     const at = Math.floor(s/STEP)
@@ -444,21 +421,51 @@ export function createGame(page){
   const portsOf = link => [...link.ports].sort((a,b)=>(parseChannel(a)?.from??0)-(parseChannel(b)?.from??0)||a.localeCompare(b))
   const pathKey = b => JSON.stringify([b.a.id,b.b.id])
   const bendAt = i => 11*Math.sin(i*1.73)
-  const lastS = () => (stops.length-1)*PITCH
   const START = -17
-  const endS = () => lastS()+(mission?24:17)
-  const levelAt = i => stops[clamp(i,0,stops.length-1)].level
-  function blend(s,from,to){
-    const i = clamp(Math.floor(s/PITCH),0,stops.length-1), j = Math.min(i+1,stops.length-1)
-    return from(i)+(from(j)-from(i))*smooth((s-i*PITCH-FLAT)/(PITCH-2*FLAT))
+  // Where the glider waits at the end of the path. Only the trench run of the Real Game Mode has one.
+  let pad = null
+  const lastS = () => stops[stops.length-1].at
+  const endS = () => pad?pad.s+6:lastS()+(mission?24:17)
+  // The last gate that lies behind a place, -1 before the first
+  function legOf(s){
+    let i = stops.length-1
+    while(i>=0&&stops[i].at>s) i--
+    return i
   }
-  const centre = s => s<0 ? bendAt(0) : blend(s,i=>stops[i].x)
-  const height = s => s<0 ? levelAt(0) : blend(s,levelAt)
-  const gateNear = s => clamp(Math.round(s/PITCH),0,stops.length-1)
-  const half = s => WIDE+(narrow()-WIDE)*smooth((Math.abs(s-gateNear(s)*PITCH)-8.5)/3.5)
+  function gateNear(s){
+    const i = Math.max(0,legOf(s))
+    return i+1<stops.length&&stops[i+1].at-s<=s-stops[i].at?i+1:i
+  }
+  // The way as a list of points. Between two of them everything changes softly.
+  let way = [], spot = 0
+  function layWay(rest=[]){
+    way = stops.filter(stop=>stop.kind==='foot').flatMap(stop=>[-FLAT,FLAT].map(d=>({s:stop.at+d,x:stop.x,stop})))
+    if(pad) way.push({s:pad.s-FLAT,x:pad.x,y:pad.y},{s:pad.s+8,x:pad.x,y:pad.y})
+    way.push(...rest)
+    spot = 0
+    trench.relay()
+  }
+  const follow = get => s => {
+    while(spot>0&&way[spot].s>s) spot--
+    while(spot<way.length-2&&way[spot+1].s<=s) spot++
+    const a = way[spot], b = way[spot+1]
+    if(!b||s<=a.s) return get(a)
+    const from = get(a), to = get(b)
+    return from===to?from:from+(to-from)*smooth((s-a.s)/(b.s-a.s))
+  }
+  const centre = follow(p=>p.x), height = follow(p=>p.stop?p.stop.level:p.y)
+  const track = {
+    centre,height,near:gateNear,bed:follow(p=>p.bed??PIT),rim:follow(p=>p.rim??RIM),wide:follow(p=>p.wide??WALLS),inside:follow(p=>p.in??0),
+    // No bridges right in front of a firewall, where the ports have to be seen
+    bridges:s=>stops.every(stop=>stop.at-s>70||stop.at-s<-12)
+  }
+  const half = s => {
+    const d = Math.min(Math.abs(s-stops[gateNear(s)].at),pad?Math.abs(s-pad.s):Infinity)
+    return WIDE+(narrow()-WIDE)*smooth((d-8.5)/3.5)
+  }
   const offDeck = (s,u) => real&&(s<START-.6||s>endS()+.6||Math.abs(u)>half(s)+.12)
   const inGap = s => {
-    const ramp = stops[Math.floor(s/PITCH)]?.ramp
+    const ramp = stops[legOf(s)]?.ramp
     return ramp?.kind==='gap' && Math.abs(s-ramp.at)<2
   }
 
@@ -511,7 +518,8 @@ export function createGame(page){
 
   function buildRamp(i){
     const stop = stops[i], group = new T.Group()
-    const s0 = i*PITCH+FLAT, s1 = i===stops.length-1 ? endS()+.6 : s0+PITCH-2*FLAT
+    const final = i===stops.length-1||stops[i+1].kind!=='foot'
+    const s0 = stop.at+FLAT, s1 = final ? endS()+.6 : s0+PITCH-2*FLAT
     const to = stops[Math.min(i+1,stops.length-1)]
     deck(group,s0,s1,height,stop.color,to.color)
     for(let s=s0+1.5;s<s1-1;s+=3.4){
@@ -552,23 +560,17 @@ export function createGame(page){
         group.add(bug)
         return bug
       })
-      moving.bits = stop.bits.map(bit=>{
-        const mesh = new T.Mesh(bitShape,lamp('#ffd873',1.05))
-        mesh.position.set(centre(bit.s)+bit.u,height(bit.s)+bit.h,-bit.s)
-        mesh.visible = !bit.taken
-        group.add(mesh)
-        return mesh
-      })
-      if(i===stops.length-1&&mission&&!real){
+      moving.bits = layBits(group,stop)
+      if(final&&mission&&!real){
         moving.goal = new T.Mesh(new T.TorusGeometry(2.3,.16,14,60),lamp(GREEN,1.7))
         moving.goal.position.set(centre(endS()-5),height(endS())+2.2,-(endS()-5))
         group.add(moving.goal)
       }
-      if(i===stops.length-1&&mission&&real){
+      if(final&&mission&&real){
         // A pole with a flag, like at the end of a level
-        const s = endS()-5
+        const s = flagS()
         moving.goal = new T.Group()
-        moving.goal.position.set(centre(s),height(s),-s)
+        moving.goal.position.set(centre(s)+(pad?-3.4:0),height(s),-s)
         box(moving.goal,metal('#4a5459'),0,.2,0,1,.4,1)
         box(moving.goal,metal('#dfe7ea',.3,.5),0,3.4,0,.13,6.4,.13)
         const knob = new T.Mesh(bitShape,lamp('#ffd873',1.05))
@@ -579,12 +581,66 @@ export function createGame(page){
         moving.goal.add(knob,flag)
         group.add(moving.goal)
       }
+      if(final&&pad) buildPad(group)
     }
     scene.add(group)
     return {group,...moving}
   }
   const bitShape = new T.OctahedronGeometry(.24)
+  const flagS = () => pad?pad.s-8.5:endS()-5
+  // The calm mission has small crystals, the Real Game Mode coins. In flight they are large, to be seen from far away.
+  const gold = new T.MeshStandardMaterial({color:'#ffc53d',roughness:.5,metalness:.55,emissive:'#c47a12',emissiveIntensity:.55})
+  const discShape = join(new T.CylinderGeometry(1,1,.2,30).rotateX(Math.PI/2),
+    ...[-1,1].map(side=>new T.TorusGeometry(.78,.11,8,30).translate(0,0,side*.08)))
+  // Several shapes as one, so a coin is a single draw call
+  function join(...shapes){
+    const flat = shapes.map(shape=>shape.toNonIndexed()), whole = new T.BufferGeometry()
+    for(const name of ['position','normal'])
+      whole.setAttribute(name,new T.BufferAttribute(new Float32Array(flat.flatMap(shape=>[...shape.attributes[name].array])),3))
+    return whole
+  }
+  function layBits(group,stop){
+    const small = real&&stop.kind==='foot'
+    return stop.bits.map(bit=>{
+      const mesh = new T.Mesh(real?discShape:bitShape,real?gold:lamp('#ffd873',1.05))
+      if(small) mesh.scale.setScalar(.36)
+      mesh.position.set(centre(bit.s)+bit.u,height(bit.s)+bit.h,-bit.s)
+      mesh.visible = !bit.taken
+      group.add(mesh)
+      return mesh
+    })
+  }
+  // The launch pad with lights that run towards the edge
+  function buildPad(group){
+    const base = new T.Group()
+    base.position.set(pad.x,pad.y,-pad.s)
+    const ring = new T.Mesh(new T.RingGeometry(3.1,3.35,60),lamp('#ffbb58',1.6))
+    ring.rotation.x = -Math.PI/2
+    ring.position.y = .05
+    ring.userData.own = 'shape'
+    base.add(ring)
+    for(const side of [-1,1]) for(let k=0;k<5;k++){
+      box(base,metal('#3a4246'),side*5.2,.25,3-k*2.1,.5,.5,.9)
+      box(base,lamp('#ffbb58',2),side*5.2,.56,3-k*2.1,.34,.1,.6)
+    }
+    box(base,lamp(RED,1.8),0,.04,-6.2,14,.05,.2)
+    group.add(base)
+  }
 
+  // Turns the still boxes of a group into one draw call for each material.
+  function batch(group){
+    const sets = new Map()
+    for(const node of group.children) if(node.geometry===unit&&!node.children.length&&!node.userData.way){
+      if(!sets.has(node.material)) sets.set(node.material,[])
+      sets.get(node.material).push(node)
+    }
+    for(const [material,nodes] of sets) if(nodes.length>1){
+      const mesh = new T.InstancedMesh(unit,material,nodes.length)
+      nodes.forEach((node,i)=>{ node.updateMatrix(); mesh.setMatrixAt(i,node.matrix) })
+      group.remove(...nodes)
+      group.add(mesh)
+    }
+  }
   function rack(group,node,u,z,color){
     const base = new T.Group()
     base.position.set(u,0,z)
@@ -610,6 +666,7 @@ export function createGame(page){
     const caption = sign((node.kind==='internet'?'Internet · ':'')+node.name,.62,{color,size:56,maxWidth:760})
     caption.position.set(0,node.kind==='internet'?4:4.25,0)
     base.add(caption)
+    batch(base)
     group.add(base)
   }
   // One question block for every port
@@ -728,7 +785,12 @@ export function createGame(page){
     group.add(wall)
   }
   function buildStation(i){
-    const stop = stops[i], group = new T.Group(), g = i*PITCH
+    const stop = stops[i], group = new T.Group(), g = stop.at
+    if(stop.kind!=='foot'){
+      const built = stop.kind==='core'?flight.buildCore(stop):flight.buildGate(stop)
+      scene.add(built.group)
+      return {parcels:[],globes:[],...built}
+    }
     const landing = new T.Group()
     // The landing is drawn in place, everything else around the gate.
     deck(landing,i===0?START-.6:g-FLAT,g+FLAT,()=>0,stop.color,stop.color)
@@ -756,6 +818,15 @@ export function createGame(page){
       group.add(label)
       return field
     })
+    let shield = null
+    if(real){
+      shield = new T.Mesh(new T.PlaneGeometry(WALLS*2+5,RIM-PIT),shieldMaterial(mission?'#8fb4c4':stop.color,time))
+      const middle = (RIM+PIT)/2-stop.level
+      shield.material.uniforms.hole.value = new T.Vector3(side(),-.55-middle,WALL+.3-middle)
+      shield.position.y = middle
+      shield.userData.own = true
+      group.add(shield)
+    }
     const {a,b} = stop.link
     rack(group,a,-RACK_U,RACK_S,tintOf(a,false))
     rack(group,b,RACK_U,-RACK_S,tintOf(b,true))
@@ -777,10 +848,11 @@ export function createGame(page){
         parcels.push(parcel)
       }
     }
+    batch(group)
     scene.add(group)
     const globes = []
     group.traverse(node=>{ if(node.name==='globe') globes.push(node) })
-    return {group,fields,parcels,globes,guard,blocks}
+    return {group,fields,parcels,globes,guard,blocks,shield}
   }
   function dropChunks(){
     for(const chunk of chunks.values()){ discard(chunk.station.group); discard(chunk.ramp.group) }
@@ -792,26 +864,66 @@ export function createGame(page){
     discard(chunk.station.group)
     chunk.station = buildStation(i)
   }
+  function buildWay(i){
+    const stop = stops[i]
+    if(stop.kind==='foot') return buildRamp(i)
+    const leg = flight.buildLeg(stop)
+    leg.bits = layBits(leg.group,stop)
+    scene.add(leg.group)
+    return leg
+  }
   // Only the part of the course around the player exists.
   function lay(){
-    const at = gateNear(player.s)
-    for(const [i,chunk] of chunks) if(i<at-2||i>at+5){
+    const at = gateNear(player.s), ahead = real?6:4
+    const wanted = (i,more) => stops[i].kind==='foot'?i>=at-2&&i<=at+ahead+more:stops[i].at>player.s-70&&stops[i].from<player.s+(more?380:340)
+    for(const [i,chunk] of chunks) if(!wanted(i,1)){
       discard(chunk.station.group)
       discard(chunk.ramp.group)
       chunks.delete(i)
     }
-    for(let i=Math.max(0,at-2);i<=Math.min(stops.length-1,at+4);i++)
-      if(!chunks.has(i)) chunks.set(i,{station:buildStation(i),ramp:buildRamp(i)})
+    for(let i=0;i<stops.length;i++) if(!chunks.has(i)&&wanted(i,0)) chunks.set(i,{station:buildStation(i),ramp:buildWay(i)})
   }
 
   /* State of the player */
 
   const keys = new Set()
-  const player = {s:-14,u:0,y:0,vs:0,vu:0,vy:0,grounded:true,heading:0,stride:0,boost:0,hurt:0,squash:0,coyote:0}
+  const player = {fly:false,h:0,s:-14,u:0,y:0,vs:0,vu:0,vy:0,grounded:true,heading:0,stride:0,boost:0,hurt:0,squash:0,coyote:0}
   const view = {yaw:0,y:0,fov:62,shake:0,first:false}
+  // A soft spot of light for flames, flashes and steam
+  const glow = (()=>{
+    const canvas = document.createElement('canvas'), g = canvas.getContext('2d')
+    canvas.width = canvas.height = 128
+    const light = g.createRadialGradient(64,64,0,64,64,64)
+    for(const [at,a] of [[0,1],[.18,.72],[.45,.2],[1,0]]) light.addColorStop(at,`rgba(255,255,255,${a})`)
+    g.fillStyle = light
+    g.fillRect(0,0,128,128)
+    return new T.CanvasTexture(canvas)
+  })()
+  const trench = createTrench({scene,lens,time,fog:fogUniforms,track,metal,lamp,box,reduce,glow})
+  const flight = createFlight({
+    scene,lens,time,track,trench,metal,lamp,box,plate,glow,makeBug,brickMaterial,brickColors,burst,sound,reduce,t,player,keys,
+    makeField:color=>fieldMaterial(color,time),
+    events:{
+      mission:()=>mission,stops:()=>stops,answer,flash,delivered:()=>finish('delivered'),
+      radio:(key,who)=>{ if(mission) radio(guide.radio(key),4.6,who) },
+      hurt(cost,kind){
+        flash(RED)
+        if(mission) mission.ttl -= cost
+        const text = {spam:'Spam!',crash:t('Autsch!','Ouch!'),wall:t('Da ist Mauer.','That is a wall.'),late:t('Zu spät gezündet','Fired too late')}[kind]
+        toast(mission?`TTL −${cost}`:text,RED,mission?text:'')
+        if(kind==='late') radio(guide.radio('late'))
+      },
+      killed(points,text){
+        coins++
+        if(mission){ mission.score += points; showScore() }
+        toast(text+(mission?` · +${points}`:''),GREEN)
+      }
+    }
+  })
   let zoom = 1, acc = 0, last = 0, idle = 0, stale = true, jumpAsked = 0, tangentYaw = 0
   function placeAt(s){
-    Object.assign(player,{s,u:0,y:height(s),vs:0,vu:0,vy:0,grounded:true,heading:0,boost:0,hurt:0,falling:false})
+    flight.clear()
+    Object.assign(player,{fly:false,s,u:0,y:height(s),vs:0,vu:0,vy:0,grounded:true,heading:0,boost:0,hurt:0,falling:false})
     game.angle = 0
     game.horizon = .44
     view.yaw = tangent(s)
@@ -823,8 +935,10 @@ export function createGame(page){
   /* Rules of the mission */
 
   const best = {
-    get(){ try { return Number(localStorage.getItem('nutaflow_walk_best'))||0 } catch { return 0 } },
-    set(v){ try { localStorage.setItem('nutaflow_walk_best',String(v)) } catch { /* Storage can be disabled. */ } }
+    // The trench run gives more points than the mission on foot, so it has its own best score.
+    get key(){return real?'nutaflow_walk_best_flight':'nutaflow_walk_best'},
+    get(){ try { return Number(localStorage.getItem(this.key))||0 } catch { return 0 } },
+    set(v){ try { localStorage.setItem(this.key,String(v)) } catch { /* Storage can be disabled. */ } }
   }
   function allowedFor(link){
     // All rules count here, not only the filtered ones. A port that another product allows is not a wrong answer.
@@ -848,9 +962,10 @@ export function createGame(page){
     sound.wake()
     keys.clear()
     mission = {phase:'count',count:2.4,ttl:TTL,shields:SHIELDS,score:0,streak:0,bestStreak:0,flag:0,first:0,elapsed:0,log:[],paused:false}
+    trench.space(false)
     const kinds = shuffle(real?['gap','beams','sweep','bugs']:['gap','beams','sweep'])
     stops = questions.map(({link,answer,options},i)=>({
-      link,answer,x:bendAt(i),level:3,
+      link,answer,kind:'foot',at:i*PITCH,x:bendAt(i),level:3,
       color:page.colorOf(page.rows()[link.indices[0]]),
       solved:false,tries:0,...serviceOf(link,answer),
       doors:options.map((name,k)=>({u:(k-1)*4.6,w:2.8,label:name,right:name===answer,denied:false,open:0,wanted:0}))
@@ -861,8 +976,14 @@ export function createGame(page){
       const change = kinds[(i-1)%kinds.length]==='gap'?-2.5*Math.random():(1.5+2.5*Math.random())*(Math.random()<.35?-1:1)
       stop.level = clamp(stops[i-1].level+change,0,12)
     })
-    stops.forEach((stop,i)=>{
-      const from = i*PITCH+FLAT
+    // The Real Game Mode begins on foot. Then the packet boards a glider and flies through the trench to the core.
+    const count = stops.length, foot = !real||count<2?count:count>=10?3:count>=6?2:1
+    const last = stops[foot-1]
+    pad = foot===count?null:{s:foot*PITCH,x:bendAt(foot),y:clamp(last.level+(kinds[(foot-1)%kinds.length]==='gap'?-1:1),1,12)}
+    layWay(pad?flight.plan(stops,foot,pad):[])
+    if(real) trench.zone('steel',true)
+    stops.slice(0,foot).forEach((stop,i)=>{
+      const from = stop.at+FLAT
       const kind = i===stops.length-1?'none':kinds[i%kinds.length]
       stop.ramp = {kind,at:from+11}
       stop.pad = kind==='gap'?from+4.5:kind==='none'?null:from+18
@@ -870,6 +991,7 @@ export function createGame(page){
     })
     dropChunks()
     placeAt(-14)
+    if(pad) flight.park(pad.s)
     hush()
     document.body.classList.add('mission')
     askButton()
@@ -883,7 +1005,7 @@ export function createGame(page){
   }
   // Coins and bugs on the ramp after a gate
   function fill(stop,i,kind){
-    const from = i*PITCH+FLAT, at = from+11
+    const from = stop.at+FLAT, at = from+11
     stop.bits = i===stops.length-1?[]:[0,1,2,3,4].map(k=>{
       const s = from+6+k*2.5
       const arc = kind==='gap'?Math.max(0,1.6-Math.abs(s-at)*.35):0
@@ -893,10 +1015,10 @@ export function createGame(page){
   }
   const currentGate = () => stops.findIndex(stop=>!stop.solved)
   function answer(i,k){
-    const stop = stops[i], door = stop.doors[k]
-    if(door.denied||stop.solved) return
+    const stop = stops[i], door = stop.doors[k], walking = stop.kind==='foot'
+    if(door.denied||stop.solved||mission.phase!=='run') return
     stop.tries++
-    const z = -i*PITCH
+    const z = -stop.at, y = stop.level+(door.h??1.6)
     if(door.right){
       stop.solved = true
       door.wanted = 1
@@ -905,21 +1027,22 @@ export function createGame(page){
       if(stop.tries===1) mission.first++
       const points = 100*Math.min(5,mission.streak)
       mission.score += points
-      mission.ttl += REFILL
+      mission.ttl += walking?REFILL:REFILL_FLIGHT
       mission.log.push(stop)
       sound.open()
-      burst(stop.x+door.u,stop.level+1.6,z,GREEN,46,8)
+      burst(stop.x+door.u,y,z,GREEN,46,walking?8:16)
       toast(`${door.label} ${t('freigegeben','allowed')} · +${points}`,GREEN,stop.text)
-      refresh(i)
+      if(walking) refresh(i)
       const field = chunks.get(i)?.station.fields[k]
       field?.material.uniforms.color.value.set(GREEN)
     }else{
       door.denied = true
       mission.shields--
       mission.streak = 0
-      knock(-11)
+      if(walking) knock(-11)
+      flash(RED)
       sound.deny()
-      burst(stop.x+door.u,stop.level+1.6,z,RED,30,7)
+      burst(stop.x+door.u,y,z,RED,30,walking?7:14)
       const field = chunks.get(i)?.station.fields[k]
       field?.material.uniforms.color.value.set(RED)
       if(field) field.material.uniforms.flash.value = 1
@@ -947,9 +1070,10 @@ export function createGame(page){
   }
   // The packet fell off the path and starts again at the last safe spot.
   function resend(){
-    const g = gateNear(player.s), rest = player.s-g*PITCH
+    const g = gateNear(player.s), rest = player.s-stops[g].at, onPad = pad&&player.s>pad.s-FLAT
     const passed = rest>-1&&(!mission||stops[g].solved)
-    placeAt(Math.max(START+3,Math.abs(rest)<FLAT+2?g*PITCH+(passed?3:-11):Math.floor(player.s/PITCH)*PITCH+FLAT-3))
+    placeAt(Math.max(START+3,onPad?pad.s-10:Math.abs(rest)<FLAT+2?stops[g].at+(passed?3:-11):stops[Math.max(0,legOf(player.s))].at+FLAT-3))
+    if(pad) flight.park(pad.s)
     burst(centre(player.s),player.y+.8,-player.s,'#7ff5e2',18)
     if(mission) mission.ttl -= 5
     const udp = !mission&&/^UDP/.test(stops[g].link.channel)
@@ -959,7 +1083,7 @@ export function createGame(page){
   /* Blocks to hit from below. Each one holds a port of the path. */
   function hitBlock(){
     const p = player, i = gateNear(p.s), stop = stops[i], top = stop.level+BLOCK_Y-HEAD
-    if(!stop.blocks||p.y<top||p.y>top+1.4||Math.abs(p.s-(i*PITCH-BLOCK_S))>.85) return
+    if(!stop.blocks||p.y<top||p.y>top+1.4||Math.abs(p.s-(stop.at-BLOCK_S))>.85) return
     const block = stop.blocks.find(b=>Math.abs(b.u-p.u)<.85)
     if(!block) return
     if(p.vy>0){
@@ -967,7 +1091,7 @@ export function createGame(page){
       if(!found.has(block.key)){
         found.add(block.key)
         coins++
-        burst(stop.x+block.u,stop.level+BLOCK_Y+1.3,-(i*PITCH-BLOCK_S),'#ffd873',12,5)
+        burst(stop.x+block.u,stop.level+BLOCK_Y+1.3,-(stop.at-BLOCK_S),'#ffd873',12,5)
       }
       sound.block()
       speak(i,block.port)
@@ -979,8 +1103,13 @@ export function createGame(page){
   function meet(dt){
     const p = player
     walkTime += dt
-    const stop = stops[Math.floor(p.s/PITCH)]
+    const stop = stops[legOf(p.s)]
+    if(p.fly){
+      if(!flight.showing) for(const leg of [stop,stops[legOf(p.s)+1]]) collect(leg,p.y,2.6,2.2)
+      return
+    }
     if(!stop) return
+    collect(stop,p.y+.7,.95,1.1)
     for(const bug of stop.bugs||[]){
       if(bug.flat) continue
       const above = p.y-height(bug.s)
@@ -996,9 +1125,12 @@ export function createGame(page){
         toast(t('Bug behoben','Bug fixed')+(mission?' · +50':''),GREEN)
       }else hit()
     }
-    for(const bit of stop.bits||[]){
+  }
+  function collect(stop,at,side,up){
+    const p = player
+    for(const bit of stop?.bits||[]){
       const y = height(bit.s)+bit.h
-      if(bit.taken||Math.abs(bit.s-p.s)>.8||Math.abs(bit.u-p.u)>.95||Math.abs(y-p.y-.7)>1.1) continue
+      if(bit.taken||Math.abs(bit.s-p.s)>.8||Math.abs(bit.u-p.u)>side||Math.abs(y-at)>up) continue
       bit.taken = true
       sound.bit(coins++)
       burst(centre(bit.s)+bit.u,y,-bit.s,'#ffe08a',7,4)
@@ -1008,6 +1140,7 @@ export function createGame(page){
       }else showPath(page.active())
     }
   }
+  const upcoming = () => clamp(legOf(player.s-3)+1,0,stops.length-1)
   const bugAt = bug => Math.sin(walkTime*1.4+bug.phase)*1.5
 
   /* Ziggy, the guard, explains the path or gives a hint */
@@ -1026,7 +1159,10 @@ export function createGame(page){
     if(mission){
       if(mission.phase!=='run'||stop.solved) return
       if(!stop.hinted){ stop.hinted = true; mission.ttl -= HINT; toast(`TTL −${HINT}`,'#ffbb58') }
-      for(const line of guide.hint(stop.row)) say(text,'p',line)
+      const lines = guide.hint(stop.row)
+      // In flight the hint comes over the radio, so the way stays in sight.
+      if(player.fly){ radio(lines.join(' '),9); return }
+      for(const line of lines) say(text,'p',line)
     }else{
       const {link} = stop, rows = page.rows()
       for(const line of guide.route(link,rows)) say(text,'p',line)
@@ -1068,21 +1204,22 @@ export function createGame(page){
     if(talking>=0) hush()
     else{
       sound.talk()
-      speak(mission?Math.max(0,currentGate()):clamp(Math.ceil((player.s-3)/PITCH),0,stops.length-1))
+      speak(mission?Math.max(0,currentGate()):upcoming())
     }
   }
   function listen(){
     if(!real) return
-    if(talking>=0&&(Math.abs(player.s-talking*PITCH)>19||mission&&stops[talking].solved)) hush()
-    if(mission||talking>=0) return
+    if(talking>=0&&(Math.abs(player.s-stops[talking].at)>19||mission&&stops[talking].solved)) hush()
+    if(mission||talking>=0||player.fly) return
     const i = gateNear(player.s)
-    if(!greeted.has(pathKey(stops[i].link))&&Math.hypot(player.s-(i*PITCH-GUARD_S),player.u-GUARD_U)<5.6){ sound.talk(); speak(i) }
+    if(!greeted.has(pathKey(stops[i].link))&&Math.hypot(player.s-(stops[i].at-GUARD_S),player.u-GUARD_U)<5.6){ sound.talk(); speak(i) }
   }
 
   function finish(reason){
     if(mission.phase==='over') return
     mission.phase = 'over'
     hush()
+    radio('')
     mission.reason = reason
     keys.clear()
     const done = reason==='delivered'
@@ -1102,6 +1239,7 @@ export function createGame(page){
     }
     say('h2',{delivered:t('Paket zugestellt','Packet delivered'),dropped:t('Paket verworfen','Packet dropped'),expired:t('TTL abgelaufen','TTL expired')}[reason])
     say('p',`${mission.score} ${t('Punkte','points')}`+(record?` · ${t('neuer Bestwert','new best')}`:` · ${t('Bestwert','best')} ${best.get()}`),'game-total')
+    if(done&&player.fly) say('p',t('Aus dem alten Monolithen ist ein Cluster geworden.','The old monolith has become a cluster.'))
     if(mission.flag) say('p',t(`Fahnenbonus +${mission.flag}`,`Flag bonus +${mission.flag}`))
     say('p',t(`${mission.first} von ${stops.length} Ports auf Anhieb · beste Serie ${mission.bestStreak} · ${Math.round(mission.elapsed)} Sekunden`,
       `${mission.first} of ${stops.length} ports at first try · best streak ${mission.bestStreak} · ${Math.round(mission.elapsed)} seconds`))
@@ -1125,6 +1263,14 @@ export function createGame(page){
   }
   function leave(stop){
     mission = null
+    pad = null
+    player.fly = false
+    flight.clear()
+    flight.state.parked = null
+    trench.space(false)
+    trench.zone('steel',true)
+    radio('')
+    $('gameStory').hidden = true
     document.body.classList.remove('mission')
     askButton()
     hush()
@@ -1152,23 +1298,26 @@ export function createGame(page){
 
   const hud = $('game')
   hud.innerHTML = `
-    <div id="gameCard"><span class="game-route"></span><span class="game-ask"></span><span class="game-ports"></span><span class="game-buttons"><button id="guideOpen"></button><button id="missionStart"></button></span></div>
+    <div id="gameCard"><span class="game-route"></span><span class="game-ask"></span><canvas id="gameComputer" width="360" height="236" aria-hidden="true"></canvas><span class="game-ports"></span><span class="game-buttons"><button id="guideOpen"></button><button id="flyButton"></button><button id="missionStart"></button></span></div>
     <div id="gameStats">
       <span id="gameShields"></span><span id="gameTtl"><i>TTL</i><b></b></span>
       <span id="gameScore"><b></b><i></i></span><span id="gameDots"></span>
     </div>
+    <div id="gameRadio" aria-live="polite"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#ziggy"/></svg><p></p></div>
+    <svg hidden><g id="packet"><path d="M16 9V4" stroke="#8b979d" stroke-width="2"/><circle cx="16" cy="4" r="2.4" fill="#4ee08a"/><rect x="4" y="9" width="24" height="20" rx="5" fill="#e9edee"/><rect x="7.5" y="13" width="17" height="10" rx="3" fill="#14181a"/><path d="M12.5 16v4M19.5 16v4" stroke="#7ff5e2" stroke-width="2.6"/></g></svg>
     <div id="gameToast" aria-live="polite"><b></b><span></span></div>
     <section id="gameGuide" hidden>
-      <header><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="12" width="22" height="17" rx="4" fill="#c25a41"/><path d="M5 21h22M12 25v4M20 25v4" stroke="#8f3627"/><path d="M4 13a12 9 0 0 1 24 0z" fill="#ffbb58"/><circle cx="12" cy="17" r="2.4" fill="#fff"/><circle cx="20" cy="17" r="2.4" fill="#fff"/><circle cx="12.5" cy="17.3" r="1.1"/><circle cx="19.5" cy="17.3" r="1.1"/></svg>
+      <header><svg viewBox="0 0 32 32" aria-hidden="true"><g id="ziggy"><rect x="5" y="12" width="22" height="17" rx="4" fill="#c25a41"/><path d="M5 21h22M12 25v4M20 25v4" stroke="#8f3627"/><path d="M4 13a12 9 0 0 1 24 0z" fill="#ffbb58"/><circle cx="12" cy="17" r="2.4" fill="#fff"/><circle cx="20" cy="17" r="2.4" fill="#fff"/><circle cx="12.5" cy="17.3" r="1.1"/><circle cx="19.5" cy="17.3" r="1.1"/></g></svg>
         <strong></strong><button id="guideClose">×</button></header>
       <div id="guideText"></div>
     </section>
     <div id="gameCount" aria-hidden="true"></div>
+    <div id="gameFlash" aria-hidden="true"></div>
+    <div id="gameStory" hidden><div></div><button></button></div>
     <div id="gamePanel" role="dialog" aria-modal="true" hidden><div></div><p></p></div>`
   const part = selector => hud.querySelector(selector)
-  $('missionStart').textContent = t('▶ Port-Mission starten','▶ Start port mission')
-  $('missionStart').title = t('Finde an jeder Firewall den freigegebenen Port, bevor die TTL abläuft.','Find the allowed port at every firewall before the TTL runs out.')
-  $('missionStart').onclick = startMission
+  $('missionStart').onclick = () => begin()
+  $('flyButton').onclick = () => { takeOff(); $('scene').focus({preventScroll:true}) }
   part('#gameGuide strong').textContent = t('Ziggy, Wächter der Firewall','Ziggy, guard of the firewall')
   $('gameGuide').setAttribute('aria-label',part('#gameGuide strong').textContent)
   $('guideClose').title = $('guideClose').ariaLabel = t('Schließen','Close')
@@ -1183,14 +1332,87 @@ export function createGame(page){
   }
   function askButton(){
     $('guideOpen').hidden = !real
+    $('flyButton').hidden = !real||Boolean(mission)
+    $('flyButton').textContent = player.fly?t('Landen (R)','Land (R)'):t('Fliegen (R)','Fly (R)')
+    $('missionStart').textContent = real?t('▶ Kanalflug starten','▶ Start trench run'):t('▶ Port-Mission starten','▶ Start port mission')
+    $('missionStart').title = t('Finde an jeder Firewall den freigegebenen Port, bevor die TTL abläuft.','Find the allowed port at every firewall before the TTL runs out.')
     $('realMode').setAttribute('aria-pressed',String(real))
     $('realMode').textContent = 'Real Game Mode'
     document.body.classList.toggle('real',real)
     $('realMode').title = t('Mit Herunterfallen, ?-Blöcken, Gegnern und Ziggy, der die Regeln erklärt (G)','With falling, question blocks, enemies and Ziggy, who explains the rules (G)')
-    $('instructions').textContent = t('WASD laufen · Leertaste springen · Umschalt sprinten · ','WASD run · Space jump · Shift sprint · ')+
-      (real?t('I erklärt','I explains'):t('Ziehen zum Umsehen','Drag to look'))
+    $('instructions').textContent = player.fly?t('WASD steuern · Leertaste schießt · Umschalt Schub · Q/E Rolle','WASD steer · Space shoots · Shift thrust · Q/E roll'):
+      t('WASD laufen · Leertaste springen · Umschalt sprinten · ','WASD run · Space jump · Shift sprint · ')+
+      (real?t('I erklärt · R fliegt','I explains · R flies'):t('Ziehen zum Umsehen','Drag to look'))
+    document.body.classList.toggle('flying',player.fly)
     $('guideOpen').textContent = mission?t(`Tipp (I) · TTL −${HINT}`,`Hint (I) · TTL −${HINT}`):t('Erklären (I)','Explain (I)')
   }
+  // The calm tour stays in the hall of racks, the Real Game Mode takes place in the trench.
+  function showWorld(){
+    for(const mesh of calm) mesh.visible = !real
+    trench.show(real)
+    if(real){ trench.zone('steel',true); return }
+    fogUniforms.fogColor.value.set('#0b0e10')
+    fogUniforms.fogNear.value = 38
+    fogUniforms.fogFar.value = 190
+  }
+  function takeOff(){
+    if(!real||mission) return
+    sound.wake()
+    hush()
+    if(player.fly) flight.land()
+    else flight.launch()
+    askButton()
+  }
+  // Ziggy over the radio
+  let radioTime = 0
+  function radio(text,seconds=4.6,who='ziggy'){
+    $('gameRadio').classList.toggle('on',Boolean(text))
+    if(!text) return
+    part('#gameRadio p').textContent = text
+    part('#gameRadio use').setAttribute('href','#'+who)
+    radioTime = seconds
+    sound.radio()
+  }
+  function flash(color='#dff6ff'){
+    const node = $('gameFlash')
+    node.style.background = color===RED?'radial-gradient(transparent 40%,#ff3a2ab0)':color
+    node.classList.remove('on')
+    void node.offsetWidth
+    node.classList.add('on')
+  }
+  // The story before the first run. Any key skips it.
+  let told = false
+  const STORY = 21
+  function begin(){
+    if(!real||told||mission){ startMission(); return }
+    told = true
+    startMission()
+    if(!mission||!pad) return
+    mission.phase = 'story'
+    mission.story = 0
+    const text = document.createDocumentFragment()
+    for(const [tag,line] of guide.story()){
+      const node = document.createElement(tag)
+      node.textContent = line
+      text.append(node)
+    }
+    part('#gameStory div').replaceChildren(text)
+    part('#gameStory button').textContent = t('Überspringen','Skip')
+    $('gameStory').hidden = false
+    trench.space(true)
+    trench.zone('space',true)
+  }
+  function endStory(){
+    if(mission?.phase!=='story') return
+    mission.phase = 'count'
+    $('gameStory').hidden = true
+    trench.space(false)
+    trench.zone('steel',true)
+    flash()
+    sound.tick(false)
+    $('scene').focus({preventScroll:true})
+  }
+  part('#gameStory button').onclick = endStory
   $('realMode').onclick = switchReal
   function switchReal(){
     if(mission) return
@@ -1199,8 +1421,10 @@ export function createGame(page){
     sound.wake()
     if(real) sound.win()
     hush()
+    showWorld()
+    const at = gateNear(player.s)
     buildCourse()
-    placeAt(gateNear(player.s)*PITCH-14)
+    placeAt(stops[at].at-14)
     askButton()
     if(page.active()) showPath(page.active())
     toast(real?'Real Game Mode':t('Rundgang','Walkthrough'),'#ffbb58',real?t('Vorsicht, Absturzgefahr!','Watch your step!'):'')
@@ -1279,6 +1503,8 @@ export function createGame(page){
     shownTtl = null
   }
   function tickDisplay(){
+    // Nothing covers the finale.
+    document.body.classList.toggle('finale',flight.showing)
     if(!mission) return
     const ttl = Math.max(0,Math.ceil(mission.ttl))
     if(ttl!==shownTtl){
@@ -1286,6 +1512,7 @@ export function createGame(page){
       part('#gameTtl b').textContent = ttl
       $('gameTtl').classList.toggle('low',ttl<=10)
     }
+    if(player.fly&&!flight.showing) flight.drawComputer($('gameComputer'))
     const count = mission.phase==='count'?String(Math.ceil(mission.count/.8)):mission.elapsed<.7?t('Los!','Go!'):''
     if($('gameCount').textContent!==count) $('gameCount').textContent = count
   }
@@ -1295,17 +1522,29 @@ export function createGame(page){
   function blocked(s,u){
     // Whoever is falling past the deck hits nothing.
     if(player.y<height(s)-1) return false
-    const i = gateNear(s), d = Math.abs(s-i*PITCH)
+    const i = gateNear(s), g = stops[i].at, d = Math.abs(s-g)
+    if(stops[i].kind!=='foot') return false
     if(d<REACH&&Math.abs(u)<side()+.3){
       const door = stops[i].doors.find(door=>Math.abs(u-door.u)<door.w/2-.42)
       if(!door||door.open<.6) return true
     }
-    const stopU = side => Math.hypot(u-side*RACK_U,s-(i*PITCH+side*RACK_S))<1.75
-    return stopU(-1)||stopU(1)||real&&Math.hypot(u-GUARD_U,s-(i*PITCH-GUARD_S))<.95
+    const stopU = side => Math.hypot(u-side*RACK_U,s-(g+side*RACK_S))<1.75
+    return stopU(-1)||stopU(1)||real&&Math.hypot(u-GUARD_U,s-(g-GUARD_S))<.95
   }
   function step(dt){
-    const free = !mission||mission.phase==='run'
     const p = player
+    if(mission?.phase==='story'){
+      mission.story += dt
+      if(mission.story>STORY) endStory()
+      return
+    }
+    if(p.fly){
+      flight.step(dt)
+      if(mission) return stepClock(dt)
+      openNear(42)
+      return meet(dt)
+    }
+    const free = !mission||mission.phase==='run'
     const f = free?keys.has('w')-keys.has('s'):0, r = free?keys.has('d')-keys.has('a'):0
     game.angle += (keys.has('e')-keys.has('q'))*dt*2
     const yaw = game.angle, size = Math.max(1,Math.hypot(f,r))
@@ -1321,7 +1560,7 @@ export function createGame(page){
     const s = real?clamp(p.s+p.vs*dt,START-5,endS()+5):clamp(p.s+p.vs*dt,START,endS())
     const g = gateNear(p.s), gate = stops[g]
     if(blocked(s,p.u)&&!blocked(p.s,p.u)){
-      if(mission?.phase==='run'&&Math.abs(s-g*PITCH)<REACH&&p.s<g*PITCH&&p.vs>0){
+      if(mission?.phase==='run'&&Math.abs(s-gate.at)<REACH&&p.s<gate.at&&p.vs>0){
         const k = gate.doors.findIndex(d=>Math.abs(p.u-d.u)<d.w/2-.1)
         if(k>=0&&g===currentGate()) answer(g,k)
       }
@@ -1377,14 +1616,28 @@ export function createGame(page){
     tangentYaw = tangent(p.s)
 
     if(mission) return stepMission(dt)
-    for(const [i,stop] of stops.entries()){
+    openNear(10)
+  }
+  // When exploring, a gate opens as the player comes near.
+  function openNear(reach){
+    for(const stop of stops){
       const door = stop.doors[0]
-      if(!door.wanted&&Math.abs(p.s-i*PITCH)<10){
+      if(!door.wanted&&Math.abs(player.s-stop.at)<reach){
         door.wanted = 1
         sound.seen()
-        burst(stop.x,stop.level+1.6,-i*PITCH,stop.color,20,5)
+        burst(stop.x,stop.level+1.6,-stop.at,stop.color,20,5)
       }
     }
+  }
+  // Time in flight. It stands still while boarding and during the finale.
+  function stepClock(dt){
+    const m = mission
+    if(m.phase!=='run') return
+    meet(dt)
+    if(flight.boarding||flight.showing) return
+    m.elapsed += dt
+    m.ttl -= dt
+    if(m.ttl<=0) finish('expired')
   }
   function stepMission(dt){
     const m = mission, p = player
@@ -1399,7 +1652,7 @@ export function createGame(page){
     if(m.phase!=='run') return
     m.elapsed += dt
     m.ttl -= dt
-    const stop = stops[Math.floor(p.s/PITCH)]
+    const stop = stops[legOf(p.s)]
     if(stop){
       const {kind,at} = stop.ramp, above = p.y-height(p.s)
       if(kind==='beams'&&above<.55&&Math.abs(Math.abs(p.s-at)-BEAM)<.45) hit()
@@ -1409,12 +1662,25 @@ export function createGame(page){
         sound.boost()
       }
     }
-    if(p.s>endS()-5.6&&currentGate()<0){
+    if(real&&!m.flagged&&p.s>flagS()-.6){
       // The higher the packet reaches the flag, the better.
-      m.flag = !real?0:Math.round(clamp((p.y-height(p.s))/1.5,0,1)*20)*10
+      m.flagged = true
+      m.flag = Math.round(clamp((p.y-height(p.s))/1.5,0,1)*20)*10
       m.score += m.flag
-      finish('delivered')
+      sound.block()
+      burst(centre(p.s)+p.u,p.y+1.4,-p.s,GREEN,24,7)
+      toast(m.flag?`ACK · +${m.flag}`:'ACK',GREEN,pad?t('Einsteigen, ab hier wird geflogen!','Get on board, from here on we fly!'):'')
+      showScore()
     }
+    if(pad&&p.s>pad.s-4){
+      hush()
+      // Packed into a new frame, the packet gets a fresh time to live.
+      m.ttl = Math.max(m.ttl,BOARDING)
+      flight.launch()
+      askButton()
+      radio(guide.radio('board'))
+    }
+    else if(p.s>endS()-5.6&&currentGate()<0) finish('delivered')
     else if(m.ttl<=0) finish('expired')
   }
   const sweepAt = stop => Math.sin((mission.elapsed+stop.ramp.at)*1.9)*1.5
@@ -1428,7 +1694,7 @@ export function createGame(page){
     for(const [i,{station,ramp}] of chunks){
       const stop = stops[i]
       stop.doors.forEach((door,k)=>{
-        door.open = still?door.wanted:clamp(door.open+(door.wanted-door.open>0?dt*2.6:0),0,1)
+        door.open = still?door.wanted:clamp(door.open+(door.wanted-door.open>0?dt*(stop.kind==='foot'?2.6:6):0),0,1)
         const field = station.fields[k], uniforms = field.material.uniforms
         uniforms.open.value = door.open
         uniforms.flash.value = ease(uniforms.flash.value,0,4,dt)
@@ -1442,6 +1708,12 @@ export function createGame(page){
         parcel.rotation.y = time.value*2
       })
       for(const globe of station.globes) globe.rotation.y = time.value*.3
+      if(station.shield){
+        const open = station.shield.material.uniforms.open
+        open.value = ease(open.value,stop.doors.some(door=>door.wanted)?1:0,3,dt)
+        station.shield.visible = open.value<.97
+      }
+      if(stop.things) moveLeg(stop,station,ramp)
       ramp.bits?.forEach((bit,k)=>{
         bit.visible = !stop.bits[k].taken
         bit.rotation.y = time.value*2.4+k
@@ -1457,7 +1729,7 @@ export function createGame(page){
         mesh.rotation.z = bug.flat?0:Math.sin(walkTime*11)*.09
       })
       if(station.guard){
-        const g = station.guard, dx = x-(stop.x+GUARD_U), dz = -p.s+i*PITCH-GUARD_S, near = Math.hypot(dx,dz)<9
+        const g = station.guard, dx = x-(stop.x+GUARD_U), dz = -p.s+stop.at-GUARD_S, near = Math.hypot(dx,dz)<9
         g.rotation.y = ease(g.rotation.y,near?Math.atan2(dx,dz):.5,6,dt)
         g.position.y = still?0:Math.abs(Math.sin(time.value*(talking===i?9:2.2)))*(talking===i?.14:.05)
         g.userData.arm.rotation.z = near?-2.3+Math.sin(time.value*7)*.35:-.25
@@ -1470,21 +1742,29 @@ export function createGame(page){
         mesh.userData.ask.visible = !known
         mesh.userData.used.visible = known
         // The camera flies through the row, so near blocks step aside.
-        mesh.visible = lens.position.distanceTo(where.set(stop.x+block.u,stop.level+mesh.position.y,-(i*PITCH-BLOCK_S)))>2.6
+        mesh.visible = lens.position.distanceTo(where.set(stop.x+block.u,stop.level+mesh.position.y,-(stop.at-BLOCK_S)))>2.6
       })
     }
-    layHall(p.s)
-    layStreaks(p.s)
+    if(real) trench.animate(dt,p.s)
+    else{
+      layHall(p.s)
+      layStreaks(p.s)
+      ground.position.set(x,-16,-p.s)
+    }
+    scene.fog.color.copy(fogUniforms.fogColor.value)
+    scene.fog.near = fogUniforms.fogNear.value
+    scene.fog.far = fogUniforms.fogFar.value
     moveSparks(dt)
-    ground.position.set(x,-16,-p.s)
+    if(radioTime>0&&(radioTime -= dt)<=0) radio('')
+    flight.animate(dt)
+    for(const foot of feet) foot.visible = !p.fly
 
     // Running figure
     const pace = Math.min(1,Math.hypot(p.vs,p.vu)/RUN)
     const phase = p.stride*1.5
     hero.position.set(x,p.y,-p.s)
-    hero.rotation.y = -p.heading
     // Head over heels past the edge
-    hero.rotation.x = p.falling&&!still?hero.rotation.x-dt*8:0
+    hero.rotation.set(p.falling&&!still?hero.rotation.x-dt*8:0,-p.heading,0)
     feet.forEach((foot,k)=>{
       const swing = Math.sin(phase+k*Math.PI)
       foot.position.z = p.grounded?-swing*.42*pace:.12
@@ -1502,6 +1782,23 @@ export function createGame(page){
     shadow.scale.setScalar(clamp(1.1-(p.y-under)*.18,.35,1.1))
     shadow.visible = !view.first
 
+    if(p.fly){
+      flight.seat(hero,body)
+      shadow.visible = false
+    }
+    rush.uniforms.power.value = still||!p.fly||flight.showing?0:clamp((p.vs-52)/50,0,1)
+    rush.enabled = rush.uniforms.power.value>.02
+    if(mission?.phase==='story') return watchStory()
+    if(p.fly){
+      if(!page.dragging()) game.angle = ease(game.angle,0,3,dt)
+      const tilt = clamp((game.horizon-.44)*3.2,-1.3,1.3)
+      const angle = flight.camera(dt,view.first,tilt,game.angle)
+      view.fov = ease(view.fov,clamp(angle/Math.sqrt(zoom),38,100),5,dt)
+      view.y = p.y
+      view.yaw = tangent(p.s)
+      return finishView(x)
+    }
+    lens.up.set(0,1,0)
     // Camera on a soft arm behind the player
     const turn = tangentYaw*.85+game.angle
     view.yaw += Math.atan2(Math.sin(turn-view.yaw),Math.cos(turn-view.yaw))*(1-Math.exp(-7*dt))
@@ -1520,9 +1817,8 @@ export function createGame(page){
       const near = clamp(s,START,endS())
       let cy = Math.max(view.y+2.9-tilt*1.2,height(near)+1.7)
       // The camera follows through the same door instead of through the bricks.
-      const g = gateNear(s), d = Math.abs(s-g*PITCH)
-      if(d<1.4){
-        const stop = stops[g]
+      const stop = stops[gateNear(s)], d = Math.abs(s-stop.at)
+      if(d<1.4&&stop.kind==='foot'){
         const door = stop.doors.reduce((a,b)=>Math.abs(b.u-(cx-stop.x))<Math.abs(a.u-(cx-stop.x))&&b.open||!a.open?b:a)
         const share = smooth((1.4-d)/.6), room = door.w/2-.5
         cx += (stop.x+clamp(cx-stop.x-door.u,-room,room)+door.u-cx)*share
@@ -1538,10 +1834,49 @@ export function createGame(page){
       lens.lookAt(x+sin*4,view.y+1.35+tilt-drop,-p.s-cos*4)
     }
     view.shake = ease(view.shake,0,7,dt)
+    finishView(x)
+  }
+  function finishView(x){
+    const p = player
     if(Math.abs(lens.fov-view.fov)>.01){ lens.fov = view.fov; lens.updateProjectionMatrix() }
-    sun.position.set(x+8,p.y+16,-p.s+10)
     sun.target.position.set(x,p.y,-p.s)
+    sun.position.copy(sun.target.position)
+    if(real) sun.position.addScaledVector(trench.SUN,20)
+    else sun.position.add(where.set(8,16,10))
     tickDisplay()
+  }
+  // The opening: the text rolls over the stars while the camera nears the Monolith.
+  function watchStory(){
+    const q = mission.story/STORY
+    part('#gameStory div').style.setProperty('--roll',q)
+    trench.burstMonolith(-1-q*3)
+    const far = 190+740*(1-smooth((q-.4)/.6))
+    lens.up.set(0,1,0)
+    lens.position.set(-far*.22,30+far*.18,far)
+    lens.lookAt(0,28-20*q,0)
+    hero.visible = shadow.visible = false
+    view.fov = 58
+    finishView(0)
+  }
+  // Obstacles, cannons and the core
+  function moveLeg(stop,station,ramp){
+    stop.things.forEach((thing,k)=>flight.poseThing(thing,ramp.things[k]))
+    stop.guns.forEach((gun,k)=>{
+      const {node,head} = ramp.guns[k]
+      node.visible = gun.alive
+      if(gun.alive) head.lookAt(where.set(centre(player.s)+player.u,player.y,-player.s))
+    })
+    if(!station.eye) return
+    const power = station.eye.material.uniforms.power
+    power.value = stop.solved?Math.min(1,power.value+.05):0
+    station.rings.forEach((ring,k)=>{ ring.rotation.z = time.value*(k?-.5:.3) })
+    station.sockets.forEach(({leds},k)=>{
+      const door = stop.doors[k], on = stop.solved&&door.right
+      const blink = on?Math.sin(time.value*30)>-.2:Math.sin(time.value*5+k)>0
+      leds[0].material = lamp(on?GREEN:RED,2.4)
+      leds[1].material = lamp(on&&blink?'#ffbb58':on?'#3a2a10':RED,2.4)
+      leds[1].visible = blink||on
+    })
   }
   const now = () => performance.now()/1000
 
@@ -1550,8 +1885,24 @@ export function createGame(page){
   const target = new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,samples:4})
   const composer = new T.EffectComposer(renderer,target)
   const bloom = new T.UnrealBloomPass(new T.Vector2(1,1),.42,.5,1)
+  // A coin that mirrors the sun for a moment must not flood the whole picture with light.
+  const bright = bloom.materialHighPassFilter, sample = 'vec4 texel = texture2D( tDiffuse, vUv );'
+  bright.fragmentShader = bright.fragmentShader.replace(sample,sample+' texel.rgb = min( max( texel.rgb, 0.0 ), 6.0 );')
   composer.addPass(new T.RenderPass(scene,lens))
   composer.addPass(bloom)
+  // Speed blurs the edge of the picture towards the middle.
+  const rush = new T.ShaderPass(new T.ShaderMaterial({
+    uniforms:{tDiffuse:{value:null},power:{value:0}},
+    vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader:`uniform sampler2D tDiffuse;uniform float power;varying vec2 vUv;
+      void main(){
+        vec2 d=vUv-.5;float r=dot(d,d)*4.;vec3 c=vec3(0.);
+        for(int i=0;i<9;i++)c+=texture2D(tDiffuse,vUv-d*r*power*.075*float(i)/8.).rgb;
+        gl_FragColor=vec4(c/9.,1.);
+      }`
+  }))
+  rush.enabled = false
+  composer.addPass(rush)
   composer.addPass(new T.OutputPass())
   const LEVELS = [[2,true],[1.35,true],[1,false],[.7,false]]
   let quality = 0, sized = '', slow = 0
@@ -1580,34 +1931,42 @@ export function createGame(page){
   /* What the page calls. The canvas walkthrough has the same interface. */
 
   function buildCourse(){
+    pad = null
     dropChunks()
     stops = page.bundles().map((b,i)=>{
       const ports = portsOf(b).slice(0,9)
       return {
-        link:b,x:bendAt(i),get level(){return b.level},get color(){return page.colorOf(page.rows()[b.row])},
+        link:b,kind:'foot',at:i*PITCH,x:bendAt(i),get level(){return b.level},get color(){return page.colorOf(page.rows()[b.row])},
         doors:[{u:0,w:4.4,get label(){return b.channel+(b.ports.size>1?`  +${b.ports.size-1}`:'')},right:true,open:0,wanted:0}],
         blocks:!real?null:ports.map((port,k)=>({port,u:(k-(ports.length-1)/2)*1.6,bump:0,key:pathKey(b)+port})),
         ramp:real?{kind:'none'}:null,pad:null
       }
     })
+    layWay()
     if(real) stops.forEach((stop,i)=>fill(stop,i,i%2===0&&i<stops.length-1?'bugs':'none'))
     stale = true
   }
   function closest(){
-    const next = stops[clamp(Math.ceil((player.s-3)/PITCH),0,stops.length-1)].link
+    const next = stops[upcoming()].link
     if(next!==page.active()) page.show(next.row,next.channel,true)
-    const at = stops[gateNear(player.s)].link
-    if(Math.abs(player.s-gateNear(player.s)*PITCH)<3&&!seen.has(pathKey(at))){
+    const gate = stops[gateNear(player.s)], at = gate.link
+    if(Math.abs(player.s-gate.at)<3&&!seen.has(pathKey(at))){
       seen.add(pathKey(at))
       showPath(next)
     }
+  }
+  // How much music fits the moment
+  function score(){
+    if(!real||mission?.paused||mission?.phase==='over') return 0
+    if(player.fly) return stops[currentGate()]?.kind==='core'?3:2
+    return mission?1:0
   }
   const game = {
     keys,angle:0,horizon:.44,current:null,lift:null,visited:b=>seen.has(pathKey(b)),
     get mission(){return mission},
     get stops(){return stops},
     player,
-    startMission,pause,leave,
+    startMission,pause,leave,flight,
     stop(){ keys.clear(); last = 0 },
     // The rules or the filter have changed.
     prepareRoute(){
@@ -1615,16 +1974,27 @@ export function createGame(page){
       if(mission){
         mission = null
         document.body.classList.remove('mission')
-        askButton()
         panel(null)
+        $('gameStory').hidden = true
+        trench.space(false)
+        trench.zone('steel',true)
+        radio('')
       }
+      player.fly = false
+      flight.clear()
+      flight.state.parked = null
+      askButton()
       buildCourse()
     },
     reset(){
       if(!stops.length) return
       zoom = 1
+      // In flight there is no way back.
+      if(mission&&player.fly) return
       const i = mission?Math.max(0,currentGate()):page.active()?.slot||0
-      placeAt(i*PITCH-14)
+      if(stops[i].kind==='foot') placeAt(stops[i].at-14)
+      if(pad) flight.park(pad.s)
+      askButton()
     },
     select(b,walking){
       if(mission||!b) return
@@ -1649,6 +2019,8 @@ export function createGame(page){
     // The guard and the sign above the gate answer a click.
     pick(x,y){
       if(!real) return null
+      if(mission?.phase==='story') return {text:t('Überspringen','Skip'),run:endStory}
+      if(player.fly) return {text:t('Schießen','Shoot'),run(){ sound.wake(); flight.trigger() }}
       const w = main.clientWidth, h = main.clientHeight
       const near = (u,up,s,r) => {
         where.set(u,up,-s).project(lens)
@@ -1657,8 +2029,8 @@ export function createGame(page){
         return Math.hypot((where.x+1)/2*w-x,(1-where.y)/2*h-y)<Math.max(size,18)
       }
       for(const i of chunks.keys()){
-        const stop = stops[i], s = i*PITCH
-        if(Math.abs(s-player.s)>PITCH) continue
+        const stop = stops[i], s = stop.at
+        if(stop.kind!=='foot'||Math.abs(s-player.s)>PITCH) continue
         if(near(stop.x+GUARD_U,stop.level+1,s-GUARD_S,1.1)||!mission&&near(stop.x,stop.level+4.08,s,1.3)){
           if(mission&&i!==currentGate()) continue
           return {text:mission?t('Tipp holen','Get a hint'):t('Erklären lassen','Explain this'),run(){ sound.talk(); talking===i?hush():speak(i) }}
@@ -1670,12 +2042,22 @@ export function createGame(page){
       if(!page.active()||e.ctrlKey||e.altKey||e.metaKey) return
       const k = page.direction(e)
       sound.wake()
+      if(mission?.phase==='story'){
+        if(!e.repeat&&k!=='shift') endStory()
+        e.preventDefault()
+        return
+      }
+      if(player.fly&&(k==='q'||k==='e')){
+        if(!e.repeat) flight.roll(k==='q'?-1:1)
+        e.preventDefault()
+        return
+      }
       if(k==='escape'||k==='p'){
         if(mission) pause(!mission.paused)
         else if(k==='escape'&&talking>=0) hush()
         else if(k==='escape') page.close()
       }else if(['w','a','s','d','q','e','shift'].includes(k)) keys.add(k)
-      else if(k===' '){ if(!e.repeat){ jumpAsked = .13; keys.add(' ') } }
+      else if(k===' '){ if(!e.repeat){ keys.add(' '); player.fly?flight.trigger():jumpAsked = .13 } }
       else if(k==='i'||k==='enter'){ if(!e.repeat) ask() }
       else if(k==='v'){ view.first = !view.first; stale = true }
       else if(k==='n') toggleSound()
@@ -1684,12 +2066,17 @@ export function createGame(page){
       else if(k==='0') this.reset()
       else if(mission) return
       else if(k==='g') switchReal()
+      else if(k==='r'){ if(!e.repeat) takeOff() }
       else if(k==='pageup'||k==='pagedown') page.go(k==='pageup'?-1:1)
       else if(k==='m') page.openMap()
       else return
       e.preventDefault()
     },
-    jump(){ jumpAsked = .13; sound.wake() },
+    jump(){
+      sound.wake()
+      if(player.fly) flight.trigger()
+      else jumpAsked = .13
+    },
     move(){},
     /** Moves the world on by a number of seconds, in fixed steps. */
     advance(seconds,ambient=true){
@@ -1705,7 +2092,7 @@ export function createGame(page){
     },
     frame(at,ambient){
       const ms = last?at-last:16
-      const busy = keys.size||mission||talking>=0||player.falling||player.vs**2+player.vu**2>.01||!player.grounded||page.dragging()||stale
+      const busy = keys.size||mission||player.fly||talking>=0||player.falling||player.vs**2+player.vu**2>.01||!player.grounded||page.dragging()||stale
       idle = busy?0:idle+ms
       // At rest a third of the pictures is enough. The first half second lets the camera settle.
       if(idle>500&&(!ambient||at-last<30)) return
@@ -1713,10 +2100,12 @@ export function createGame(page){
       stale = false
       if(ms<200&&idle===0) judge(ms)
       this.advance(Math.min(.05,ms/1000),ambient||Boolean(mission))
+      sound.music(score())
       render()
     },
     draw(){ stale = true }
   }
+  showWorld()
   function canvasLabel(){
     const guide = t('WASD oder Pfeile laufen, Leertaste springt, Umschalt sprintet','WASD or arrows run, space jumps, shift sprints')
     $('scene').setAttribute('aria-label',guide+' · '+$('scene').getAttribute('aria-label'))

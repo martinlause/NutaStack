@@ -92,12 +92,45 @@ const ROLES = {
   MoveSrc:['die alte Umgebung, aus der VMs umziehen','the old environment that VMs leave']
 }
 
+// What Ziggy says over the radio in the trench
+const RADIO = {
+  board:['Anschnallen! Leertaste schießt, Umschalt gibt Schub, Q und E rollen.','Buckle up! Space shoots, Shift gives thrust, Q and E roll.'],
+  start:['Ab in den Kanal. Flieg durch den Port, der freigegeben ist.','Into the trench. Fly through the port that is allowed.'],
+  udp:['UDP hier. Ich flieg schon mal vor, auf Antwort warte ich nie.','UDP here. I will go ahead, I never wait for an answer.'],
+  icmp:['ICMP an alle: Ping?','ICMP to everyone: ping?'],
+  lost:['UDP ist verloren gegangen. Hat keiner gemerkt.','UDP got lost. Nobody noticed.'],
+  beams:['Querbalken voraus! Folge den Münzen, die kennen den Weg.','Beams ahead! Follow the coins, they know the way.'],
+  guns:['Spam-Kanonen an den Wänden. Bloß nichts anklicken!','Spam cannons on the walls. Do not click on anything!'],
+  bugs:['Bugs auf zwölf Uhr! Typisch Freitags-Deployment.','Bugs at twelve o’clock! A typical Friday deployment.'],
+  tunnel:['VPN-Tunnel voraus. Ab hier ist alles verschlüsselt.','VPN tunnel ahead. Everything is encrypted from here on.'],
+  rush:['Die Wände bewegen sich! Wer hat denn das freigegeben?','The walls are moving! Who approved that?'],
+  core:['Da ist der Core. Zielcomputer an. Nutze die Matrix!','There is the core. Target computer on. Use the matrix!'],
+  hunt:['Die Kanonen schweigen … Bug im Nacken! Bloß nicht stillhalten!','The cannons fall silent … Bug on our tail! Keep moving!'],
+  saved:['Echo Reply! Dein Rücken ist frei. Jetzt steck das Ding ein!','Echo reply! Your back is clear. Now plug that thing in!'],
+  locked:['Port erfasst. Leertaste, wenn du sicher bist!','Port locked. Press Space when you are sure!'],
+  late:['Vorbei! Wir fliegen noch einmal an.','Missed it! We go around once more.'],
+  click:['Klick. Der Link ist oben!','Click. The link is up!'],
+  reset:['RST! Das war der falsche Port.','RST! That was the wrong port.']
+}
+const STORY = [
+  ['h2','Episode 443','Episode 443'],
+  ['h3','Eine neue Route','A new route'],
+  ['p','Unruhe im Rechenzentrum. Ein uralter Monolith aus drei Schichten hält alle Daten fest. Seine Firewalls lassen niemanden durch, und sein letztes Update liegt sehr, sehr weit zurück.',
+    'Unrest in the data centre. An ancient monolith with three tiers holds all the data. Its firewalls let nobody through, and its last update was a very, very long time ago.'],
+  ['p','Nur ein kleines Datenpaket gibt nicht auf. Es kennt die Matrix und weiß, welche Ports freigegeben sind.',
+    'Only one small data packet refuses to give up. It knows the matrix and which ports are allowed.'],
+  ['p','Sein Auftrag: durch den Kanal zum Core fliegen und den Stecker in den richtigen Port bringen, bevor die TTL abläuft …',
+    'Its mission: fly through the trench to the core and get the plug into the right port before the TTL runs out …']
+]
+
 export function createGuide(t){
   const pick = entry => entry && t(...entry)
   const serviceText = row => pick(SERVICES[row.Service])
   const noteText = row => String(row.NotesText??row.Notes??'')
   const both = / *\[Gegenrichtung, bidirektional\]/
   return {
+    radio:key=>t(...RADIO[key]),
+    story:()=>STORY.map(([tag,...text])=>[tag,t(...text)]),
     // Who talks to whom, in one or two sentences.
     route(link,rows){
       const row = rows[link.indices[0]]

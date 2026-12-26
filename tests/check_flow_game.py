@@ -73,10 +73,11 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
       window.go=seconds=>{for(let i=0;i<seconds*60;i++)tour.advance(1/60)}
     }""")
 
+    # Runs until the end of the mission, or until the packet boards the glider.
     whole_mission="""()=>{
-      for(let i=0;i<120*150&&tour.mission.phase!=='over';i++){
-        const p=tour.player,k=tour.keys,near=clamp(Math.round(p.s/44),0,tour.stops.length-1)
-        const u=p.s>near*44-12&&p.s<near*44+3?tour.stops[near].doors.find(d=>d.right).u:0
+      for(let i=0;i<120*150&&tour.mission.phase!=='over'&&!tour.player.fly;i++){
+        const p=tour.player,k=tour.keys,near=clamp(Math.round(p.s/44),0,tour.stops.length-1),stop=tour.stops[near]
+        const u=stop.kind==='foot'&&p.s>near*44-12&&p.s<near*44+3?stop.doors.find(d=>d.right).u:0
         k.add('w');k.delete('a');k.delete('d')
         if(u-p.u>.25)k.add('d')
         else if(u-p.u<-.25)k.add('a')
@@ -86,8 +87,41 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
         if(ramp?.kind==='bugs'&&[-4.2,4.2].some(d=>Math.abs(p.s-ramp.at-d+2.4)<.4))tour.jump()
         tour.advance(1/120)
       }
+      tour.keys.clear()
       const {reason,first,shields,ttl,elapsed}=tour.mission
       return {reason,first,shields,ttl,elapsed,gates:tour.stops.length}
+    }"""
+
+    # Flies through the trench with the keys of a player. Looks two seconds ahead and picks the closest place that
+    # no obstacle touches, then steers for the right port.
+    flight="""seconds=>{
+      const F=tour.flight,p=tour.player,k=tour.keys
+      let goal=[0,11]
+      for(let i=0;i<120*seconds&&tour.mission.phase!=='over';i++){
+        const stop=tour.stops.find(s=>!s.solved)
+        if(i%6===0&&stop){
+          const left=stop.at-p.s,speed=Math.max(p.vs,20),port=stop.doors.find(d=>d.right)
+          const want=left<130||stop.kind==='core'&&left<255?[port.u,port.h]:[0,11]
+          const [thing]=stop.things.filter(t=>t.s>p.s-3&&t.s<p.s+speed*1.9).sort((a,b)=>a.s-b.s)
+          let best=Infinity
+          goal=want
+          if(thing)for(let u=-11.4;u<=11.5;u+=1.9)for(let h=2;h<=20.5;h+=1.85){
+            const time=Math.max(0,(thing.s-p.s)/speed)
+            if([-.06,0,.06].some(d=>F.touches(thing,u,h,F.clock+time+d,2,1.2)))continue
+            const late=Math.max(Math.abs(u-p.u)/22,Math.abs(h-p.h)/18)>time
+            const cost=Math.hypot(u-p.u,h-p.h)+late*40+.3*Math.hypot(u-want[0],h-want[1])
+            if(cost<best){best=cost;goal=[u,h]}
+          }
+        }
+        const du=goal[0]-p.u-p.vu*.12,dh=goal[1]-p.h-F.state.vh*.12
+        for(const [key,on] of [['d',du>.35],['a',du<-.35],['w',dh>.35],['s',dh<-.35],[' ',!(stop?.kind==='core'&&stop.at-p.s<252)]])
+          on?k.add(key):k.delete(key)
+        if(F.state.lock?.q===1&&stop.doors[F.state.lock.k].right)F.trigger()
+        tour.advance(1/120)
+      }
+      k.clear()
+      const {reason,first,shields,ttl}=tour.mission
+      return {reason,first,shields,ttl}
     }"""
 
     # Exploring: gates open, every passed path counts, buttons and map lead to a path.
@@ -229,8 +263,26 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
       return Boolean(bug.flat)
     }""")
     assert stomp
-    # Hints name the service, never a port, and cost time.
+    # R takes off and lands. The glider passes over the walls, and the gates below open.
+    scene.press('r')
+    flown=scene.evaluate("""()=>{
+      const from=tour.player.s
+      go(1);tour.keys.add('shift');go(6);tour.keys.clear()
+      return [tour.player.fly,tour.player.s-from,tour.stops.filter(s=>s.doors[0].wanted).length]
+    }""")
+    assert flown[0] and flown[1]>120 and flown[2]>3, flown
+    expect(frame.locator('#flyButton')).to_have_text('Landen (R)')
+    scene.press('r')
+    assert scene.evaluate("()=>{go(1.5);return !tour.player.fly&&tour.player.grounded}")
+
+    # The trench run: a story first, any key skips it. Three firewalls on foot, six in flight, the core at the end.
     frame.locator('#missionStart').click()
+    expect(frame.locator('#gameStory')).to_contain_text('Eine neue Route')
+    assert scene.evaluate("()=>{const ttl=tour.mission.ttl;go(2);return tour.mission.ttl===ttl}")
+    scene.press('x')
+    expect(frame.locator('#gameStory')).to_be_hidden()
+    assert scene.evaluate("()=>tour.stops.map(s=>s.kind).join()")=='foot,foot,foot'+',fly'*6+',core'
+    # Hints name the service, never a port, and cost time.
     scene.evaluate("()=>go(2.6)")
     ttl=scene.evaluate("()=>tour.mission.ttl")
     scene.press('i')
@@ -239,9 +291,44 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     assert not re.search(r'\d{3,}',frame.locator('#guideText').text_content())
     scene.press('i')
     result=scene.evaluate(whole_mission)
-    print('real',result)
-    assert result['reason']=='delivered' and result['first']==10, result
-    frame.locator('#gamePanel').get_by_role('button',name='Frei erkunden').click()
+    assert result['first']==3 and scene.evaluate("()=>tour.player.fly"), result
+    expect(frame.locator('#gameComputer')).to_be_visible()
+    # A wrong port throws the glider back far enough to choose again.
+    wrong=scene.evaluate("""()=>{
+      go(2)
+      const stop=tour.stops[3],port=stop.doors.find(d=>!d.right)
+      stop.things=[]
+      Object.assign(tour.player,{s:stop.at-24,u:port.u,h:port.h,vu:0})
+      let back=0
+      for(let i=0;i<150;i++){tour.advance(1/120);back=Math.max(back,stop.at-tour.player.s)}
+      return [tour.mission.shields,stop.solved,port.denied,back>24]
+    }""")
+    assert wrong==[2,False,True,True], wrong
+    # In flight the hint comes over the radio.
+    scene.press('i')
+    expect(frame.locator('#gameRadio')).to_contain_text('Gesucht ist')
+    result=scene.evaluate("(_,seconds)=>("+flight+")(seconds)",120)
+    print('trench',result)
+    assert result['reason']=='delivered' and result['first']==9 and result['shields']==2, result
+    expect(frame.locator('#gamePanel')).to_contain_text('ein Cluster geworden')
+    # At the core a wrong port costs a shield, and whoever does not fire flies around once more.
+    core=scene.evaluate("""()=>{
+      tour.startMission();go(2.6)
+      for(const stop of tour.stops.slice(0,9))stop.solved=stop.passed=true
+      const stop=tour.stops[9],port=stop.doors.find(d=>!d.right),p=tour.player
+      Object.assign(p,{s:3*44-3,u:0});go(2.4)
+      Object.assign(p,{s:stop.at-200,u:port.u,h:port.h,vu:0,hurt:0});go(.8)
+      const locked=tour.flight.state.lock?.q
+      tour.flight.trigger();go(1.5)
+      const shields=tour.mission.shields
+      go(1.2)
+      const back=stop.at-p.s
+      Object.assign(p,{s:stop.at-54,u:0,h:13});go(.3)
+      return [locked,shields,port.denied,back>200,stop.at-p.s>200,tour.mission.phase]
+    }""")
+    assert core==[1,2,True,True,True,'run'], core
+    scene.evaluate("()=>tour.leave()")
+    assert scene.evaluate("()=>!tour.player.fly&&!tour.mission")
     frame.locator('#realMode').click()
     assert scene.evaluate("()=>!tour.stops[0].blocks")
     # Something is drawn, and a filter during a mission ends it cleanly.

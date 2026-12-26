@@ -509,6 +509,9 @@ def create_app(
 
     @app.get("/nutaflow/3d/flow-game.js")
     @app.get("/nutaflow/3d/flow-guide.js")
+    @app.get("/nutaflow/3d/flow-sound.js")
+    @app.get("/nutaflow/3d/flow-trench.js")
+    @app.get("/nutaflow/3d/flow-flight.js")
     @app.get("/nutaflow/3d/flow-game.css")
     @app.get("/nutaflow/3d/three.min.js")
     async def flow_game(request: Request) -> Response:

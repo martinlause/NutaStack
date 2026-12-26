@@ -24,6 +24,8 @@ You run through the scene as a small data packet. Gates open as you come near, a
 
 **Real Game Mode** (G) adds the platform game: you can fall off the path, every port hangs above the gate as a question block to hit from below, coins and bugs wait on the ramps, and a flag marks the end of a mission. Ziggy, the guard at each firewall, explains who talks to whom and what each port is for (I). In a mission a hint from Ziggy costs five seconds of TTL.
 
+The Real Game Mode is set in a deep trench on the surface of a giant monolith, with a battle in the sky above it. R takes off with a glider and lands again. **Start trench run** is the big mission: three firewalls on foot, then a flight through the trench past beams, spam cannons and bugs, through the allowed port of six more firewalls, and finally the shot of a network plug into the right port of the core. WASD steers, Space shoots, Shift gives thrust, Q and E roll. A wrong port costs one of three shields.
+
 The scene needs WebGL. Without it, a simpler version of the walkthrough without the mission opens.
 
 The home screen shows an ASCII Christmas tree. Grinch mode hides it across the suite. Reduced motion keeps the tree still.

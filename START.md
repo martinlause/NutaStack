@@ -21,6 +21,8 @@ Du läufst als kleines Datenpaket durch die Szene. Tore öffnen sich, wenn du n�
 
 **Real Game Mode** (G) macht daraus ein Jump-and-Run: Du kannst vom Pfad fallen, jeder Port hängt als ?-Block über dem Tor und wird von unten angesprungen, auf den Rampen liegen Münzen und laufen Bugs, und am Ende einer Mission steht eine Fahne. Ziggy, der Wächter an jeder Firewall, erklärt, wer mit wem spricht und wofür jeder Port gut ist (I). In der Mission kostet ein Tipp von Ziggy fünf Sekunden TTL.
 
+Der Real Game Mode spielt in einem tiefen Kanal in der Oberfläche eines riesigen Monolithen, am Himmel darüber tobt eine Raumschlacht. Mit R steigst du in einen Gleiter und wieder aus. **Kanalflug starten** ist die große Mission: drei Firewalls zu Fuß, dann der Flug durch den Kanal, vorbei an Balken, Spam-Kanonen und Bugs, durch den freigegebenen Port von sechs weiteren Firewalls, und am Ende der Schuss, der den Netzwerkstecker in den richtigen Port am Core bringt. WASD steuert, die Leertaste schießt, Umschalt gibt Schub, Q und E rollen. Ein falscher Port kostet einen von drei Schilden.
+
 Die Szene braucht WebGL. Ohne WebGL öffnet sich eine einfachere Fassung des Rundgangs ohne Mission.
 
 Der ASCII-Weihnachtsbaum steht auf der Startseite. Der Grinch-Modus blendet ihn aus. Bei reduzierter Bewegung bleibt der Baum statisch.

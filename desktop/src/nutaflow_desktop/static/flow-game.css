@@ -107,3 +107,30 @@ body.walk.game .tools #realMode[aria-pressed=true]{color:#101314;background:#ffb
 /* The question blocks carry the ports, so the card stays small. */
 body.real:not(.mission) :is(#gameCard .game-ports,#heightKey){display:none}
 main:has(#gameToast.on) #instructions{visibility:hidden}
+
+/* In flight: target computer, radio, flashes and the story before the first run */
+.game-buttons button[hidden]{display:none}
+#gameComputer{position:static;display:none;width:270px;height:177px;margin:2px 0;background:#0d1006;border:1px solid #6b5520;border-radius:5px}
+body.mission.flying #gameComputer{display:block}
+body.mission.flying #gameCard{width:270px;max-width:none;box-sizing:content-box}
+body.mission.flying .game-ask{display:none}
+body.flying #gameToast{top:58px;bottom:auto}
+body.finale :is(#gameCard,#gameStats,#tour){opacity:0;transition:opacity .3s}
+body.finale #gameRadio{bottom:14px}
+#gameRadio{position:absolute;left:14px;bottom:68px;display:flex;align-items:center;gap:11px;max-width:min(430px,60%);padding:7px 14px 7px 9px;background:var(--glass);border:1px solid #c25a41;border-radius:8px;opacity:0;transform:translateX(-12px);transition:opacity .2s,transform .2s}
+#gameRadio.on{opacity:1;transform:none}
+#gameRadio svg{width:38px;height:38px;flex:none}
+#gameRadio p{margin:0;font-size:14px;line-height:1.35}
+#gameFlash{position:absolute;inset:0;opacity:0}
+#gameFlash.on{animation:game-flash .55s ease-out}
+@keyframes game-flash{from{opacity:.85}to{opacity:0}}
+#gameStory{position:absolute;inset:0;overflow:hidden;perspective:340px;perspective-origin:50% 30%;pointer-events:none}
+#gameStory div{position:absolute;left:50%;top:100%;width:min(560px,78%);transform-origin:50% 0;transform:translateX(-50%) rotateX(24deg) translateY(calc(var(--roll,0)*-1500px));color:#ffd873;text-align:center;font-size:25px;line-height:1.42;font-weight:650}
+#gameStory h2{margin:0;font:700 24px "Red Hat Mono",ui-monospace,monospace}
+#gameStory h3{margin:6px 0 26px;font-size:42px;line-height:1.1;text-transform:uppercase}
+#gameStory p{margin:0 0 26px;text-align:justify;hyphens:auto}
+#game #gameStory button{position:absolute;right:14px;bottom:14px;color:#eef1f1;background:var(--glass);border-color:var(--line)}
+body.flying #gameCard .game-ports,body:has(#gameStory:not([hidden])) :is(#gameCard,#gameStats,#tour,#gameCount){display:none}
+@media(max-width:900px){#gameComputer{width:198px;height:130px}body.mission.flying #gameCard{width:198px}}
+@media(max-width:540px){#gameRadio{left:8px;bottom:104px;max-width:78%}#gameStory div{font-size:18px}#gameStory h3{font-size:28px}}
+@media(prefers-reduced-motion:reduce){#gameFlash.on{animation:none}#gameRadio{transition:none}#gameStory div{top:12px;transform:translateX(-50%);font-size:18px}}
