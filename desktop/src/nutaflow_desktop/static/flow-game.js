@@ -616,8 +616,13 @@ export function createGame(page){
     box(group,lamp(stop.color),0,WALL+.28,0,WIDE*2+1,.07,.25)
     const fields = stop.doors.map(door=>{
       const frame = mission?'#dfe7ea':stop.color
-      for(const side of [-1,1]) box(group,lamp(frame,1.2),door.u+side*(door.w/2+.04),DOOR/2,0,.12,DOOR,.86)
-      box(group,lamp(frame,1.2),door.u,DOOR+.04,0,door.w+.2,.12,.86)
+      // Dark lining with a thin light in front. The camera passes close by, a glowing lining would fill the screen.
+      for(const side of [-1,1]){
+        box(group,metal('#2a3034'),door.u+side*(door.w/2+.04),DOOR/2,0,.12,DOOR,.8)
+        box(group,lamp(frame,1.2),door.u+side*(door.w/2+.05),DOOR/2,.41,.12,DOOR,.04)
+      }
+      box(group,metal('#2a3034'),door.u,DOOR+.04,0,door.w+.2,.12,.8)
+      box(group,lamp(frame,1.2),door.u,DOOR+.05,.41,door.w+.22,.12,.04)
       const field = new T.Mesh(new T.PlaneGeometry(door.w,DOOR),fieldMaterial(mission?'#8fb4c4':stop.color,time))
       field.position.set(door.u,DOOR/2,0)
       field.userData.own = true

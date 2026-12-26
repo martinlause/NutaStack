@@ -32,7 +32,7 @@ body.walk.game #speed,body.walk.game #simulation{visibility:hidden;width:0;paddi
 #gameDots .now{background:#eef1f1}
 #gameDots .right{background:#4ee08a}
 #gameDots .late{background:#ffbb58}
-#gameToast{position:absolute;left:50%;top:27%;transform:translate(-50%,8px);display:grid;justify-items:center;gap:3px;max-width:80%;text-align:center;padding:9px 18px;background:var(--glass);border:1px solid var(--tone,#fff);border-radius:6px;opacity:0;transition:opacity .2s,transform .2s}
+#gameToast{position:absolute;left:50%;bottom:76px;transform:translate(-50%,8px);display:grid;justify-items:center;gap:3px;max-width:80%;text-align:center;padding:9px 18px;background:var(--glass);border:1px solid var(--tone,#fff);border-radius:6px;opacity:0;transition:opacity .2s,transform .2s}
 #gameToast.on{opacity:1;transform:translate(-50%,0)}
 #gameToast b{color:var(--tone);font:700 17px "Red Hat Mono",ui-monospace,monospace}
 #gameToast span{font-size:13px;color:#c6ced1}
