@@ -20,6 +20,7 @@ html[data-shell=side] .stack-navigation {
 .side-head {display:flex; flex:none; padding:14px 10px 10px 18px}
 .side-brand {display:flex; align-items:center; gap:10px; flex:1; min-width:0; min-height:36px; font:650 18px/1.2 var(--suite-font)}
 .side-brand .stack-icon {width:22px; height:22px}
+.side-brand small {display:block; font:500 12px/1.2 var(--suite-mono); color:var(--suite-muted)}
 html[data-suite]:not([data-grinch]) .side-brand .stack-icon {color:var(--suite-ok); overflow:visible}
 .stack-navigation :is(.side-slim,.side-manage,.side-new,.side-toggle,.side-menu,.side-quick) {
   display:grid; place-items:center; flex:none; width:34px; height:34px; padding:0; border-radius:var(--suite-radius); color:var(--suite-muted);

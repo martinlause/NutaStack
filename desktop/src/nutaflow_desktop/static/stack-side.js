@@ -265,6 +265,9 @@
       const link = el('a', 'side-brand', icons('NutaStack'), el('span', '', 'NutaStack'));
       link.href = '/';
       if (!tool) link.setAttribute('aria-current', 'page');
+      // A test build names itself, so it is not mistaken for the installed release.
+      const [release, build] = (parts.version?.querySelector('.stack-version-number')?.textContent || '').split('-preview.');
+      if (build) link.lastChild.append(el('small', '', `${release} Preview ${build}`));
       return link;
     };
     const menu = button('side-menu', ['Navigation', 'Navigation'], icon('menu'));
