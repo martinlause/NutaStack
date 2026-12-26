@@ -9,7 +9,7 @@ Getestet ist die Installation mit Ubuntu 24.04. Eine VM mit Ubuntu 24.04 geht ge
 In der Proxmox-Oberfläche:
 
 1. Beim Speicher `local` unter **CT-Templates → Templates** die Vorlage `ubuntu-24.04-standard` laden.
-2. **Erstelle CT** wählen: Hostname `nutastack`, ein Passwort, 8 GB Disk, 2 Kerne, 2048 MB Speicher, Netzwerk mit DHCP oder einer festen Adresse.
+2. **Erstelle CT** wählen: Hostname `nutastack`, ein Passwort, 8 GB Disk, 2 Kerne, 1024 MB Speicher, Netzwerk mit DHCP oder einer festen Adresse.
 3. **Unprivilegierter Container** und **Nesting** bleiben eingeschaltet. Ubuntu braucht Nesting für seine Dienste.
 4. Unter **Optionen → Beim Booten starten** den Autostart einschalten und den Container starten.
 
@@ -21,7 +21,7 @@ vorlage=$(pveam available --section system | awk '/ubuntu-24.04-standard/ {print
 pveam download local "$vorlage"
 id=$(pvesh get /cluster/nextid)
 pct create "$id" "local:vztmpl/$vorlage" --hostname nutastack --unprivileged 1 --features nesting=1 \
-  --cores 2 --memory 2048 --rootfs local-lvm:8 --net0 name=eth0,bridge=vmbr0,ip=dhcp --onboot 1 --start 1
+  --cores 2 --memory 1024 --rootfs local-lvm:8 --net0 name=eth0,bridge=vmbr0,ip=dhcp --onboot 1 --start 1
 pct enter "$id"
 ```
 

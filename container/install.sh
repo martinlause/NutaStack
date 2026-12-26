@@ -10,6 +10,8 @@
 set -euo pipefail
 # "pct exec" can pass a shorter search path.
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# The service user has to read the program, whatever the caller has set.
+umask 022
 
 # Inside a function, so a download that breaks off never runs half a script.
 main() {
