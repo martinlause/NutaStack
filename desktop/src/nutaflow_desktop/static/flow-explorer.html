@@ -189,6 +189,7 @@ body.walk footer,body.walk #detail{display:block}
       <button id="reset">↺</button>
       <button id="speed">1×</button>
       <button id="motion"></button>
+      <button id="realMode" class="play"></button>
       <button id="firstPerson" class="play"></button>
       <button id="sound" class="play"></button>
       <button id="full" class="play"></button>
@@ -1192,7 +1193,7 @@ canvas.onpointermove=e=>{
     if(mode==='walk'){
       const hit=tour.pick(e.offsetX,e.offsetY)
       canvas.style.cursor=hit?'pointer':'grab'
-      canvas.title=hit?hit.a.name+' → '+hit.b.name+' · '+[...hit.ports].join(', '):''
+      canvas.title=hit?.text||(hit?hit.a.name+' → '+hit.b.name+' · '+[...hit.ports].join(', '):'')
     }else if(grouped()){
       const hit=hitAt(e.offsetX,e.offsetY)
       canvas.style.cursor=hit?'pointer':'grab'
@@ -1225,7 +1226,8 @@ function release(e){
   if(e.type==='pointerup' && drag&&!drag.moved&&grouped()){
     if(mode==='walk'){
       const b=tour.pick(e.offsetX,e.offsetY)
-      if(b)visit(b)
+      if(b?.run)b.run()
+      else if(b)visit(b)
       drag=null
       return
     }
@@ -1828,7 +1830,7 @@ async function loadGame(){
       t,main:document.querySelector('main'),classic,endpoint,channels,show,
       rows:()=>rows,bundles:()=>bundles,active:()=>activeBundle,dragging:()=>Boolean(drag),
       colorOf:r=>catalog.get(productId(r)).color,
-      direction:classic.direction,go:classic.go,openMap:classic.openMap,close:()=>switchView('overview'),
+      openRule:()=>$('open').click(),direction:classic.direction,go:classic.go,openMap:classic.openMap,close:()=>switchView('overview'),
       lost(){tour=classic;showGame('failed');if(mode==='walk')filter(rows.indexOf(selected))}
     })
     showGame('ready')

@@ -508,6 +508,7 @@ def create_app(
         return HTMLResponse(path.read_text(encoding="utf-8"), headers={"Cache-Control": "no-cache"})
 
     @app.get("/nutaflow/3d/flow-game.js")
+    @app.get("/nutaflow/3d/flow-guide.js")
     @app.get("/nutaflow/3d/flow-game.css")
     @app.get("/nutaflow/3d/three.min.js")
     async def flow_game(request: Request) -> Response:

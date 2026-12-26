@@ -2,15 +2,19 @@
 // Exploring opens every gate. In a mission the player has to find the port that the rule allows.
 // flow-explorer.html loads this file on demand and falls back to its canvas walkthrough without WebGL.
 import * as T from './three.min.js'
+import { createGuide } from './flow-guide.js'
 
 const PITCH = 44            // distance between two gates
 const FLAT = 12             // level ground before and after a gate
-const NARROW = 2.3, WIDE = 8 // half width of the path and of the landing
+const WIDE = 8 // half width of the landing
 const WALL = 5, DOOR = 3.2
 const REACH = 1             // how close the player gets to a wall
 const RACK_S = 6, RACK_U = 6.8
+const GUARD_S = 9, GUARD_U = -4.9
+const BLOCK_S = 4.2, BLOCK_Y = 2.45, HEAD = 1.45
 const RUN = 10, SPRINT = 15, JUMP = 8.6, GRAVITY = 23
 const BEAM = 4.2           // two beams, far enough apart to land between them
+const HINT = 5              // seconds a hint costs
 const LENGTH = 10, SHIELDS = 3, TTL = 45, REFILL = 6
 const INK = '#eef1f1', RED = '#ff4d3d', GREEN = '#4ee08a'
 const TINTS = [['internet','#ffbb58'],['unknown','#c6b8fb']]
@@ -108,7 +112,10 @@ function createSound(){
     deny:()=>{note(190,90,.3,'sawtooth',.6);note(95,60,.35,'square',.35)},
     hit:()=>note(320,80,.2,'square',.45),
     boost:()=>note(180,900,.4,'sawtooth',.3),
-    fall:()=>note(500,60,.55,'sine',.9),
+    fall:()=>note(900,90,.9,'sine',.9),
+    block:()=>{note(330,330,.06,'square',.4);note(660,990,.14,'square',.35,.06)},
+    stomp:()=>{note(420,140,.1,'square',.5);note(300,700,.12,'triangle',.7,.07)},
+    talk:()=>[0,.07,.15].forEach((d,i)=>note([420,520,460][i],[480,470,540][i],.06,'square',.22,d)),
     tick:last=>note(last?880:440,last?880:440,last?.35:.12,'sine',.9),
     win:()=>chord([523,659,784,1047,1319],.1,.4),
     lose:()=>chord([392,330,262,196],.14,.35)
@@ -210,7 +217,14 @@ export function createGame(page){
   const renderer = new T.WebGLRenderer({canvas:surface,antialias:true,powerPreference:'high-performance'})
   renderer.toneMapping = T.NeutralToneMapping
   renderer.toneMappingExposure = 1.15
+  // Real Game Mode: the player can fall, hits question blocks and bugs, and Ziggy explains the rules.
+  // Without it the walkthrough stays a calm tour.
+  let real = false
+  try { real = localStorage.getItem('nutaflow_walk_real')==='on' } catch { /* Storage can be disabled. */ }
+  const narrow = () => real?2.7:2.3      // half width of the path
+  const side = () => WIDE+(real?2.2:.3)  // half width of the wall. Wider than the ground, so nobody jumps around it.
   const sound = createSound()
+  const guide = createGuide(t)
   const scene = new T.Scene()
   scene.background = fogUniforms.fogColor.value
   scene.fog = new T.Fog(fogUniforms.fogColor.value,fogUniforms.fogNear.value,fogUniforms.fogFar.value)
@@ -423,7 +437,11 @@ export function createGame(page){
 
   let stops = [], mission = null
   const chunks = new Map()
-  const seen = new Set()
+  const seen = new Set(), found = new Set()
+  let coins = 0, walkTime = 0
+  const where = new T.Vector3()
+  // Ports in the order of their number, services without a number first
+  const portsOf = link => [...link.ports].sort((a,b)=>(parseChannel(a)?.from??0)-(parseChannel(b)?.from??0)||a.localeCompare(b))
   const pathKey = b => JSON.stringify([b.a.id,b.b.id])
   const bendAt = i => 11*Math.sin(i*1.73)
   const lastS = () => (stops.length-1)*PITCH
@@ -437,7 +455,8 @@ export function createGame(page){
   const centre = s => s<0 ? bendAt(0) : blend(s,i=>stops[i].x)
   const height = s => s<0 ? levelAt(0) : blend(s,levelAt)
   const gateNear = s => clamp(Math.round(s/PITCH),0,stops.length-1)
-  const half = s => WIDE+(NARROW-WIDE)*smooth((Math.abs(s-gateNear(s)*PITCH)-8.5)/3.5)
+  const half = s => WIDE+(narrow()-WIDE)*smooth((Math.abs(s-gateNear(s)*PITCH)-8.5)/3.5)
+  const offDeck = (s,u) => real&&(s<START-.6||s>endS()+.6||Math.abs(u)>half(s)+.12)
   const inGap = s => {
     const ramp = stops[Math.floor(s/PITCH)]?.ramp
     return ramp?.kind==='gap' && Math.abs(s-ramp.at)<2
@@ -506,14 +525,14 @@ export function createGame(page){
     }
     const ramp = stop.ramp, moving = {}
     if(ramp){
-      const y = height(ramp.at), x = centre(ramp.at)
+      const y = ramp.at?height(ramp.at):0, x = ramp.at?centre(ramp.at):0
       if(ramp.kind==='gap'){
-        for(const end of [-2,2]) box(group,lamp(RED,1.6),centre(ramp.at+end),height(ramp.at+end)+.03,-(ramp.at+end*1.06),NARROW*2-.3,.04,.12)
+        for(const end of [-2,2]) box(group,lamp(RED,1.6),centre(ramp.at+end),height(ramp.at+end)+.03,-(ramp.at+end*1.06),narrow()*2-.3,.04,.12)
       }
       if(ramp.kind==='beams') for(const d of [-BEAM,BEAM]){
         const s = ramp.at+d
-        box(group,lamp(RED,2),centre(s),height(s)+.5,-s,NARROW*2,.09,.09)
-        for(const side of [-1,1]) box(group,metal('#3a4246'),centre(s)+side*NARROW,height(s)+.35,-s,.26,.7,.36)
+        box(group,lamp(RED,2),centre(s),height(s)+.5,-s,narrow()*2,.09,.09)
+        for(const side of [-1,1]) box(group,metal('#3a4246'),centre(s)+side*narrow(),height(s)+.35,-s,.26,.7,.36)
       }
       if(ramp.kind==='sweep'){
         moving.sweep = new T.Group()
@@ -524,18 +543,40 @@ export function createGame(page){
         group.add(moving.sweep)
       }
       const p = stop.pad
-      const pad = box(group,lamp('#ffbb58',.85),centre(p),height(p)+.04,-p,2.4,.05,1.8)
-      pad.rotation.x = Math.atan2(height(p+1)-height(p-1),2)
+      if(p!=null){
+        const pad = box(group,lamp('#ffbb58',.85),centre(p),height(p)+.04,-p,2.4,.05,1.8)
+        pad.rotation.x = Math.atan2(height(p+1)-height(p-1),2)
+      }
+      moving.bugs = stop.bugs.map(()=>{
+        const bug = makeBug()
+        group.add(bug)
+        return bug
+      })
       moving.bits = stop.bits.map(bit=>{
         const mesh = new T.Mesh(bitShape,lamp('#ffd873',1.05))
-        mesh.position.set(centre(bit.s)+bit.u,bit.y,-bit.s)
+        mesh.position.set(centre(bit.s)+bit.u,height(bit.s)+bit.h,-bit.s)
         mesh.visible = !bit.taken
         group.add(mesh)
         return mesh
       })
-      if(i===stops.length-1){
+      if(i===stops.length-1&&mission&&!real){
         moving.goal = new T.Mesh(new T.TorusGeometry(2.3,.16,14,60),lamp(GREEN,1.7))
         moving.goal.position.set(centre(endS()-5),height(endS())+2.2,-(endS()-5))
+        group.add(moving.goal)
+      }
+      if(i===stops.length-1&&mission&&real){
+        // A pole with a flag, like at the end of a level
+        const s = endS()-5
+        moving.goal = new T.Group()
+        moving.goal.position.set(centre(s),height(s),-s)
+        box(moving.goal,metal('#4a5459'),0,.2,0,1,.4,1)
+        box(moving.goal,metal('#dfe7ea',.3,.5),0,3.4,0,.13,6.4,.13)
+        const knob = new T.Mesh(bitShape,lamp('#ffd873',1.05))
+        knob.position.y = 6.8
+        const flag = plate('ACK',1.5,2.4,{color:'#101314',background:GREEN,border:GREEN,size:80})
+        flag.material.side = T.DoubleSide
+        flag.position.set(1.28,5.6,0)
+        moving.goal.add(knob,flag)
         group.add(moving.goal)
       }
     }
@@ -554,6 +595,7 @@ export function createGame(page){
       globe.position.y = 2.1
       globe.name = 'globe'
       const core = new T.Mesh(sphereShape,metal('#4a3216',.6,.1))
+      core.scale.setScalar(1.38)
       globe.add(core)
       base.add(globe)
     }else{
@@ -570,14 +612,96 @@ export function createGame(page){
     base.add(caption)
     group.add(base)
   }
+  // One question block for every port
+  const askFace = (()=>{
+    const canvas = document.createElement('canvas'), g = canvas.getContext('2d')
+    canvas.width = canvas.height = 128
+    g.fillStyle = '#eda72c'
+    g.fillRect(0,0,128,128)
+    g.strokeStyle = '#8a5410'
+    g.lineWidth = 8
+    g.strokeRect(4,4,120,120)
+    g.fillStyle = '#8a5410'
+    for(const [x,y] of [[18,18],[110,18],[18,110],[110,110]]) g.fillRect(x-5,y-5,10,10)
+    g.font = `800 92px ${mono}`
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillText('?',68,73)
+    g.fillStyle = '#fff8e2'
+    g.fillText('?',64,69)
+    const map = new T.CanvasTexture(canvas)
+    map.colorSpace = T.SRGBColorSpace
+    return new T.MeshStandardMaterial({map,roughness:.5,emissive:'#eda72c',emissiveMap:map,emissiveIntensity:.35})
+  })()
+  function makeBlock(group,block){
+    const mesh = new T.Group(), used = new T.Group()
+    mesh.position.set(block.u,BLOCK_Y+.5,BLOCK_S)
+    const ask = box(mesh,askFace,0,0,0,1,1,1)
+    box(used,metal('#59646a',.6,.4),0,0,0,1,1,1)
+    const label = plate(block.port,.5,1.42,{size:60})
+    label.position.z = .53
+    used.add(label)
+    mesh.add(used)
+    mesh.userData = {ask,used}
+    group.add(mesh)
+    return mesh
+  }
+  const roundShape = new T.RoundedBoxGeometry(1,1,1,4,.18)
+  const domeShape = new T.SphereGeometry(.5,20,10,0,Math.PI*2,0,Math.PI/2)
+  function part3(parent,shape,material,x,y,z,w,h,d){
+    const mesh = new T.Mesh(shape,material)
+    mesh.position.set(x,y,z)
+    mesh.scale.set(w,h,d)
+    parent.add(mesh)
+    return mesh
+  }
+  // Ziggy is made of the same bricks as the wall.
+  function makeGuard(group){
+    const guard = new T.Group(), brick = metal('#c25a41',.8,.05), dark = metal('#2a3034')
+    part3(guard,roundShape,brick,0,.82,0,1.05,1.1,.8)
+    for(const y of [.62,.98]) box(guard,metal('#8f3627',.9,0),0,y,0,1.06,.035,.81)
+    part3(guard,domeShape,metal('#ffbb58',.35,.3),0,1.33,0,1.2,.75,1)
+    box(guard,metal('#e09a34',.4,.3),0,1.34,.1,1.25,.07,1.15)
+    for(const side of [-1,1]){
+      part3(guard,sphereShape,metal('#f6f4ee',.4,0),side*.2,1.06,.38,.11,.13,.07)
+      part3(guard,sphereShape,dark,side*.18,1.05,.47,.045,.06,.03)
+      part3(guard,roundShape,dark,side*.27,.12,.05,.34,.24,.5)
+    }
+    box(guard,dark,0,.74,.41,.3,.05,.03)
+    const arm = new T.Group()
+    arm.position.set(.55,.95,0)
+    part3(arm,roundShape,brick,0,-.28,0,.2,.6,.24)
+    const shield = part3(guard,roundShape,metal('#7fd8ff',.35,.3),-.66,.68,.2,.14,.72,.6)
+    box(shield,lamp('#ffffff',1),-.52,0,0,.1,.5,.14)
+    const mark = sign('?',.62,{color:'#ffbb58',size:64})
+    mark.position.y = 2.25
+    guard.add(arm,mark)
+    guard.position.set(GUARD_U,0,GUARD_S)
+    guard.scale.setScalar(1.15)
+    guard.userData = {arm,mark}
+    group.add(guard)
+    return guard
+  }
+  function makeBug(){
+    const bug = new T.Group(), shell = metal('#a93bb5',.45,.1), dark = metal('#1d2225')
+    part3(bug,domeShape,shell,0,.22,0,1.15,1.15,1.05)
+    box(bug,dark,0,.24,0,1.1,.08,1)
+    for(const side of [-1,1]){
+      part3(bug,sphereShape,metal('#f6f4ee',.4,0),side*.2,.45,.42,.11,.12,.06)
+      part3(bug,sphereShape,dark,side*.17,.43,.49,.05,.06,.03)
+      box(bug,dark,side*.2,.62,.44,.24,.06,.05).rotation.z = side*.45
+      for(const z of [-.25,.25]) box(bug,dark,side*.42,.1,z,.2,.2,.16)
+    }
+    return bug
+  }
   const globeShape = new T.WireframeGeometry(new T.SphereGeometry(1.45,14,9))
-  const sphereShape = new T.SphereGeometry(1.38,24,16)
+  const sphereShape = new T.SphereGeometry(1,24,16)
 
   const brickShape = new T.BoxGeometry(1,.46,.7)
   const brickColors = ['#a8432f','#b94f38','#9c3d2c','#c25a41','#8f3627'].map(c=>new T.Color(c))
   const brickMaterial = new T.MeshStandardMaterial({color:'#fff',roughness:.85})
   function bricks(group,doors){
-    const spots = [], end = WIDE+.3
+    const spots = [], end = side()
     for(let row=0;row<WALL*2;row++){
       // The openings split the lower rows into piers. Every other row is shifted by half a brick.
       let from = -end
@@ -612,8 +736,8 @@ export function createGame(page){
     group.add(landing)
     group.position.set(stop.x,stop.level,-g)
     bricks(group,stop.doors)
-    box(group,metal('#3a4246'),0,WALL+.12,0,WIDE*2+1,.24,1)
-    box(group,lamp(stop.color),0,WALL+.28,0,WIDE*2+1,.07,.25)
+    box(group,metal('#3a4246'),0,WALL+.12,0,side()*2+.4,.24,1)
+    box(group,lamp(stop.color),0,WALL+.28,0,side()*2+.4,.07,.25)
     const fields = stop.doors.map(door=>{
       const frame = mission?'#dfe7ea':stop.color
       // Dark lining with a thin light in front. The camera passes close by, a glowing lining would fill the screen.
@@ -635,6 +759,8 @@ export function createGame(page){
     const {a,b} = stop.link
     rack(group,a,-RACK_U,RACK_S,tintOf(a,false))
     rack(group,b,RACK_U,-RACK_S,tintOf(b,true))
+    const guard = real?makeGuard(group):null
+    const blocks = stop.blocks?.map(block=>makeBlock(group,block))
     const parcels = []
     if(!mission||stop.solved){
       const u = stop.doors.find(d=>d.right).u
@@ -654,7 +780,7 @@ export function createGame(page){
     scene.add(group)
     const globes = []
     group.traverse(node=>{ if(node.name==='globe') globes.push(node) })
-    return {group,fields,parcels,globes}
+    return {group,fields,parcels,globes,guard,blocks}
   }
   function dropChunks(){
     for(const chunk of chunks.values()){ discard(chunk.station.group); discard(chunk.ramp.group) }
@@ -685,7 +811,7 @@ export function createGame(page){
   const view = {yaw:0,y:0,fov:62,shake:0,first:false}
   let zoom = 1, acc = 0, last = 0, idle = 0, stale = true, jumpAsked = 0, tangentYaw = 0
   function placeAt(s){
-    Object.assign(player,{s,u:0,y:height(s),vs:0,vu:0,vy:0,grounded:true,heading:0,boost:0,hurt:0})
+    Object.assign(player,{s,u:0,y:height(s),vs:0,vu:0,vy:0,grounded:true,heading:0,boost:0,hurt:0,falling:false})
     game.angle = 0
     game.horizon = .44
     view.yaw = tangent(s)
@@ -721,8 +847,8 @@ export function createGame(page){
     }
     sound.wake()
     keys.clear()
-    mission = {phase:'count',count:2.4,ttl:TTL,shields:SHIELDS,score:0,streak:0,bestStreak:0,bits:0,first:0,elapsed:0,log:[],paused:false}
-    const kinds = shuffle(['gap','beams','sweep'])
+    mission = {phase:'count',count:2.4,ttl:TTL,shields:SHIELDS,score:0,streak:0,bestStreak:0,flag:0,first:0,elapsed:0,log:[],paused:false}
+    const kinds = shuffle(real?['gap','beams','sweep','bugs']:['gap','beams','sweep'])
     stops = questions.map(({link,answer,options},i)=>({
       link,answer,x:bendAt(i),level:3,
       color:page.colorOf(page.rows()[link.indices[0]]),
@@ -732,23 +858,21 @@ export function createGame(page){
     // A gap uphill could not be jumped, so those ramps lead gently down.
     stops.forEach((stop,i)=>{
       if(!i) return
-      const change = kinds[(i-1)%3]==='gap'?-2.5*Math.random():(1.5+2.5*Math.random())*(Math.random()<.35?-1:1)
+      const change = kinds[(i-1)%kinds.length]==='gap'?-2.5*Math.random():(1.5+2.5*Math.random())*(Math.random()<.35?-1:1)
       stop.level = clamp(stops[i-1].level+change,0,12)
     })
     stops.forEach((stop,i)=>{
       const from = i*PITCH+FLAT
-      const kind = i===stops.length-1?'none':kinds[i%3]
+      const kind = i===stops.length-1?'none':kinds[i%kinds.length]
       stop.ramp = {kind,at:from+11}
-      stop.pad = from+(kind==='gap'?4.5:kind==='none'?-90:17)
-      stop.bits = kind==='none'?[]:[0,1,2,3,4].map(k=>{
-        const s = from+6+k*2.5
-        const arc = kind==='gap'?Math.max(0,1.6-Math.abs(s-stop.ramp.at)*.35):0
-        return {s,u:kind==='gap'?0:Math.sin(i*2+k*.9)*1.3,y:height(s)+.75+arc,taken:false}
-      })
+      stop.pad = kind==='gap'?from+4.5:kind==='none'?null:from+18
+      fill(stop,i,kind)
     })
     dropChunks()
     placeAt(-14)
+    hush()
     document.body.classList.add('mission')
+    askButton()
     panel(null)
     $('gameToast').classList.remove('on')
     showQuestion()
@@ -756,6 +880,16 @@ export function createGame(page){
     sound.tick(false)
     $('scene').focus({preventScroll:true})
     stale = true
+  }
+  // Coins and bugs on the ramp after a gate
+  function fill(stop,i,kind){
+    const from = i*PITCH+FLAT, at = from+11
+    stop.bits = i===stops.length-1?[]:[0,1,2,3,4].map(k=>{
+      const s = from+6+k*2.5
+      const arc = kind==='gap'?Math.max(0,1.6-Math.abs(s-at)*.35):0
+      return {s,u:kind==='gap'?0:Math.sin(i*2+k*.9)*1.3,h:.75+arc,taken:false}
+    })
+    stop.bugs = kind==='bugs'?[-BEAM,BEAM].map((d,k)=>({s:at+d,phase:k*2+i,flat:0})):[]
   }
   const currentGate = () => stops.findIndex(stop=>!stop.solved)
   function answer(i,k){
@@ -805,15 +939,150 @@ export function createGame(page){
   }
   function hit(){
     if(player.hurt>0) return
-    mission.ttl -= 3
+    if(mission) mission.ttl -= 3
     knock(-8)
     sound.hit()
     burst(centre(player.s)+player.u,player.y+.8,-player.s,RED,16)
-    toast('TTL −3',RED)
+    toast(mission?'TTL −3':t('Autsch!','Ouch!'),RED)
   }
+  // The packet fell off the path and starts again at the last safe spot.
+  function resend(){
+    const g = gateNear(player.s), rest = player.s-g*PITCH
+    const passed = rest>-1&&(!mission||stops[g].solved)
+    placeAt(Math.max(START+3,Math.abs(rest)<FLAT+2?g*PITCH+(passed?3:-11):Math.floor(player.s/PITCH)*PITCH+FLAT-3))
+    burst(centre(player.s),player.y+.8,-player.s,'#7ff5e2',18)
+    if(mission) mission.ttl -= 5
+    const udp = !mission&&/^UDP/.test(stops[g].link.channel)
+    toast(mission?'TTL −5':udp?t('UDP: Hat keiner gemerkt.','UDP: nobody noticed.'):t('Paket verloren','Packet lost'),RED,
+      udp?'':t('TCP schickt dich einfach noch mal.','TCP simply sends you again.'))
+  }
+  /* Blocks to hit from below. Each one holds a port of the path. */
+  function hitBlock(){
+    const p = player, i = gateNear(p.s), stop = stops[i], top = stop.level+BLOCK_Y-HEAD
+    if(!stop.blocks||p.y<top||p.y>top+1.4||Math.abs(p.s-(i*PITCH-BLOCK_S))>.85) return
+    const block = stop.blocks.find(b=>Math.abs(b.u-p.u)<.85)
+    if(!block) return
+    if(p.vy>0){
+      block.bump = 1
+      if(!found.has(block.key)){
+        found.add(block.key)
+        coins++
+        burst(stop.x+block.u,stop.level+BLOCK_Y+1.3,-(i*PITCH-BLOCK_S),'#ffd873',12,5)
+      }
+      sound.block()
+      speak(i,block.port)
+    }
+    p.y = top
+    p.vy = Math.min(p.vy,-1.5)
+  }
+  /* Bugs on the ramps. Jumping on one squashes it, touching it throws the player back. */
+  function meet(dt){
+    const p = player
+    walkTime += dt
+    const stop = stops[Math.floor(p.s/PITCH)]
+    if(!stop) return
+    for(const bug of stop.bugs||[]){
+      if(bug.flat) continue
+      const above = p.y-height(bug.s)
+      if(Math.abs(p.s-bug.s)>.85||Math.abs(p.u-bugAt(bug))>.95||above>1.05||above<-.5) continue
+      if(p.vy<-1&&above>.2){
+        bug.flat = 1
+        p.vy = keys.has(' ')?10:7.5
+        p.short = false
+        coins++
+        sound.stomp()
+        burst(centre(bug.s)+bugAt(bug),height(bug.s)+.4,-bug.s,'#c44ad0',14,5)
+        if(mission){ mission.score += 50; showScore() }
+        toast(t('Bug behoben','Bug fixed')+(mission?' · +50':''),GREEN)
+      }else hit()
+    }
+    for(const bit of stop.bits||[]){
+      const y = height(bit.s)+bit.h
+      if(bit.taken||Math.abs(bit.s-p.s)>.8||Math.abs(bit.u-p.u)>.95||Math.abs(y-p.y-.7)>1.1) continue
+      bit.taken = true
+      sound.bit(coins++)
+      burst(centre(bit.s)+bit.u,y,-bit.s,'#ffe08a',7,4)
+      if(mission){
+        mission.score += 10
+        part('#gameScore b').textContent = mission.score
+      }else showPath(page.active())
+    }
+  }
+  const bugAt = bug => Math.sin(walkTime*1.4+bug.phase)*1.5
+
+  /* Ziggy, the guard, explains the path or gives a hint */
+
+  let talking = -1
+  const greeted = new Set()
+  function speak(i,port){
+    const stop = stops[i], text = document.createDocumentFragment()
+    const say = (parent,tag,content,name) => {
+      const node = document.createElement(tag)
+      node.textContent = content
+      if(name) node.className = name
+      parent.append(node)
+      return node
+    }
+    if(mission){
+      if(mission.phase!=='run'||stop.solved) return
+      if(!stop.hinted){ stop.hinted = true; mission.ttl -= HINT; toast(`TTL −${HINT}`,'#ffbb58') }
+      for(const line of guide.hint(stop.row)) say(text,'p',line)
+    }else{
+      const {link} = stop, rows = page.rows()
+      for(const line of guide.route(link,rows)) say(text,'p',line)
+      const ports = portsOf(link)
+      say(text,'h3',ports.length===1?t('Dieser Port ist offen','This port is open'):t(`Diese ${ports.length} Ports sind offen`,`These ${ports.length} ports are open`))
+      for(const name of ports){
+        const item = document.createElement('details'), head = document.createElement('summary')
+        const rules = guide.port(link,name,rows,page.channels)
+        item.name = 'guide-port'
+        item.open = port?name===port:ports.length===1
+        say(head,'b',name)
+        say(head,'span',[...new Set(rules.map(rule=>rule.service))].join(', '))
+        item.append(head)
+        for(const rule of rules){
+          if(rule.about) say(item,'p',rule.about)
+          if(rule.note) say(item,'p',`${t('In der Regel steht','The rule says')}: ${rule.note}`,'note')
+          const more = say(item,'p','','more')
+          say(more,'span',[...rule.products].join(', ')+(rule.reverse?t(' · gilt in beide Richtungen',' · applies in both directions'):''))
+          const open = say(more,'button',t('Zur Regel','Open rule'))
+          open.onclick = () => { page.show(rule.index,name); page.openRule() }
+        }
+        text.append(item)
+      }
+    }
+    greeted.add(pathKey(stop.link))
+    talking = i
+    $('guideText').replaceChildren(text)
+    $('gameGuide').hidden = false
+    $('guideText').scrollTop = 0
+    $('guideText').querySelector('details[open]')?.scrollIntoView({block:'nearest'})
+    stale = true
+  }
+  function hush(){
+    talking = -1
+    $('gameGuide').hidden = true
+  }
+  function ask(){
+    if(!real) return
+    if(talking>=0) hush()
+    else{
+      sound.talk()
+      speak(mission?Math.max(0,currentGate()):clamp(Math.ceil((player.s-3)/PITCH),0,stops.length-1))
+    }
+  }
+  function listen(){
+    if(!real) return
+    if(talking>=0&&(Math.abs(player.s-talking*PITCH)>19||mission&&stops[talking].solved)) hush()
+    if(mission||talking>=0) return
+    const i = gateNear(player.s)
+    if(!greeted.has(pathKey(stops[i].link))&&Math.hypot(player.s-(i*PITCH-GUARD_S),player.u-GUARD_U)<5.6){ sound.talk(); speak(i) }
+  }
+
   function finish(reason){
     if(mission.phase==='over') return
     mission.phase = 'over'
+    hush()
     mission.reason = reason
     keys.clear()
     const done = reason==='delivered'
@@ -833,6 +1102,7 @@ export function createGame(page){
     }
     say('h2',{delivered:t('Paket zugestellt','Packet delivered'),dropped:t('Paket verworfen','Packet dropped'),expired:t('TTL abgelaufen','TTL expired')}[reason])
     say('p',`${mission.score} ${t('Punkte','points')}`+(record?` · ${t('neuer Bestwert','new best')}`:` · ${t('Bestwert','best')} ${best.get()}`),'game-total')
+    if(mission.flag) say('p',t(`Fahnenbonus +${mission.flag}`,`Flag bonus +${mission.flag}`))
     say('p',t(`${mission.first} von ${stops.length} Ports auf Anhieb · beste Serie ${mission.bestStreak} · ${Math.round(mission.elapsed)} Sekunden`,
       `${mission.first} of ${stops.length} ports at first try · best streak ${mission.bestStreak} · ${Math.round(mission.elapsed)} seconds`))
     const list = say('ol','')
@@ -856,6 +1126,8 @@ export function createGame(page){
   function leave(stop){
     mission = null
     document.body.classList.remove('mission')
+    askButton()
+    hush()
     panel(null)
     buildCourse()
     const link = stop&&page.bundles().find(b=>b===stop.link)
@@ -880,18 +1152,61 @@ export function createGame(page){
 
   const hud = $('game')
   hud.innerHTML = `
-    <div id="gameCard"><span class="game-route"></span><span class="game-ask"></span><span class="game-ports"></span><button id="missionStart"></button></div>
+    <div id="gameCard"><span class="game-route"></span><span class="game-ask"></span><span class="game-ports"></span><span class="game-buttons"><button id="guideOpen"></button><button id="missionStart"></button></span></div>
     <div id="gameStats">
       <span id="gameShields"></span><span id="gameTtl"><i>TTL</i><b></b></span>
       <span id="gameScore"><b></b><i></i></span><span id="gameDots"></span>
     </div>
     <div id="gameToast" aria-live="polite"><b></b><span></span></div>
+    <section id="gameGuide" hidden>
+      <header><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="12" width="22" height="17" rx="4" fill="#c25a41"/><path d="M5 21h22M12 25v4M20 25v4" stroke="#8f3627"/><path d="M4 13a12 9 0 0 1 24 0z" fill="#ffbb58"/><circle cx="12" cy="17" r="2.4" fill="#fff"/><circle cx="20" cy="17" r="2.4" fill="#fff"/><circle cx="12.5" cy="17.3" r="1.1"/><circle cx="19.5" cy="17.3" r="1.1"/></svg>
+        <strong></strong><button id="guideClose">×</button></header>
+      <div id="guideText"></div>
+    </section>
     <div id="gameCount" aria-hidden="true"></div>
     <div id="gamePanel" role="dialog" aria-modal="true" hidden><div></div><p></p></div>`
   const part = selector => hud.querySelector(selector)
   $('missionStart').textContent = t('▶ Port-Mission starten','▶ Start port mission')
   $('missionStart').title = t('Finde an jeder Firewall den freigegebenen Port, bevor die TTL abläuft.','Find the allowed port at every firewall before the TTL runs out.')
   $('missionStart').onclick = startMission
+  part('#gameGuide strong').textContent = t('Ziggy, Wächter der Firewall','Ziggy, guard of the firewall')
+  $('gameGuide').setAttribute('aria-label',part('#gameGuide strong').textContent)
+  $('guideClose').title = $('guideClose').ariaLabel = t('Schließen','Close')
+  $('guideClose').onclick = () => { hush(); $('scene').focus({preventScroll:true}) }
+  $('guideOpen').onclick = () => { ask(); $('scene').focus({preventScroll:true}) }
+  // Running goes on while the explanation is open, also after a click into it.
+  $('gameGuide').onkeydown = e => {
+    if(['Enter',' ','Tab'].includes(e.key)) return
+    $('scene').focus({preventScroll:true})
+    if(e.key==='Escape'){ hush(); e.preventDefault() }
+    else game.key(e)
+  }
+  function askButton(){
+    $('guideOpen').hidden = !real
+    $('realMode').setAttribute('aria-pressed',String(real))
+    $('realMode').textContent = 'Real Game Mode'
+    document.body.classList.toggle('real',real)
+    $('realMode').title = t('Mit Herunterfallen, ?-Blöcken, Gegnern und Ziggy, der die Regeln erklärt (G)','With falling, question blocks, enemies and Ziggy, who explains the rules (G)')
+    $('instructions').textContent = t('WASD laufen · Leertaste springen · Umschalt sprinten · ','WASD run · Space jump · Shift sprint · ')+
+      (real?t('I erklärt','I explains'):t('Ziehen zum Umsehen','Drag to look'))
+    $('guideOpen').textContent = mission?t(`Tipp (I) · TTL −${HINT}`,`Hint (I) · TTL −${HINT}`):t('Erklären (I)','Explain (I)')
+  }
+  $('realMode').onclick = switchReal
+  function switchReal(){
+    if(mission) return
+    real = !real
+    try { localStorage.setItem('nutaflow_walk_real',real?'on':'off') } catch { /* Storage can be disabled. */ }
+    sound.wake()
+    if(real) sound.win()
+    hush()
+    buildCourse()
+    placeAt(gateNear(player.s)*PITCH-14)
+    askButton()
+    if(page.active()) showPath(page.active())
+    toast(real?'Real Game Mode':t('Rundgang','Walkthrough'),'#ffbb58',real?t('Vorsicht, Absturzgefahr!','Watch your step!'):'')
+    $('scene').focus({preventScroll:true})
+  }
+  askButton()
   function panel(content,actions=[]){
     const box = $('gamePanel')
     box.hidden = !content
@@ -940,7 +1255,7 @@ export function createGame(page){
   }
   function showPath(b){
     card(b)
-    part('.game-ask').textContent = t(`${pathCount()} von ${page.bundles().length} Pfaden besucht`,`${pathCount()} of ${page.bundles().length} paths visited`)
+    part('.game-ask').textContent = t(`${pathCount()} von ${page.bundles().length} Pfaden besucht`+(real?` · ${coins} Münzen`:''),`${pathCount()} of ${page.bundles().length} paths visited`+(real?` · ${coins} coins`:''))
     const ports = [...b.ports]
     chips([[b.channel,'on'],...ports.filter(name=>name!==b.channel).slice(0,5).map(name=>[name,''])].concat(ports.length>6?[['+'+(ports.length-6),'']]:[]))
     carry(b.channel,page.colorOf(page.rows()[b.row]))
@@ -978,13 +1293,15 @@ export function createGame(page){
   /* One step of the world, 1/120 second */
 
   function blocked(s,u){
+    // Whoever is falling past the deck hits nothing.
+    if(player.y<height(s)-1) return false
     const i = gateNear(s), d = Math.abs(s-i*PITCH)
-    if(d<REACH){
+    if(d<REACH&&Math.abs(u)<side()+.3){
       const door = stops[i].doors.find(door=>Math.abs(u-door.u)<door.w/2-.42)
       if(!door||door.open<.6) return true
     }
     const stopU = side => Math.hypot(u-side*RACK_U,s-(i*PITCH+side*RACK_S))<1.75
-    return stopU(-1)||stopU(1)
+    return stopU(-1)||stopU(1)||real&&Math.hypot(u-GUARD_U,s-(i*PITCH-GUARD_S))<.95
   }
   function step(dt){
     const free = !mission||mission.phase==='run'
@@ -997,11 +1314,11 @@ export function createGame(page){
     p.hurt = Math.max(0,p.hurt-dt)
     const speed = p.boost>0?Math.max(top,21):top
     const steer = p.hurt>.35?0:p.grounded?13:6
-    const ws = (Math.cos(yaw)*f-Math.sin(yaw)*r)/size*speed, wu = (Math.sin(yaw)*f+Math.cos(yaw)*r)/size*speed*.8
+    const ws = (Math.cos(yaw)*f-Math.sin(yaw)*r)/size*speed, wu = (Math.sin(yaw)*f+Math.cos(yaw)*r)/size*speed*(real?.68:.8)
     p.vs = ease(p.vs,ws,steer,dt)
     p.vu = ease(p.vu,wu,steer,dt)
 
-    const s = clamp(p.s+p.vs*dt,START,endS())
+    const s = real?clamp(p.s+p.vs*dt,START-5,endS()+5):clamp(p.s+p.vs*dt,START,endS())
     const g = gateNear(p.s), gate = stops[g]
     if(blocked(s,p.u)&&!blocked(p.s,p.u)){
       if(mission?.phase==='run'&&Math.abs(s-g*PITCH)<REACH&&p.s<g*PITCH&&p.vs>0){
@@ -1011,7 +1328,7 @@ export function createGame(page){
       if(p.vs>0) p.vs = Math.min(p.vs,0)
       else if(p.hurt<=0) p.vs = 0
     }else p.s = s
-    const edge = half(p.s)-.5
+    const edge = real?side()+6:half(p.s)-.5
     const u = clamp(p.u+p.vu*dt,-edge,edge)
     if(blocked(p.s,u)&&!blocked(p.s,p.u)) p.vu = 0
     else p.u = u
@@ -1023,10 +1340,13 @@ export function createGame(page){
       p.vy = JUMP
       p.grounded = false
       p.coyote = jumpAsked = 0
+      p.short = real&&keys.has(' ')
       p.squash = -.22
       sound.jump()
     }
-    const floor = inGap(p.s)?-Infinity:height(p.s)
+    // Letting go of the key early makes a small jump.
+    if(p.short&&!keys.has(' ')&&p.vy>4){ p.vy = 4; p.short = false }
+    const floor = inGap(p.s)||offDeck(p.s,p.u)?-Infinity:height(p.s)
     if(p.grounded&&floor>-Infinity) p.y = floor
     else{
       p.grounded = false
@@ -1040,12 +1360,10 @@ export function createGame(page){
         p.grounded = true
       }
     }
-    if(mission&&p.y<height(p.s)-9){
-      sound.fall()
-      mission.ttl -= 5
-      toast('TTL −5',RED)
-      placeAt(Math.floor(p.s/PITCH)*PITCH+FLAT-3)
-    }
+    if(!p.falling&&p.y<height(p.s)-1.2){ p.falling = true; sound.fall() }
+    if(p.y<height(p.s)-13) resend()
+    if(!p.grounded) hitBlock()
+    if(!mission||mission.phase==='run') meet(dt)
 
     if(f||r||Math.abs(p.vs)>1){
       const goal = Math.atan2(p.vu,p.vs)
@@ -1086,20 +1404,17 @@ export function createGame(page){
       const {kind,at} = stop.ramp, above = p.y-height(p.s)
       if(kind==='beams'&&above<.55&&Math.abs(Math.abs(p.s-at)-BEAM)<.45) hit()
       if(kind==='sweep'&&Math.abs(p.s-at)<.5&&above<2.4&&Math.abs(p.u-sweepAt(stop))<1.15) hit()
-      if(p.grounded&&p.boost<=0&&p.vs>0&&Math.abs(p.s-stop.pad)<1&&Math.abs(p.u)<1.5){
+      if(stop.pad!=null&&p.grounded&&p.boost<=0&&p.vs>0&&Math.abs(p.s-stop.pad)<1&&Math.abs(p.u)<1.5){
         p.boost = kind==='gap'?.75:.9
         sound.boost()
       }
-      for(const bit of stop.bits){
-        if(bit.taken||Math.abs(bit.s-p.s)>.8||Math.abs(bit.u-p.u)>.95||Math.abs(bit.y-p.y-.7)>1.1) continue
-        bit.taken = true
-        sound.bit(m.bits++)
-        m.score += 10
-        burst(centre(bit.s)+bit.u,bit.y,-bit.s,'#ffe08a',7,4)
-        part('#gameScore b').textContent = m.score
-      }
     }
-    if(p.s>endS()-6&&currentGate()<0) finish('delivered')
+    if(p.s>endS()-5.6&&currentGate()<0){
+      // The higher the packet reaches the flag, the better.
+      m.flag = !real?0:Math.round(clamp((p.y-height(p.s))/1.5,0,1)*20)*10
+      m.score += m.flag
+      finish('delivered')
+    }
     else if(m.ttl<=0) finish('expired')
   }
   const sweepAt = stop => Math.sin((mission.elapsed+stop.ramp.at)*1.9)*1.5
@@ -1132,7 +1447,31 @@ export function createGame(page){
         bit.rotation.y = time.value*2.4+k
       })
       if(ramp.sweep) ramp.sweep.position.x = centre(stop.ramp.at)+sweepAt(stop)
-      if(ramp.goal) ramp.goal.rotation.y = time.value*.6
+      if(ramp.goal) ramp.goal.rotation.y = Math.sin(time.value*1.4)*.25
+      ramp.bugs?.forEach((mesh,k)=>{
+        const bug = stop.bugs[k]
+        if(bug.flat) bug.flat += dt
+        mesh.visible = !bug.flat||bug.flat<1.5
+        mesh.position.set(centre(bug.s)+(bug.flat?mesh.position.x-centre(bug.s):bugAt(bug)),height(bug.s),-bug.s)
+        mesh.scale.set(bug.flat?1.35:1,bug.flat?.15:1+Math.sin(walkTime*11)*.06,bug.flat?1.35:1)
+        mesh.rotation.z = bug.flat?0:Math.sin(walkTime*11)*.09
+      })
+      if(station.guard){
+        const g = station.guard, dx = x-(stop.x+GUARD_U), dz = -p.s+i*PITCH-GUARD_S, near = Math.hypot(dx,dz)<9
+        g.rotation.y = ease(g.rotation.y,near?Math.atan2(dx,dz):.5,6,dt)
+        g.position.y = still?0:Math.abs(Math.sin(time.value*(talking===i?9:2.2)))*(talking===i?.14:.05)
+        g.userData.arm.rotation.z = near?-2.3+Math.sin(time.value*7)*.35:-.25
+        g.userData.mark.visible = talking!==i
+      }
+      station.blocks?.forEach((mesh,k)=>{
+        const block = stop.blocks[k], known = found.has(block.key)
+        block.bump = Math.max(0,block.bump-dt*4)
+        mesh.position.y = BLOCK_Y+.5+Math.sin(block.bump*Math.PI)*.45
+        mesh.userData.ask.visible = !known
+        mesh.userData.used.visible = known
+        // The camera flies through the row, so near blocks step aside.
+        mesh.visible = lens.position.distanceTo(where.set(stop.x+block.u,stop.level+mesh.position.y,-(i*PITCH-BLOCK_S)))>2.6
+      })
     }
     layHall(p.s)
     layStreaks(p.s)
@@ -1144,6 +1483,8 @@ export function createGame(page){
     const phase = p.stride*1.5
     hero.position.set(x,p.y,-p.s)
     hero.rotation.y = -p.heading
+    // Head over heels past the edge
+    hero.rotation.x = p.falling&&!still?hero.rotation.x-dt*8:0
     feet.forEach((foot,k)=>{
       const swing = Math.sin(phase+k*Math.PI)
       foot.position.z = p.grounded?-swing*.42*pace:.12
@@ -1156,7 +1497,7 @@ export function createGame(page){
     const blink = !still&&time.value%3.7<.12
     for(const part of body.children) if(part.name==='eye') part.scale.y = blink?.03:.17
     hero.visible = !view.first&&!(p.hurt>0&&!still&&Math.floor(p.hurt*18)%2)
-    const under = inGap(p.s)?-99:height(p.s)
+    const under = inGap(p.s)||offDeck(p.s,p.u)?-99:height(p.s)
     shadow.position.set(x,under+.04,-p.s)
     shadow.scale.setScalar(clamp(1.1-(p.y-under)*.18,.35,1.1))
     shadow.visible = !view.first
@@ -1164,7 +1505,7 @@ export function createGame(page){
     // Camera on a soft arm behind the player
     const turn = tangentYaw*.85+game.angle
     view.yaw += Math.atan2(Math.sin(turn-view.yaw),Math.cos(turn-view.yaw))*(1-Math.exp(-7*dt))
-    view.y = p.y<view.y-6?view.y:ease(view.y,p.y,p.grounded?9:4,dt)
+    view.y = p.falling?view.y:ease(view.y,p.y,p.grounded?9:4,dt)
     const tilt = clamp((game.horizon-.44)*3.2,-1.3,1.3)
     const sin = Math.sin(view.yaw), cos = Math.cos(view.yaw)
     const wantFov = clamp(62/Math.sqrt(zoom),38,86)+(still?0:Math.max(0,Math.hypot(p.vs,p.vu)-SPRINT)*1.6)
@@ -1192,7 +1533,9 @@ export function createGame(page){
         lens.position.x += Math.sin(now()*61)*view.shake*.16
         lens.position.y += Math.sin(now()*47)*view.shake*.16
       }
-      lens.lookAt(x+sin*4,view.y+1.35+tilt,-p.s-cos*4)
+      // While falling the camera stays up and looks after the player.
+      const drop = p.falling?clamp(view.y-p.y,0,12):0
+      lens.lookAt(x+sin*4,view.y+1.35+tilt-drop,-p.s-cos*4)
     }
     view.shake = ease(view.shake,0,7,dt)
     if(Math.abs(lens.fov-view.fov)>.01){ lens.fov = view.fov; lens.updateProjectionMatrix() }
@@ -1238,10 +1581,16 @@ export function createGame(page){
 
   function buildCourse(){
     dropChunks()
-    stops = page.bundles().map((b,i)=>({
-      link:b,x:bendAt(i),get level(){return b.level},get color(){return page.colorOf(page.rows()[b.row])},
-      doors:[{u:0,w:4.4,get label(){return b.channel+(b.ports.size>1?`  +${b.ports.size-1}`:'')},right:true,open:0,wanted:0}]
-    }))
+    stops = page.bundles().map((b,i)=>{
+      const ports = portsOf(b).slice(0,9)
+      return {
+        link:b,x:bendAt(i),get level(){return b.level},get color(){return page.colorOf(page.rows()[b.row])},
+        doors:[{u:0,w:4.4,get label(){return b.channel+(b.ports.size>1?`  +${b.ports.size-1}`:'')},right:true,open:0,wanted:0}],
+        blocks:!real?null:ports.map((port,k)=>({port,u:(k-(ports.length-1)/2)*1.6,bump:0,key:pathKey(b)+port})),
+        ramp:real?{kind:'none'}:null,pad:null
+      }
+    })
+    if(real) stops.forEach((stop,i)=>fill(stop,i,i%2===0&&i<stops.length-1?'bugs':'none'))
     stale = true
   }
   function closest(){
@@ -1266,6 +1615,7 @@ export function createGame(page){
       if(mission){
         mission = null
         document.body.classList.remove('mission')
+        askButton()
         panel(null)
       }
       buildCourse()
@@ -1296,22 +1646,44 @@ export function createGame(page){
       stale = true
     },
     zoom(f){ zoom = clamp(zoom*f,.65,2); stale = true },
-    pick(){ return null },
+    // The guard and the sign above the gate answer a click.
+    pick(x,y){
+      if(!real) return null
+      const w = main.clientWidth, h = main.clientHeight
+      const near = (u,up,s,r) => {
+        where.set(u,up,-s).project(lens)
+        if(where.z>1) return false
+        const size = r*h/2/Math.tan(lens.fov*Math.PI/360)/lens.position.distanceTo(new T.Vector3(u,up,-s))
+        return Math.hypot((where.x+1)/2*w-x,(1-where.y)/2*h-y)<Math.max(size,18)
+      }
+      for(const i of chunks.keys()){
+        const stop = stops[i], s = i*PITCH
+        if(Math.abs(s-player.s)>PITCH) continue
+        if(near(stop.x+GUARD_U,stop.level+1,s-GUARD_S,1.1)||!mission&&near(stop.x,stop.level+4.08,s,1.3)){
+          if(mission&&i!==currentGate()) continue
+          return {text:mission?t('Tipp holen','Get a hint'):t('Erklären lassen','Explain this'),run(){ sound.talk(); talking===i?hush():speak(i) }}
+        }
+      }
+      return null
+    },
     key(e){
       if(!page.active()||e.ctrlKey||e.altKey||e.metaKey) return
       const k = page.direction(e)
       sound.wake()
       if(k==='escape'||k==='p'){
         if(mission) pause(!mission.paused)
+        else if(k==='escape'&&talking>=0) hush()
         else if(k==='escape') page.close()
       }else if(['w','a','s','d','q','e','shift'].includes(k)) keys.add(k)
-      else if(k===' '){ if(!e.repeat) jumpAsked = .13 }
+      else if(k===' '){ if(!e.repeat){ jumpAsked = .13; keys.add(' ') } }
+      else if(k==='i'||k==='enter'){ if(!e.repeat) ask() }
       else if(k==='v'){ view.first = !view.first; stale = true }
       else if(k==='n') toggleSound()
       else if(k==='f') toggleFull()
       else if(k==='-'||k==='+'||k==='=') this.zoom(k==='-'?.8:1.25)
       else if(k==='0') this.reset()
       else if(mission) return
+      else if(k==='g') switchReal()
       else if(k==='pageup'||k==='pagedown') page.go(k==='pageup'?-1:1)
       else if(k==='m') page.openMap()
       else return
@@ -1327,12 +1699,13 @@ export function createGame(page){
         if(!mission?.paused) step(1/120)
       }
       if(!mission) closest()
+      listen()
       lay()
       animate(seconds,ambient&&!mission?.paused)
     },
     frame(at,ambient){
       const ms = last?at-last:16
-      const busy = keys.size||mission||player.vs**2+player.vu**2>.01||!player.grounded||page.dragging()||stale
+      const busy = keys.size||mission||talking>=0||player.falling||player.vs**2+player.vu**2>.01||!player.grounded||page.dragging()||stale
       idle = busy?0:idle+ms
       // At rest a third of the pictures is enough. The first half second lets the camera settle.
       if(idle>500&&(!ambient||at-last<30)) return
@@ -1379,7 +1752,6 @@ export function createGame(page){
   window.addEventListener('blur',()=>pause())
   document.addEventListener('visibilitychange',()=>{ if(document.hidden) pause() })
   $('gamePanel').onkeydown = e => { if(e.key==='Escape'&&mission?.paused){ e.preventDefault(); pause(false) } }
-  $('instructions').textContent = t('WASD laufen · Leertaste springen · Umschalt sprinten · Ziehen zum Umsehen','WASD run · Space jump · Shift sprint · Drag to look')
   document.fonts?.load(`600 64px ${mono}`).then(()=>{ badgeText = ''; if(stops.length&&!mission){ dropChunks(); page.active()&&showPath(page.active()) } })
   // A lost graphics context cannot be repaired in place. The canvas walkthrough takes over.
   surface.addEventListener('webglcontextlost',e=>{ e.preventDefault(); if(mission) leave(); page.lost() })

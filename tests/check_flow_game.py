@@ -73,6 +73,23 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
       window.go=seconds=>{for(let i=0;i<seconds*60;i++)tour.advance(1/60)}
     }""")
 
+    whole_mission="""()=>{
+      for(let i=0;i<120*150&&tour.mission.phase!=='over';i++){
+        const p=tour.player,k=tour.keys,near=clamp(Math.round(p.s/44),0,tour.stops.length-1)
+        const u=p.s>near*44-12&&p.s<near*44+3?tour.stops[near].doors.find(d=>d.right).u:0
+        k.add('w');k.delete('a');k.delete('d')
+        if(u-p.u>.25)k.add('d')
+        else if(u-p.u<-.25)k.add('a')
+        const ramp=tour.stops[Math.floor(p.s/44)]?.ramp
+        if(ramp?.kind==='gap'&&p.s>ramp.at-3.4&&p.s<ramp.at)tour.jump()
+        if(ramp?.kind==='beams'&&[-4.2,4.2].some(d=>Math.abs(p.s-ramp.at-d+2.2)<.5))tour.jump()
+        if(ramp?.kind==='bugs'&&[-4.2,4.2].some(d=>Math.abs(p.s-ramp.at-d+2.4)<.4))tour.jump()
+        tour.advance(1/120)
+      }
+      const {reason,first,shields,ttl,elapsed}=tour.mission
+      return {reason,first,shields,ttl,elapsed,gates:tour.stops.length}
+    }"""
+
     # Exploring: gates open, every passed path counts, buttons and map lead to a path.
     total=scene.evaluate("()=>bundles.length")
     assert total>5
@@ -150,21 +167,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     # A fixed order of questions and obstacles keeps the result the same in every run.
     scene.evaluate("()=>{let n=7;Math.random=()=>(n=n*16807%2147483647)/2147483647}")
     frame.locator('#gamePanel').get_by_role('button',name='Nochmal').click()
-    result=scene.evaluate("""()=>{
-      for(let i=0;i<120*150&&tour.mission.phase!=='over';i++){
-        const p=tour.player,k=tour.keys,near=clamp(Math.round(p.s/44),0,tour.stops.length-1)
-        const u=p.s>near*44-12&&p.s<near*44+3?tour.stops[near].doors.find(d=>d.right).u:0
-        k.add('w');k.delete('a');k.delete('d')
-        if(u-p.u>.25)k.add('d')
-        else if(u-p.u<-.25)k.add('a')
-        const ramp=tour.stops[Math.floor(p.s/44)]?.ramp
-        if(ramp?.kind==='gap'&&p.s>ramp.at-3.4&&p.s<ramp.at)tour.jump()
-        if(ramp?.kind==='beams'&&[-4.2,4.2].some(d=>Math.abs(p.s-ramp.at-d+2.2)<.5))tour.jump()
-        tour.advance(1/120)
-      }
-      const {reason,first,shields,ttl,elapsed}=tour.mission
-      return {reason,first,shields,ttl,elapsed,gates:tour.stops.length}
-    }""")
+    result=scene.evaluate(whole_mission)
     print(result)
     assert result['reason']=='delivered' and result['first']==result['gates']==10 and result['shields']==3, result
     expect(frame.locator('#gamePanel h2')).to_have_text('Paket zugestellt')
@@ -174,6 +177,73 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     frame.locator('#gamePanel li button').nth(3).click()
     expect(frame.locator('body')).not_to_have_class(re.compile(r'\bmission\b'))
     expect(frame.locator('#ports [aria-pressed=true]')).to_have_text(port)
+
+    # Real Game Mode. The calm tour above has none of this.
+    assert scene.evaluate("()=>!tour.stops[0].blocks&&!tour.stops[0].bugs")
+    expect(frame.locator('#guideOpen')).to_be_hidden()
+    scene.evaluate("()=>{tour.player.u=0;tour.player.s=18;tour.keys.add('d');go(1);tour.keys.clear()}")
+    assert scene.evaluate("()=>tour.player.grounded"), 'The calm tour has no edge to fall from'
+    frame.locator('#realMode').click()
+    expect(frame.locator('#realMode')).to_have_attribute('aria-pressed','true')
+    scene.evaluate("""()=>{
+      const b=bundles.find(b=>b.ports.size>2)
+      show(b.row,b.channel)
+      window.gate=b.slot
+      Object.assign(tour.player,{s:gate*44-9,u:-1})
+      go(.1)
+    }""")
+    expect(frame.locator('#gameGuide')).to_be_visible()
+    count=scene.evaluate("()=>bundles[gate].ports.size")
+    expect(frame.locator('#guideText details')).to_have_count(count)
+    frame.locator('#guideText summary').nth(1).click()
+    expect(frame.locator('#guideText details').nth(1).locator('.note')).to_contain_text('In der Regel steht')
+    # The keyboard still runs the game after a click into the explanation.
+    page.keyboard.press('Escape')
+    expect(frame.locator('#gameGuide')).to_be_hidden()
+    # A block hit from below opens its port.
+    hit=scene.evaluate("""()=>{
+      const block=tour.stops[gate].blocks[1]
+      Object.assign(tour.player,{s:gate*44-4.2,u:block.u,vs:0,vu:0})
+      tour.jump();go(.5)
+      return block.port
+    }""")
+    expect(frame.locator('#guideText details[open] b')).to_have_text(hit)
+    # Past the edge the player falls and comes back.
+    fall=scene.evaluate("""()=>{
+      Object.assign(tour.player,{s:gate*44+14.5,u:0,vs:0,vu:0})
+      tour.keys.add('d');go(1);tour.keys.clear()
+      const falling=tour.player.falling
+      go(1.5)
+      return [falling,tour.player.grounded,Math.abs(tour.player.u)<.01]
+    }""")
+    assert fall==[True,True,True], fall
+    # A jump on a bug squashes it.
+    stomp=scene.evaluate("""()=>{
+      const stop=tour.stops.find(s=>s.bugs?.length),bug=stop.bugs[0]
+      // The bug walks from side to side, so the player drops until it is below.
+      for(let k=0;k<12&&!bug.flat;k++){
+        Object.assign(tour.player,{s:bug.s,u:0,y:tour.player.y+3,vy:-1,vs:0,vu:0,hurt:0,grounded:false})
+        if(!k)tour.player.y=stop.level+4
+        for(let i=0;i<70&&!bug.flat;i++)tour.advance(1/120)
+      }
+      return Boolean(bug.flat)
+    }""")
+    assert stomp
+    # Hints name the service, never a port, and cost time.
+    frame.locator('#missionStart').click()
+    scene.evaluate("()=>go(2.6)")
+    ttl=scene.evaluate("()=>tour.mission.ttl")
+    scene.press('i')
+    expect(frame.locator('#guideText')).to_contain_text('Gesucht ist')
+    assert scene.evaluate("()=>tour.mission.ttl")==ttl-5
+    assert not re.search(r'\d{3,}',frame.locator('#guideText').text_content())
+    scene.press('i')
+    result=scene.evaluate(whole_mission)
+    print('real',result)
+    assert result['reason']=='delivered' and result['first']==10, result
+    frame.locator('#gamePanel').get_by_role('button',name='Frei erkunden').click()
+    frame.locator('#realMode').click()
+    assert scene.evaluate("()=>!tour.stops[0].blocks")
     # Something is drawn, and a filter during a mission ends it cleanly.
     scene.evaluate("()=>{tour.draw();draw(performance.now(),true)}")
     frame.locator('#missionStart').click()

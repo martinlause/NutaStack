@@ -19,6 +19,8 @@ Du läufst als kleines Datenpaket durch die Szene. Tore öffnen sich, wenn du n�
 
 **Port-Mission starten** macht aus den Regeln ein Spiel. An bis zu zehn Firewalls stehen je drei Ports, nur einer ist zwischen den beiden Endpunkten freigegeben. Ein falscher Port kostet einen von drei Schilden. Die TTL läuft ab, richtige Antworten verlängern sie. Dazwischen liegen Lücken, Schranken und bewegliche Sperren. Das Ergebnis zeigt die Ports mit ihren Diensten. P oder Escape hält das Spiel an.
 
+**Real Game Mode** (G) macht daraus ein Jump-and-Run: Du kannst vom Pfad fallen, jeder Port hängt als ?-Block über dem Tor und wird von unten angesprungen, auf den Rampen liegen Münzen und laufen Bugs, und am Ende einer Mission steht eine Fahne. Ziggy, der Wächter an jeder Firewall, erklärt, wer mit wem spricht und wofür jeder Port gut ist (I). In der Mission kostet ein Tipp von Ziggy fünf Sekunden TTL.
+
 Die Szene braucht WebGL. Ohne WebGL öffnet sich eine einfachere Fassung des Rundgangs ohne Mission.
 
 Der ASCII-Weihnachtsbaum steht auf der Startseite. Der Grinch-Modus blendet ihn aus. Bei reduzierter Bewegung bleibt der Baum statisch.

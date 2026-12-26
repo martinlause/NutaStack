@@ -29,6 +29,7 @@ with TemporaryDirectory() as state:
             "/nutaflow/nutaflow-logo-full.webp": "",
             "/nutaflow/3d/index.html": "NutaFlow · 3D",
             "/nutaflow/3d/flow-game.js": "createGame",
+            "/nutaflow/3d/flow-guide.js": "createGuide",
             "/nutaflow/3d/flow-game.css": "#gameCard",
             "/nutaflow/3d/three.min.js": "three.js 0.188.0",
             "/nutadoc/": "NutaDoc",

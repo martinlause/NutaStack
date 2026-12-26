@@ -22,6 +22,8 @@ You run through the scene as a small data packet. Gates open as you come near, a
 
 **Start port mission** turns the rules into a game. Each of up to ten firewalls has three ports, and only one is allowed between the two endpoints. A wrong port costs one of three shields. The TTL counts down, right answers add to it. Between the firewalls there are gaps, beams and moving barriers. The result lists the ports with their services. P or Escape pauses.
 
+**Real Game Mode** (G) adds the platform game: you can fall off the path, every port hangs above the gate as a question block to hit from below, coins and bugs wait on the ramps, and a flag marks the end of a mission. Ziggy, the guard at each firewall, explains who talks to whom and what each port is for (I). In a mission a hint from Ziggy costs five seconds of TTL.
+
 The scene needs WebGL. Without it, a simpler version of the walkthrough without the mission opens.
 
 The home screen shows an ASCII Christmas tree. Grinch mode hides it across the suite. Reduced motion keeps the tree still.
