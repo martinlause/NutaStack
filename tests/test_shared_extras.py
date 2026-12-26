@@ -1,9 +1,11 @@
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from fastapi.testclient import TestClient
 from nutaflow_desktop.app import create_app
 from nutaflow_desktop.config_store import ConfigStore
+from nutaflow_desktop.launcher import load_nutadoc
 from nutaflow_desktop.projects import ProjectStore
 
 class ExtrasTests(TestCase):
@@ -50,3 +52,24 @@ class ExtrasTests(TestCase):
                 self.assertIn('Schlüssel',client.get('/ai-settings.js').text)
                 self.assertIn('/stack-games-core.js',client.get('/').text)
                 self.assertEqual(client.get('/nutaflow/doom/index.html').status_code,404)
+
+    def test_project_state_is_only_sent_within_a_session(self):
+        root=Path(__file__).resolve().parents[1]
+        with TemporaryDirectory() as directory:
+            projects=ProjectStore(Path(directory)/'projects.db')
+            projects.create('Kunde </script> Nord',{'app':'NutaFlow'})
+            app=create_app(config_store=ConfigStore(data_dir=Path(directory)),project_store=projects,session_token='state-test',
+                frontend_path=root/'live-source/static-index.html',nutapi_path=root/'nutapi-web',nutapi_live_path=root/'nutapi-live/static',
+                nutapi_design_css=root/'assets/nutastack-design.css',nutadoc_app=load_nutadoc())
+            with TestClient(app) as client:
+                client.cookies.set('nutaflow_desktop','wrong')
+                self.assertNotIn('Kunde',client.get('/').text)
+                client.cookies.clear()
+                self.assertNotIn('Kunde',client.get('/').text)
+                client.get('/desktop/session?token=state-test')
+                for address in ('/','/nutaflow/','/nutadoc/','/nutapi/','/nutallm/'):
+                    page=client.get(address)
+                    self.assertEqual(page.status_code,200,address)
+                    state=page.text.split('id="stack-state">')[1].split('</script>')[0]
+                    self.assertIn('Nord',json.loads(state)['projects'][0]['name'],address)
+                    self.assertIn('no-store',page.headers['cache-control'],address)

@@ -21,7 +21,7 @@ from nutaflow_desktop.ai_providers import ProviderConnection, ProviderError, cal
 from nutaflow_desktop.config_store import AIConnection, ConfigStore, PrismProfile
 from nutaflow_desktop.desktop_update import DesktopUpdate
 from nutaflow_desktop.prism import PrismError, import_prism_central
-from nutaflow_desktop.projects import ProjectStore, sanitize_project
+from nutaflow_desktop.projects import ProjectStore, project_progress, sanitize_project
 
 
 class ProjectInput(BaseModel):
@@ -184,7 +184,8 @@ def create_app(
             body = body.replace('</head>','<script defer src="/nutallm-desktop.js"></script></head>')
             headers=dict(response.headers)
             headers.pop('content-length',None)
-            return HTMLResponse(add_navigation(body,'nutallm'),headers=headers)
+            headers['cache-control']='no-store'
+            return HTMLResponse(add_navigation(body,'nutallm',request),headers=headers)
 
         if request.url.path.rstrip("/") == "/nutadoc" and "text/html" in response.headers.get("content-type", ""):
             chunks = [chunk async for chunk in response.body_iterator]
@@ -199,10 +200,11 @@ def create_app(
             body = body.replace("</body>", '<script defer src="/nutadoc-desktop.js"></script></body>', 1)
             headers = dict(response.headers)
             headers.pop("content-length", None)
-            return HTMLResponse(add_navigation(body, "nutadoc"), status_code=response.status_code, headers=headers)
+            headers["cache-control"] = "no-store"
+            return HTMLResponse(add_navigation(body, "nutadoc", request), status_code=response.status_code, headers=headers)
         return response
 
-    def add_navigation(html: str, current: str) -> str:
+    def add_navigation(html: str, current: str, request: Request) -> str:
         items = (
             ("home", "/", "NutaStack"),
             ("nutaflow", "/nutaflow/", "NutaFlow"),
@@ -217,16 +219,28 @@ def create_app(
         from nutaflow_desktop.updates import CURRENT_TAG
 
         version = CURRENT_TAG.removeprefix("v")
-        information = f'''<details class="stack-version" data-no-i18n>
-          <summary aria-label="Über NutaStack" title="Über NutaStack">?</summary>
-          <div class="stack-version-panel">
-            <strong>NutaStack · X-Mas Edition</strong>
-            <p>Version <span class="stack-version-number">{version}</span></p>
-            <a href="/#software-updates" data-stack-version-updates>Software-Updates</a>
-          </div>
-        </details>'''
+        information = (
+            '<p class="side-version" data-no-i18n>NutaStack · X-Mas Edition '
+            f'<span class="stack-version-number">{version}</span></p>'
+        )
         nav = '<nav class="stack-navigation" aria-label="NutaStack">' + "".join(links) + information + "</nav>"
-        shell = '<link rel="stylesheet" href="/stack-shell.css"><link rel="stylesheet" href="/stack-extras.css"><script defer src="/stack-extras.js"></script><script defer src="/stack-season.js"></script>'
+        # The project state comes with the page, so the sidebar is complete at the first paint.
+        # It holds customer names and is therefore only sent within a valid session.
+        cookie = request.cookies.get(session_cookie(request), "")
+        if cookie.isascii() and hmac.compare_digest(cookie, app.state.session_token):
+            state = json.dumps(workspace_state()).replace("<", "\\u003c")
+            nav += f'<script type="application/json" id="stack-state">{state}</script>'
+        shell = '<link rel="stylesheet" href="/stack-shell.css"><link rel="stylesheet" href="/stack-side.css"><link rel="stylesheet" href="/stack-look.css"><link rel="stylesheet" href="/stack-extras.css"><script defer src="/stack-extras.js"></script><script defer src="/stack-season.js"></script>'
+        if 'rel="icon"' not in html:
+            # Seen in the browser tab of the server edition.
+            shell += (
+                "<link rel=\"icon\" href=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'"
+                " stroke='%232f9e5b' stroke-width='2' stroke-linejoin='round'><path d='M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5'/></svg>\">"
+            )
+        # The first paint waits for the whole document, so a page change goes from one finished page to the next.
+        shell += '<link rel="expect" href="#stack-end" blocking="render">'
+        start, end, rest = html.rpartition("</body>")
+        html = start + ('<i id="stack-end" hidden></i>' if end else "") + end + rest
         html = html.replace("<head>", "<head>" + language_script, 1).replace("</head>", shell + "</head>", 1)
         return re.sub(r"<body(?:\s[^>]*)?>", lambda match: match[0] + nav, html, count=1)
 
@@ -247,6 +261,8 @@ def create_app(
                         headers={'Cache-Control': 'private, max-age=604800'})
 
     @app.get('/stack-home.js')
+    @app.get('/stack-side.css')
+    @app.get('/stack-look.css')
     @app.get('/stack-extras.css')
     @app.get('/stack-extras.js')
     @app.get('/stack-season.js')
@@ -292,7 +308,7 @@ def create_app(
             from nutaflow_desktop.projects import utc_now
             activity = data["activity"]
             if not key or not isinstance(activity, str) or activity not in {
-                "home","diagram","hardware","rack","reconcile","foundation","options","rules",
+                "home","products","network","extract","diagram","hardware","rack","reconcile","foundation","options","rules",
                 "flowdiscovery","review","pcimport","doc","simulation","live"
             }:
                 raise HTTPException(422, "Invalid activity")
@@ -363,16 +379,21 @@ def create_app(
         return {"revision": record["revision"]}
 
     @app.get("/api/desktop/workspace")
-    async def active_workspace(request: Request):
+    async def active_workspace():
+        return workspace_state()
+
+    def workspace_state() -> dict[str, Any]:
         state = read_workspace()
-        projects = request.app.state.project_store.list()
+        projects = app.state.project_store.list()
         key = state.get("project")
         active = next((p for p in projects if p["id"] == key), None)
         environment = ""
         source = "NutaFlow"
+        progress = {}
         if active:
-            data = request.app.state.project_store.get(key)["data"]
+            data = app.state.project_store.get(key)["data"]
             source = data.get("inputSource") or "NutaFlow"
+            progress = project_progress(data)
             environment = next((e.get("name", "") for e in data.get("environments") or []
                                 if isinstance(e, dict) and e.get("id") == data.get("activeEnvId")), "")
         for project in projects:
@@ -380,7 +401,7 @@ def create_app(
             history = matrix_file(project["id"])
             if history.exists():
                 project["matrix"] = json.loads(history.read_text())["revision"]
-        return {"projects": projects, "active": active, "environment": environment, "source":source,
+        return {"projects": projects, "active": active, "environment": environment, "source":source, "progress": progress,
                 "grinch": state.get("grinch", False),
                 "theme": state.get("theme", "auto"), "exports": state.get("exports", {}),
                 "templates": state.get("templates", {}).get(key, []) if active else []}
@@ -389,10 +410,8 @@ def create_app(
     async def stack_language_script(request: Request) -> Response:
         saved = language_path.read_text(encoding="utf-8").strip() if language_path.is_file() else None
         settings = json.dumps({"saved": saved if saved in language_codes else None})
-        script = (request.app.state.assets_path / "stack-language.js").read_text(encoding="utf-8")
-        script += "\n;" + (request.app.state.assets_path / "suite-text.js").read_text(encoding="utf-8")
-        script += "\n;" + (request.app.state.assets_path / "stack-motion.js").read_text(encoding="utf-8")
-        script += "\n;" + (request.app.state.assets_path / "workspace.js").read_text(encoding="utf-8")
+        parts = ("stack-language.js", "suite-text.js", "stack-motion.js", "stack-catalog.js", "stack-side.js", "workspace.js")
+        script = "\n;".join((request.app.state.assets_path / part).read_text(encoding="utf-8") for part in parts)
         return Response(f"window.nutaStackDesktopLanguage = {settings};\n{script}",
                         media_type="application/javascript", headers={"Cache-Control": "no-store"})
 
@@ -466,7 +485,7 @@ def create_app(
         from nutaflow_desktop.updates import CURRENT_TAG
 
         html = path.read_text(encoding="utf-8").replace("__NUTASTACK_BUILD__", CURRENT_TAG.removeprefix("v"))
-        return HTMLResponse(add_navigation(html, "home"), headers={"Cache-Control": "no-store"})
+        return HTMLResponse(add_navigation(html, "home", request), headers={"Cache-Control": "no-store"})
 
     @app.get("/nutaflow/", response_class=HTMLResponse)
     async def nutaflow_index(request: Request) -> HTMLResponse:
@@ -481,7 +500,7 @@ def create_app(
         ).replace("https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.iife.js", "/vendor/docx.iife.js")
         additions = '<link rel="stylesheet" href="/desktop.css"><script defer src="/desktop.js"></script>'
         html = html.replace("</head>", additions + "</head>", 1)
-        return HTMLResponse(add_navigation(html, "nutaflow"), headers={"Cache-Control": "no-store"})
+        return HTMLResponse(add_navigation(html, "nutaflow", request), headers={"Cache-Control": "no-store"})
 
     @app.get("/nutaflow/3d/index.html")
     async def flow_explorer(request: Request) -> HTMLResponse:
@@ -588,7 +607,7 @@ def create_app(
             html = html.replace(f'data-i18n="{label}"', f'data-i18n="{label}" data-nutapi-locale="{label}"', 1)
         html = html.replace('>← Zurück zu NutaStack</a>', '><span data-nutapi-locale="home">← Zurück zu NutaStack</span></a>')
         html = html.replace("</head>", '<script defer src="/nutapi-language.js"></script></head>', 1)
-        return HTMLResponse(add_navigation(html, "nutapi"), headers={"Cache-Control": "no-store"})
+        return HTMLResponse(add_navigation(html, "nutapi", request), headers={"Cache-Control": "no-store"})
 
     @app.get("/nutapi/style.css")
     async def nutapi_css(request: Request) -> Response:
@@ -601,7 +620,7 @@ def create_app(
         return Response(script, media_type="application/javascript")
 
     @app.get("/nutapi/live/", response_class=HTMLResponse)
-    async def nutapi_live() -> HTMLResponse:
+    async def nutapi_live(request: Request) -> HTMLResponse:
         if nutapi_live_path is None:
             raise HTTPException(404)
         html = (nutapi_live_path / "index.html").read_text(encoding="utf-8")
@@ -609,7 +628,7 @@ def create_app(
                             ("Der API-Aufruf", "request"), ("Ergebnis", "results")):
             html = html.replace(f">{text}<", f'><span data-nutapi-locale="{label}">{text}</span><', 1)
         html = html.replace("</head>", '<script defer src="/nutapi-language.js"></script></head>', 1)
-        return HTMLResponse(add_navigation(html, "nutapi"), headers={"Cache-Control": "no-store"})
+        return HTMLResponse(add_navigation(html, "nutapi", request), headers={"Cache-Control": "no-store"})
 
     @app.get("/nutapi/live/{filename}")
     async def nutapi_live_asset(filename: str) -> Response:

@@ -1,6 +1,6 @@
 (() => {
 function init(){
-if(!document.querySelector('.stack-more-menu')||window.StackSeason)return;
+if(!document.getElementById('btnHelp')||window.StackSeason)return;
 
 /* NutaStack Saison-Effekte: kleine Partikel-Gags nach Datum (Schnee, Laub, Feuerwerk ...). Nur Deko:
    Canvas ohne Mausereignisse, bleibt unter Kopfzeile und Dialogen, pausiert im Hintergrund-Tab, aus bei reduzierter Bewegung.
@@ -262,9 +262,9 @@ if(!document.querySelector('.stack-more-menu')||window.StackSeason)return;
   // ---- Gruß-Pille und Menüpunkt ----
   var tag = document.createElement('button');
   tag.type = 'button'; tag.id = 'seasonTag'; tag.className = 'seasontag';
-  var hdr = document.querySelector('.stack-more-menu'), anchor = document.getElementById('btnHelp');
+  var anchor = document.getElementById('btnHelp');
   function greet() { tag.textContent = pick(T[cur.g]) + '  \u2715'; tag.hidden = !enabled(); tag.title = pick({ de: 'Saison-Effekte ausblenden', en: 'Hide seasonal effects', zh: '关闭季节特效' }) + ' (' + pick({ de: 'Klick', en: 'click', zh: '点击' }) + ')'; }
-  if (hdr) hdr.insertBefore(tag, anchor || hdr.firstChild.nextSibling);
+  anchor.before(tag);
   tag.addEventListener('click', function () { toggle(false); });
   var item = document.createElement('button');
   item.type = 'button'; item.className = 'menu-item'; item.id = 'btnSeason';

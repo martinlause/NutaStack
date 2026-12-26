@@ -259,7 +259,7 @@ body.ns pre code { background:none; padding:0; color:var(--text); }
 #convList li{display:flex;align-items:center;gap:6px;border-radius:9px;padding:8px 10px;cursor:pointer;font-size:13.5px;color:var(--text2)}
 #convList li:hover{background:var(--hover)}
 #convList li.active{background:var(--panel2);color:var(--text);box-shadow:inset 3px 0 0 var(--brand)}
-#convList .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#convList .t{padding:0;border:0;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #convList .del{opacity:0;border:0;background:none;color:var(--muted);cursor:pointer;font-size:16px}
 #convList li:hover .del{opacity:1}
 #main{flex:1 1 0;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}

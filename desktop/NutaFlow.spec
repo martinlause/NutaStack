@@ -82,7 +82,7 @@ if compat.is_darwin and not browser:
         info_plist={
             "NSHighResolutionCapable": True,
             "LSMinimumSystemVersion": "13.0",
-            "CFBundleShortVersionString": "0.6.5",
-            "CFBundleVersion": "20261224.5",
+            "CFBundleShortVersionString": "0.7.0",
+            "CFBundleVersion": "20261226.1",
         },
     )

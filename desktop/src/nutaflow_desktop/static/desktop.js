@@ -44,33 +44,102 @@
   const dialog=(id,title)=>{let el=document.getElementById(id);if(el)return el;el=document.createElement('dialog');el.id=id;el.className='nf-desktop-dialog';el.innerHTML='<div class="nf-desktop-head"><h2>'+escapeHtml(title)+'</h2><button type="button" class="btn secondary small" data-close>Schließen</button></div><div class="nf-desktop-body"></div>';el.querySelector('[data-close]').onclick=()=>el.close();el.addEventListener('click',event=>{if(event.target===el)el.close()});document.body.appendChild(el);return el};
   const currentData=()=>{if(typeof projectJson!=='function')throw new Error('Projektzustand ist noch nicht bereit.');return JSON.parse(projectJson())};
 
-  let currentProjectId=null,autosaveTimer=null,autosaveBusy=false;
+  const t=window.suiteText,side=window.StackSide;
+  let currentProjectId=null,autosaveTimer=null,savedState=null,loadedState=null;
+  // The project without its own time stamp. Everything the user can change ends up in here.
+  const snapshot=()=>{const data=currentData();delete data.saved;return JSON.stringify(data)};
+  const dirty=()=>savedState!==null&&snapshot()!==savedState;
+  // A project counts as open only after the workspace has stored it. Entries made until then are not saved yet.
+  window.addEventListener('stack-loaded',()=>{
+    // Opening the Foundation page fills in these defaults. That alone is no change to the project.
+    fmEnsureData();
+    loadedState=snapshot();
+  });
   window.addEventListener('stack-project',e=>{
     clearTimeout(autosaveTimer);
     currentProjectId=e.detail||null;
+    savedState=loadedState??snapshot();
+    loadedState=null;
+    if(currentProjectId&&dirty())planSave();
+    // The workspace writes the project's time stamp into the line first.
+    if(!currentProjectId)saveState('');
   });
   window.addEventListener('stack-project-reset',()=>{
     clearTimeout(autosaveTimer);
     currentProjectId=null;
   });
-  async function setLocalProject(id){
+  /* Save state next to the project name */
+  let lastState='';
+  const saveTime=()=>new Date().toLocaleTimeString(window.NutaStackLanguage.htmlLang(),{hour:'2-digit',minute:'2-digit'});
+  function saveState(state,value=''){
+    const line=document.querySelector('.stack-navigation .suite-info');
+    if(!line)return;
+    lastState=state;
+    line.dataset.state=state;
+    line.textContent={busy:t('Speichert …','Saving …'),saved:t('Gespeichert um {0}','Saved at {0}').replace('{0}',value),
+      open:t('Noch nicht gespeichert','Not saved yet'),failed:t('Speichern fehlgeschlagen','Save failed')}[state]||'';
+    const holder=document.querySelector('.side-project');
+    let keep=holder.querySelector('.side-save');
+    if(state==='open'&&!keep){
+      keep=side.text(document.createElement('button'),['Als Projekt speichern','Save as project']);
+      keep.type='button';keep.className='side-save';
+      keep.onclick=()=>side.askName({title:t('Eingaben als Projekt speichern','Save entries as a project'),confirm:t('Speichern','Save'),value:document.getElementById('customerName').value,action:saveLocal});
+      holder.append(keep);
+    }else if(state!=='open')keep?.remove();
+  }
+  async function setLocalProject(id,state=snapshot()){
     clearTimeout(autosaveTimer);
     currentProjectId=id;
+    loadedState=state;
     await window.StackWorkspace.save(id||'');
     window.dispatchEvent(new CustomEvent('stack-project',{detail:id}));
   }
   async function saveLocal(name){
+    const customer=document.getElementById('customerName');
+    if(name&&!customer.value.trim())customer.value=name;
     const data=currentData();
-    if(currentProjectId){const saving=currentProjectId;const saved=await api('/api/desktop/projects/'+currentProjectId,{method:'PUT',body:JSON.stringify({name:name||undefined,data})});
-      if(saving===currentProjectId)window.dispatchEvent(new CustomEvent('stack-saved',{detail:saving}));
-      return saved}
-    const chosen=(name||document.getElementById('customerName')?.value||'').trim()||prompt('Name des lokalen Projekts:','Neues NutaFlow-Projekt');
+    if(currentProjectId){
+      const saving=currentProjectId;
+      saveState('busy');
+      try{
+        const saved=await api('/api/desktop/projects/'+saving,{method:'PUT',body:JSON.stringify({name:name||undefined,data})});
+        if(saving===currentProjectId){
+          delete data.saved;savedState=JSON.stringify(data);
+          saveState('saved',saveTime());
+          window.dispatchEvent(new CustomEvent('stack-saved',{detail:saving}));
+        }
+        return saved;
+      }catch(error){saveState('failed');throw error}
+    }
+    const chosen=(name||customer.value||'').trim()||prompt('Name des lokalen Projekts:','Neues NutaFlow-Projekt');
     if(!chosen)throw new Error('Speichern abgebrochen.');
-    const saved=await api('/api/desktop/projects',{method:'POST',body:JSON.stringify({name:chosen,data})});await setLocalProject(saved.id);return saved;
+    const saved=await api('/api/desktop/projects',{method:'POST',body:JSON.stringify({name:chosen,data})});
+    delete data.saved;
+    await setLocalProject(saved.id,JSON.stringify(data));
+    return saved;
   }
+  // Product switches, imports and rack moves are clicks, so compare the project itself instead of watching the fields.
   function scheduleAutosave(event){
-    if(!currentProjectId||!event.isTrusted||event.target.closest('.stack-context,.stack-navigation,dialog,#nfProjectSelect'))return;clearTimeout(autosaveTimer);autosaveTimer=setTimeout(async()=>{autosaveBusy=true;try{await saveLocal()}catch(e){console.warn('NutaFlow Autosave:',e.message)}finally{autosaveBusy=false}},1800)}
-  document.addEventListener('input',scheduleAutosave,true);document.addEventListener('change',scheduleAutosave,true);
+    if(event.isTrusted&&!event.target.closest?.('.stack-navigation,#nfProjects,.finder,.side-dialog,#nfProjectSelect'))planSave();
+  }
+  function planSave(){
+    clearTimeout(autosaveTimer);
+    autosaveTimer=setTimeout(async()=>{
+      try{
+        if(!dirty())return;
+        if(currentProjectId)await saveLocal();else saveState('open');
+      }catch(e){console.warn('NutaFlow Autosave:',e.message)}
+    },1500);
+  }
+  for(const kind of ['input','change','click','drop'])document.addEventListener(kind,scheduleAutosave,true);
+  window.addEventListener('message',scheduleAutosave);
+  window.stackBeforeSwitch=async()=>{
+    clearTimeout(autosaveTimer);
+    if(!dirty())return true;
+    if(!currentProjectId)return confirm(t('Ungespeicherte Eingaben verwerfen?','Discard unsaved edits?'));
+    try{await saveLocal();return true}
+    catch(e){return confirm(t('Speichern fehlgeschlagen. Trotzdem wechseln?','Save failed. Switch anyway?'))}
+  };
 
   function downloadProject(data,name){
     const suffix=sanit((name||'').trim());
@@ -107,7 +176,7 @@
     const card=document.getElementById('pcConnect')?.closest('.nf-pc-choice');if(!card)return;
     card.querySelector('p').textContent='Gespeichertes Profil wählen oder einmalig mit anderen Zugangsdaten verbinden.';
     document.querySelectorAll('.nf-pc-helper').forEach(el=>el.hidden=true);
-    const panel=document.createElement('div');panel.className='nf-pc-profile';panel.innerHTML='<div class="fexgrid"><div class="field"><label class="fl">Gespeichertes Profil</label><select id="nfPcProfile"><option value="">Einmalige Verbindung</option></select></div><div class="field"><label class="fl">Friendly Name</label><input id="nfPcProfileName" placeholder="z. B. Kunde – Produktion"></div></div><div class="nf-pc-actions"><label class="toggle"><input id="nfPcVerify" type="checkbox" checked> TLS-Zertifikat prüfen</label><label class="toggle"><input id="nfPcSave" type="checkbox"> Verbindung speichern</label><button type="button" class="btn secondary small" id="nfPcDelete">Profil löschen</button></div>';
+    const panel=document.createElement('div');panel.className='nf-pc-profile';panel.innerHTML='<div class="fexgrid"><div class="field"><label class="fl">Gespeichertes Profil</label><select id="nfPcProfile"><option value="">Einmalige Verbindung</option></select></div><div class="field"><label class="fl">Profilname</label><input type="text" id="nfPcProfileName" placeholder="z. B. Kunde – Produktion"></div></div><div class="nf-pc-actions"><label class="toggle"><input id="nfPcVerify" type="checkbox" checked> TLS-Zertifikat prüfen</label><label class="toggle"><input id="nfPcSave" type="checkbox"> Verbindung speichern</label><button type="button" class="btn secondary small" id="nfPcDelete">Profil löschen</button></div>';
     card.insertBefore(panel,card.querySelector('.fexgrid'));
     const select=panel.querySelector('#nfPcProfile'),profileName=panel.querySelector('#nfPcProfileName'),verify=panel.querySelector('#nfPcVerify'),save=panel.querySelector('#nfPcSave');
     const refresh=async()=>{await loadProfiles();select.innerHTML='<option value="">Einmalige Verbindung</option>'+profiles.map(p=>'<option value="'+escapeHtml(p.id)+'">'+escapeHtml(p.name)+'</option>').join('')};
@@ -122,16 +191,123 @@
     };
   }
 
-  function installToolbar(){
-    const host=document.querySelector('body>header');
-    if(!host)return;
-    const tools=document.createElement('div');
-    tools.className='nf-desktop-tools';
-    const projects=button('Lokale Projekte');
-    projects.onclick=renderProjects;
-    tools.append(projects);
-    host.appendChild(tools);
-    const hint=document.getElementById('aiHint');if(hint)hint.textContent='Verwendet dein in NutaStack konfiguriertes lokales oder Cloud-Modell. Es werden nur Werte vorgeschlagen, die wörtlich im Text stehen.';
+  /* One page per function. The address names it, so reload, back and bookmarks work.
+     The former overview page is split: only the sections of the open function are shown. */
+  const parts=['products','network','extract'],head=side.pageHead();
+  let part='products',shown=null;
+  const main=()=>document.getElementById('mainContent');
+  function openFeature(id){
+    if(parts.includes(id)){part=id;navigateTo('home')}
+    else navigateTo(id);
   }
-  document.addEventListener('DOMContentLoaded',()=>{installToolbar();installPrismProfiles()});
+  function showFeature(page){
+    const id=page==='home'?part:page,item=side.find(id);
+    if(!item)return;
+    if(id==='rack')showRack();
+    const next=side.find(item.next);
+    head.show(item,next?{name:next.name,url:'#'+next.id}:{text:['Dokumentation in NutaDoc erstellen','Create documentation in NutaDoc'],url:'/nutadoc/#prism'});
+    if(id===shown)return;
+    main().dataset.feature=id;
+    if(location.hash!=='#workflow-lab'&&location.hash!=='#'+id)history[shown?'pushState':'replaceState'](null,'','#'+id);
+    shown=id;
+    side.setFeature(id);
+    window.scrollTo(0,0);
+  }
+  // Column names for the role rows. The rows themselves are drawn again after every import.
+  const columns=document.createElement('div');
+  columns.className='role-head';
+  columns.setAttribute('data-no-i18n','');
+  columns.append(side.text(document.createElement('span'),['Rolle','Role']),Object.assign(document.createElement('span'),{textContent:'VLAN'}),side.text(document.createElement('span'),['Adressen','Addresses']));
+  document.getElementById('roleInputs').before(columns);
+  // Which file for whom. The buttons and their handlers stay the same.
+  const outputs=[
+    [['Für das Firewall-Team','For the firewall team'],[
+      ['btnFirewallHandoff',['Regeln, Adressen, Services und offene Punkte in einer Mappe.','Rules, addresses, services and open points in one workbook.']],
+      ['btnCsv',['Die reine Regelliste für Importe und Skripte.','The plain rule list for imports and scripts.']]]],
+    [['Für den Kunden','For the customer'],[
+      ['btnDocx',['Dokumentation mit Deckblatt und Regeltabellen.','Documentation with cover page and rule tables.']],
+      ['btnInteractiveExport',['Diagramm, Hardware und Regeln in einer Datei, die offline läuft.','Diagram, hardware and rules in one file that works offline.']]]],
+    [['Zum Weiterarbeiten','For further work'],[
+      ['btnExcel',['Vollständige Matrix mit Diagrammen.','Complete matrix with diagrams.']],
+      ['btnMatrixHtml',['Matrix für den Browser.','Matrix for the browser.']],
+      ['btnMatrixMarkdown',['Matrix für Wiki und Git.','Matrix for wikis and Git.']],
+      ['btnFoundationMenuBtn',['Cluster- und Node-Daten für das Imaging.','Cluster and node data for imaging.']]]]
+  ];
+  function sortExports(card){
+    const row=card.querySelector('.row'),grid=document.createElement('div');
+    grid.className='nf-outputs';
+    for(const [title,entries] of outputs){
+      const group=document.createElement('section');
+      group.append(side.text(document.createElement('h3'),title));
+      for(const [id,text] of entries){
+        const action=document.getElementById(id),line=document.createElement('div');
+        action.className='btn secondary';
+        line.append(action.closest('.menu-wrap')||action,side.text(document.createElement('p'),text));
+        group.append(line);
+      }
+      grid.append(group);
+    }
+    row.before(grid);
+    row.hidden=true;
+  }
+  // The rack plan has its own document. Its palette follows the app.
+  const rackFrame=document.getElementById('rackFrame');
+  const paintRack=()=>rackFrame?.contentWindow?.postMessage({palette:document.documentElement.dataset.stackMode},'*');
+  rackFrame?.addEventListener('load',paintRack);
+  new MutationObserver(paintRack).observe(document.documentElement,{attributes:true,attributeFilter:['data-stack-mode']});
+  // The plan is the page: show it at once instead of behind a button.
+  function showRack(){
+    const model=rackMakeModel(),ready=model.environments.length>0,page=document.getElementById('page-rack');
+    let empty=page.querySelector('.nf-rack-empty');
+    if(!empty){
+      empty=document.createElement('p');empty.className='nf-rack-empty';
+      empty.textContent='Der Rackplan braucht Nodes. Trage unter Hardware oder Foundation mindestens einen Node ein.';
+      document.getElementById('rackWorkspace').append(empty);
+      const settings=page.querySelector('.nf-rack-side');
+      settings.addEventListener('change',()=>{syncRackWorkspaceOptions();rackShow(rackMakeModel())});
+      settings.append(document.getElementById('rackFull'));
+    }
+    empty.hidden=ready;
+    page.querySelectorAll('.nf-rack-side :is(select,input,#rackFull)').forEach(control=>{control.disabled=!ready});
+    if(ready)rackShow(model);
+    else document.getElementById('rackPreview').hidden=true;
+  }
+  function installPages(){
+    const environments=document.getElementById('envTabs').closest('section');
+    environments.classList.add('nf-envs');
+    main().prepend(head.node,environments);
+    // Exports and the customer name printed on them belong to the last step.
+    const exports=document.getElementById('sec-export');
+    document.getElementById('reviewExportSlot').append(exports);
+    exports.querySelector('h2').after(document.getElementById('customerName').closest('.field'));
+    sortExports(exports);
+    window.addEventListener('stack-task',event=>showFeature(event.detail));
+    window.addEventListener('stack-show',event=>openFeature(event.detail));
+    window.addEventListener('nutastack-language-change',()=>{if(lastState!=='saved')saveState(lastState)});
+    window.addEventListener('stack-project',()=>{if(location.hash!=='#workflow-lab')history.replaceState(null,'','#'+shown)});
+    const follow=()=>{const id=location.hash.slice(1);if(id!==shown&&side.find(id))openFeature(id)};
+    window.addEventListener('hashchange',follow);
+    head.link.addEventListener('click',async event=>{
+      const url=event.currentTarget.href;
+      if(event.currentTarget.pathname===location.pathname)return;
+      event.preventDefault();
+      if(await window.stackBeforeSwitch())location.assign(url);
+    });
+    // The workflow lab still jumps to sections of the former overview.
+    document.getElementById('flowStrip').addEventListener('click',event=>{
+      const target=event.target.closest('[data-go]')?.dataset.go.replace('sec-','');
+      if(parts.includes(target))part=target;
+    },true);
+    const first=location.hash.slice(1);
+    openFeature(side.find(first)?first:'products');
+    window.addEventListener('stack-manage-projects',renderProjects);
+    const hint=document.getElementById('aiHint');if(hint)hint.textContent='Verwendet dein in NutaStack konfiguriertes lokales oder Cloud-Modell. Es werden nur Werte vorgeschlagen, die wörtlich im Text stehen.';
+    const missing=document.createElement('p');
+    missing.className='nf-ai-missing';missing.setAttribute('data-no-i18n','');
+    const setup=document.createElement('a');setup.href='/#ai-settings';
+    missing.append(side.text(document.createElement('span'),['Dafür braucht NutaFlow eine KI-Anbindung.','NutaFlow needs an AI connection for this.']),' ',side.text(setup,['Jetzt einrichten','Set up now']));
+    document.getElementById('sec-ai').before(missing);
+    savedState=snapshot();
+  }
+  document.addEventListener('DOMContentLoaded',()=>{installPages();installPrismProfiles()});
 })();

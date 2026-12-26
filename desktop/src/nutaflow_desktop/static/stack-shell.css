@@ -10,39 +10,48 @@
 @font-face {font-family:"Sofia Sans Condensed"; font-weight:100 900; font-display:swap; src:url(/fonts/sofia-sans-condensed-cyrillic-wght-normal.woff2) format("woff2"); unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
 @font-face {font-family:"Sofia Sans Condensed"; font-weight:100 900; font-display:swap; src:url(/fonts/sofia-sans-condensed-cyrillic-ext-wght-normal.woff2) format("woff2"); unicode-range:U+0460-052F,U+1C80-1C8A,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F}
 @font-face {font-family:"Sofia Sans Condensed"; font-weight:100 900; font-display:swap; src:url(/fonts/sofia-sans-condensed-greek-wght-normal.woff2) format("woff2"); unicode-range:U+0370-0377,U+037A-037F,U+0384-038A,U+038C,U+038E-03A1,U+03A3-03FF}
+/* Red Hat Mono for addresses, VLANs, ports and code, SIL Open Font License 1.1, see licenses/RedHatMono.txt. */
+@font-face {font-family:"Red Hat Mono"; font-weight:300 700; font-display:swap; src:url(/fonts/red-hat-mono-latin-wght-normal.woff2) format("woff2"); unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face {font-family:"Red Hat Mono"; font-weight:300 700; font-display:swap; src:url(/fonts/red-hat-mono-latin-ext-wght-normal.woff2) format("woff2"); unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C0}
 /* Graphite, one ink and four cable colours. The colour names the tool, green and red only report a state. */
 :root[data-suite] {
-  --suite-bg:#17181a; --suite-panel:#1f2123; --suite-raised:#2a2d30;
-  --suite-line:#3d4145; --suite-field:#121314;
-  --suite-ink:#f1f1ed; --suite-muted:#b2b6b8;
+  --suite-bg:#141618; --suite-side:#0d0f10; --suite-panel:#1b1e20; --suite-raised:#272b2e;
+  --suite-line:#2f3437; --suite-field:#0f1112;
+  --suite-ink:#eef1f1; --suite-muted:#a4acb0;
   --cable-flow:#f0c330; --cable-doc:#7fb6ff; --cable-api:#ff9a69; --cable-llm:#f29ac6;
   --wire-flow:var(--cable-flow); --wire-doc:var(--cable-doc); --wire-api:var(--cable-api); --wire-llm:var(--cable-llm);
   --suite-ok:#82d69c; --suite-bad:#ff9288;
   --suite-action:var(--suite-ink); --suite-on:#17181a;
+  /* Filled buttons and checks. The light palette keeps the cable's own colour here, text needs the darker one. */
+  --suite-fill:var(--suite-action); --suite-on-fill:var(--suite-on);
   --suite-selected:color-mix(in srgb,var(--suite-action) 15%,var(--suite-panel));
   --suite-font:"Sofia Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
   --suite-head:"Sofia Sans Condensed","Sofia Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --suite-mono:"Red Hat Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --suite-gutter:clamp(16px,3vw,44px);
   --suite-radius:8px;
   --suite-card-radius:12px;
-  --suite-title:600 clamp(28px,2.4vw,36px)/1.15 var(--suite-head);
+  --suite-title:600 clamp(30px,2.8vw,40px)/1.08 var(--suite-head);
   color-scheme:dark;
   scroll-padding-top:84px;
 }
 :root[data-suite][data-stack-mode=light] {
-  --suite-bg:#dfe2e1; --suite-panel:#f3f5f4; --suite-raised:#e6e9e8;
-  --suite-line:#b7bdbb; --suite-field:#fff;
-  --suite-ink:#17191a; --suite-muted:#495053;
+  --suite-bg:#fafbfb; --suite-side:#eceff0; --suite-panel:#fff; --suite-raised:#e6eaeb;
+  --suite-line:#d6dcde; --suite-field:#fff;
+  --suite-ink:#121516; --suite-muted:#535d61;
   --cable-flow:#6b5200; --cable-doc:#1b54b0; --cable-api:#9c3b0b; --cable-llm:#a02169;
   --wire-flow:#b38600; --wire-doc:#2a6bd6; --wire-api:#d9571a; --wire-llm:#cc3a86;
   --suite-ok:#1c6b3a; --suite-bad:#a9261d;
   --suite-on:#fff;
   color-scheme:light;
 }
-:root[data-suite=NutaFlow] {--suite-action:var(--cable-flow)}
+:root[data-suite=NutaFlow] {--suite-action:var(--cable-flow); --suite-fill:#f0c330; --suite-on-fill:#17181a}
 :root[data-suite]:is([data-suite=NutaDoc],[data-suite=NutaView]) {--suite-action:var(--cable-doc)}
 :root[data-suite=NutAPI] {--suite-action:var(--cable-api)}
 :root[data-suite=NutaLLM] {--suite-action:var(--cable-llm)}
+:root[data-suite=NutaDoc][data-stack-mode=light] {--suite-fill:#1f5fd0}
+:root[data-suite=NutAPI][data-stack-mode=light] {--suite-fill:#c2470f}
+:root[data-suite=NutaLLM][data-stack-mode=light] {--suite-fill:#b82a76}
 :root[data-suite][data-stack-mode] {
   --canvas:var(--suite-bg); --bg:var(--suite-bg); --panel:var(--suite-panel);
   --panel2:var(--suite-raised); --surface:var(--suite-panel); --surface-2:var(--suite-raised);
@@ -50,7 +59,7 @@
   --line:var(--suite-line); --border:var(--suite-line); --text:var(--suite-ink);
   --text2:var(--suite-muted); --muted:var(--suite-muted); --ink:var(--suite-ink);
   --accent:var(--suite-action); --on-accent:var(--suite-on); --cyan:var(--suite-action);
-  --sans:var(--suite-font);
+  --sans:var(--suite-font); --mono:var(--suite-mono);
   background:var(--suite-bg); color:var(--suite-ink);
 }
 html[data-suite][data-stack-mode] body {
@@ -452,7 +461,7 @@ html[data-suite][data-stack-mode]:is([data-suite=NutaDoc],[data-suite=NutaLLM]) 
 }
 html[data-suite][data-stack-mode][data-stack-mode] body.ns {background:var(--suite-bg)}
 html[data-suite][data-stack-mode][data-stack-mode] body :is(.ns-btn,.btn,.nf-primary):not(.secondary,.nf-secondary,.warn,.danger,.remove,.error) {
-  background:var(--suite-action); color:var(--suite-on); box-shadow:none; border-radius:var(--suite-radius);
+  background:var(--suite-fill); color:var(--suite-on-fill); box-shadow:none; border-radius:var(--suite-radius);
 }
 html[data-suite] body :is(.ns-btn,.btn):hover:not(:disabled) {transform:none}
 html[data-suite][data-stack-mode] body :is(.card>h2,.ns-h2,.modal h2) {font-family:var(--suite-head); font-size:22px; font-weight:600; line-height:1.2; letter-spacing:0}
@@ -471,11 +480,15 @@ html[data-suite=NutaFlow][data-stack-mode] :is(.flowstrip .fs-head,label.fl) {fo
 html[data-suite] .ns-logo {filter:none; box-shadow:none}
 html[data-suite=NutaLLM] #telemetry {background:var(--suite-panel)}
 html[data-suite=NutaLLM] .home :is(h2,h3) {font-family:var(--suite-head); letter-spacing:0}
-html[data-suite=NutAPI] main pre,html[data-suite=NutAPI] main .endpoint {background:#121314; border-radius:var(--suite-radius)}
+html[data-suite=NutAPI] main pre,html[data-suite=NutAPI] main .endpoint {background:#0f1112; border-radius:var(--suite-radius)}
 @media(max-width:660px) {html[data-suite] .stack-navigation .stack-links {flex:1 0 100%}}
 
-/* Theme change */
+/* Theme change, see StackMotion.wipe: a growing disc with a soft rim uncovers the new palette. */
 .theme-wipe::view-transition-old(root),.theme-wipe::view-transition-new(root) {animation:none; mix-blend-mode:normal}
+.theme-wipe::view-transition-new(root) {
+  -webkit-mask:radial-gradient(closest-side,#000 72%,transparent) 0 0/0 0 no-repeat; mask:radial-gradient(closest-side,#000 72%,transparent) 0 0/0 0 no-repeat;
+}
+html[data-suite].theme-drift :is(*,*::before,*::after) {transition:background-color .8s ease,color .8s ease,border-color .8s ease,fill .8s ease,stroke .8s ease!important}
 
 /* Messages */
 .toast-stack {position:fixed; right:20px; bottom:20px; z-index:10010; width:min(24rem,calc(100vw - 40px)); height:0}
@@ -508,7 +521,7 @@ html[data-suite] body .toast button:focus-visible {outline-color:var(--suite-bg)
 /* Shared controls, including the embedded 3D toolbar. */
 html[data-suite][data-stack-mode] {
   --suite-control-height:36px;
-  --suite-control-line:color-mix(in srgb,var(--suite-line) 75%,var(--suite-muted));
+  --suite-control-line:color-mix(in srgb,var(--suite-line) 62%,var(--suite-muted));
 }
 html[data-suite][data-stack-mode] body :is(.button,.btn,.ns-btn,.finder-open,.nf-diag-segment,.menu-item,.stack-more>summary,select) {
   font-family:var(--suite-font); border-radius:var(--suite-radius);
@@ -670,7 +683,7 @@ html[data-suite=FlowExplorer][data-stack-mode] body {
 }
 html[data-suite=FlowExplorer] body :is(button,input,select,#modes,#zoom) {border-radius:var(--suite-radius)}
 html[data-suite=FlowExplorer] main {
-  background:#17181a; --edge:#45494c; --control:#282b2e; --ink:#f1f1ed; --accent:#f0c330; --active:#423b21;
+  background:#141618; --edge:#3a4044; --control:#22262a; --ink:#eef1f1; --accent:#f0c330; --active:#3a3420;
 }
 html[data-suite=FlowExplorer] main :is(#zoom,.tools button) {background:var(--control); border-color:var(--edge); color:var(--ink)}
 html[data-suite=FlowExplorer] #open {background:var(--suite-action); color:var(--suite-on)}

@@ -22,7 +22,7 @@ The home screen shows an ASCII Christmas tree. Grinch mode hides it across the s
 
 ## Standalone container
 
-[Docker setup, backup and updates (Deutsch)](START.md) · [Release downloads](https://github.com/martinlause/NutaStack/releases/tag/v0.6.5)
+[Docker setup, backup and updates (Deutsch)](START.md) · [Service on Proxmox or Ubuntu (Deutsch)](docs/proxmox-de.md) · [Release downloads](https://github.com/martinlause/NutaStack/releases/tag/v0.6.5)
 
 Docker Compose v2 selects Linux AMD64 or ARM64 automatically. Run these commands from a new directory:
 

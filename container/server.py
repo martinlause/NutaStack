@@ -1,7 +1,15 @@
-"""Standalone browser frontend. One process and one trusted operator per volume."""
+"""Standalone browser frontend. One process and one trusted operator per volume.
+
+By default the server only answers on this computer (127.0.0.1 and localhost, plain HTTP).
+NUTASTACK_HOSTS opens it to the network: it holds the names the server may be called by,
+separated by commas. The browser must then come in over HTTPS on NUTASTACK_PORT.
+"""
+import html
+import ipaddress
 import os
 import secrets
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from nutaflow_desktop.app import create_app
@@ -24,6 +32,32 @@ class MemorySecrets:
         self.items.pop((service, username), None)
 
 
+class NetworkHosts:
+    """Host headers the server accepts in the network.
+
+    Names must be listed, because a foreign name could point here (DNS rebinding).
+    An IP address cannot be used for that, so the server stays reachable when DHCP moves it.
+    """
+
+    def __init__(self, names, port):
+        self.names = {name.strip().lower() for name in names if name.strip()} | {"localhost"}
+        self.port = port
+
+    def __contains__(self, host):
+        try:
+            address = urlsplit(f"//{host}")
+            name, port = address.hostname, address.port or 443
+        except ValueError:
+            return False
+        if not name or port != self.port or address.netloc != host or "@" in host:
+            return False
+        try:
+            ipaddress.ip_address(name)
+            return True
+        except ValueError:
+            return name in self.names
+
+
 def build():
     os.umask(0o077)
     root = Path(__file__).resolve().parents[1]
@@ -38,8 +72,11 @@ def build():
         raise RuntimeError("Invalid NutaStack access key")
     session = secrets.token_urlsafe(32)
     port = int(os.environ.get("NUTASTACK_PORT", "8080"))
-    hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
-    cookie = f"nutaflow_desktop_{port}"
+    names = os.environ.get("NUTASTACK_HOSTS", "")
+    scheme = "https" if names.strip() else "http"
+    hosts = NetworkHosts(names.split(","), port) if names.strip() else {f"127.0.0.1:{port}", f"localhost:{port}"}
+    # Browsers leave the standard port out of the address, and the cookie name follows the address.
+    cookie = "nutaflow_desktop" if (scheme, port) == ("https", 443) else f"nutaflow_desktop_{port}"
     app = create_app(
         config_store=ConfigStore(data_dir=data / "shared", secrets=MemorySecrets()),
         project_store=ProjectStore(data / "nutaflow/projects.sqlite3"),
@@ -52,7 +89,8 @@ def build():
         session_token=session,
         allowed_hosts=hosts,
     )
-    login = Path(__file__).with_name("login.html").read_text()
+    show_key = os.environ.get("NUTASTACK_SHOW_KEY", "docker compose exec nutastack cat /data/access-key")
+    login = Path(__file__).with_name("login.html").read_text(encoding="utf-8").replace("<!--command-->", html.escape(show_key))
     headers = {"Cache-Control": "no-store", "X-Frame-Options": "DENY",
                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'"}
 
@@ -61,14 +99,14 @@ def build():
         host = request.headers.get("host")
         origin = request.headers.get("origin")
         path = request.url.path
-        if host not in hosts or (origin and origin != f"http://{host}"):
+        if host not in hosts or (origin and origin != f"{scheme}://{host}"):
             return Response(status_code=403)
         if path == "/healthz" and request.method == "GET":
             return await call_next(request)
         if path == "/login":
             if request.method == "GET":
                 return HTMLResponse(login, headers=headers)
-            if request.method != "POST" or origin != f"http://{host}":
+            if request.method != "POST" or origin != f"{scheme}://{host}":
                 return Response(status_code=403)
             if not request.headers.get("content-type","").startswith("application/x-www-form-urlencoded"):
                 return Response(status_code=415)
@@ -78,7 +116,8 @@ def build():
             if not secrets.compare_digest(value.encode(), key):
                 return HTMLResponse(login.replace("<!--error-->", "Zugangsschlüssel ungültig."), 401, headers=headers)
             response = RedirectResponse("/", status_code=303, headers=headers)
-            response.set_cookie(cookie, session, httponly=True, samesite="strict", max_age=43200)
+            response.set_cookie(cookie, session, httponly=True, samesite="strict",
+                                secure=scheme == "https", max_age=43200)
             return response
         if path == "/desktop/session":
             return Response(status_code=404)
