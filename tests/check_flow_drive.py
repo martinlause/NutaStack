@@ -132,7 +132,8 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
           tour.advance(1/60)
           const m=v=>Math.abs(((v+45)%90+90)%90-45)
           if(m(tour.car.x)>17&&m(tour.car.z)>17)bad++
-          high=Math.max(high,tour.car.y)
+          // The upper level of a firewall is a way up that counts as none.
+          if(!tour.gates.some(g=>Math.hypot(g.x-tour.car.x,g.z-tour.car.z)<60))high=Math.max(high,tour.car.y)
         }
       }
       tour.keys.clear()

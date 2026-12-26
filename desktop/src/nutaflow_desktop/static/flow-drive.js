@@ -410,10 +410,10 @@ export function createDrive(page){
   /* Patrols of the intrusion detection */
 
   const patrols = Array.from({length:COUNT.patrol},(_,i)=>({...newCar(),i,on:false,stuck:0,back:0,way:[],age:9}))
-  let stars = 0, calm = 0, cornered = 0, siren = 0
+  let stars = 0, calm = 0, met = 0, cornered = 0, siren = 0
   function alarm(count){
     stars = clamp(Math.max(stars,count),0,3)
-    calm = 0
+    calm = met = 0
     sound.alarm()
     showScore()
   }
@@ -450,6 +450,8 @@ export function createDrive(page){
       else if(p.speed<2){ if((p.stuck += dt)>1.1){ p.stuck = 0; p.back = .9 } }
       else p.stuck = 0
       if(p.air>0) input.hand = false
+      // Next to a car that has stopped the patrol stops too, instead of pushing it along the street.
+      if(away<8&&car.speed<6&&p.back<=0){ input.gas = p.speed>1.5?-1:0; input.hand = true; p.stuck = 0 }
       if(car.dead||mission?.phase!=='drive') input.gas = p.speed>2?-.7:0
       drive(p,input,city,dt)
       for(const o of others) bump(p,o,2)
@@ -461,14 +463,16 @@ export function createDrive(page){
     lights.siren.value.set(nearest?.x??0,1.7,nearest?.z??0,nearest?1:0)
     lights.sirenColor.value.set(blink?'#ff1410':'#1c50ff')
     if(!stars||mission?.phase!=='drive') return
-    calm = near>62?calm+dt:Math.max(0,calm-dt*.5)
+    // Only a patrol that has been close can be lost. If none gets through, the search ends after a while.
+    met = near<62?99:met+dt
+    calm = near>62&&met>20?calm+dt:Math.max(0,calm-dt*.5)
     if(calm>5){
       calm = 0
       stars--
       showScore()
       if(!stars){ radio(say('clear')); toast(t('Entkommen','Escaped'),GREEN,'+50'); add(50) }
     }
-    cornered = near<6.5&&car.speed<3.5?cornered+dt:Math.max(0,cornered-dt*2)
+    cornered = near<8.5&&car.speed<5?cornered+dt:Math.max(0,cornered-dt*2)
     if(cornered>1.7){
       dismiss()
       mission.ttl -= CAUGHT
