@@ -1,16 +1,20 @@
 // Firewall City: the rules of NutaFlow as a drive through a city at night. The car is the packet.
+// Whoever dawdles gets hunted: flow-threats.js has the attackers.
 // Every order leads to a firewall with three gates on three levels. Each gate stands for a port, and only the allowed one opens.
 // flow-explorer.html loads this file when somebody presses the button for it.
 import * as T from './three.min.js'
 import { buildQuestions } from './flow-game.js'
 import { createGuide } from './flow-guide.js'
 import { createDriveSound } from './flow-drive-sound.js'
-import { createCity, seeded, TONE } from './flow-city.js'
+import { createCity, seeded, join, cuboid, TONE } from './flow-city.js'
 import { SPAN, LANES, LIFT } from './flow-map.js'
 import { createGarage, newCar, drive, MODELS, TOP } from './flow-car.js'
+import { createThreats, KINDS } from './flow-threats.js'
 
-const ORDERS = 6, SHIELDS = 3
-const TTL = 150, WON = 25, HINT = 5, CAUGHT = 12
+const ORDERS = 6, SHIELDS = 5   // five times DENY and the car is scrap
+const TTL = 190, WON = 25, HINT = 5, CAUGHT = 12, STUNG = 4
+const QUIET = 85, SIGHT = 150   // metres in front of a firewall: nobody attacks, the ports appear large
+const SLOW = 18   // below this speed (65 km/h) the attackers take notice
 const WAGONS = [['viper','#1a2740','#39d8ff','Viper'],['bruiser','#4a1013','#ff5a3c','Bruiser'],['courier','#1d2b24','#6affc0','Courier']]
 const AMBER = '#ffb03a', RED = '#ff4d3d', GREEN = '#4ee08a', TEAL = '#39d8ff'
 const COUNT = {sedan:18,van:7,patrol:4}
@@ -25,6 +29,10 @@ const TALK = {
   caught:['Quarantäne! Ich hab dich rausgeredet, das hat aber Zeit gekostet.','Quarantine! I talked you out of it, but it took some time.'],
   last:['Letzter Auftrag. Bring das Ding nach Hause!','Last order. Bring it home!'],
   time:['Die TTL wird knapp. Umschalt gibt Nitro!','The TTL is running low. Shift gives you nitro!'],
+  slow:['Zu langsam! Wer trödelt, ist ein leichtes Ziel.','Too slow! Whoever dawdles is an easy target.'],
+  gate:['Für deine Verfolger gibt es keine Regel. Die Firewall hat sie draußen gelassen.','There is no rule for your pursuers. The firewall kept them out.'],
+  patch:['Patch eingespielt, die Beule ist raus. Ohne Updates fährt hier keiner lange.','Patch installed, the dent is gone. Nobody drives here for long without updates.'],
+  scrap:['Noch ein DENY, und der Wagen ist Schrott! Such dir einen grünen Patch.','One more DENY and the car is scrap! Find yourself a green patch.'],
   done:['Alle Verbindungen stehen. Schau dir an, wie die Stadt leuchtet!','All connections are up. Look at the city shine!'],
   free:['Freie Fahrt! Fahr durch eine Firewall, dann erzähle ich dir, wer dort mit wem spricht.','Free ride! Drive through a firewall and I will tell you who talks to whom there.']
 }
@@ -91,7 +99,7 @@ export function createDrive(page){
     g.fillStyle = fade; g.fillRect(0,0,64,64)
     return new T.CanvasTexture(canvas)
   })()
-  const shadows = new T.InstancedMesh(new T.PlaneGeometry(2.7,5.9).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:soft,transparent:true,opacity:.8,depthWrite:false}),COUNT.sedan+COUNT.van+COUNT.patrol+1)
+  const shadows = new T.InstancedMesh(new T.PlaneGeometry(2.7,5.9).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:soft,transparent:true,opacity:.8,depthWrite:false}),COUNT.sedan+COUNT.van+COUNT.patrol+9)
   const MARKS = 420
   const marks = new T.InstancedMesh(new T.PlaneGeometry(.24,1).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:'#000',transparent:true,opacity:.42,depthWrite:false}),MARKS)
   const ARROWS = 13
@@ -110,7 +118,17 @@ export function createDrive(page){
       canAt.push({x:p.x-p.tz*side,y:p.y,z:p.z+p.tx*side,back:0})
     }
   }
-  for(const mesh of [shadows,marks,arrows,cans]){ mesh.frustumCulled = false; scene.add(mesh) }
+  // Patches repair the car. Each lies there once per mission.
+  const patches = new T.InstancedMesh(join([[cuboid(1.3,.42,.3)],[cuboid(.42,1.3,.3)]]),new T.MeshBasicMaterial({color:new T.Color(GREEN).multiplyScalar(1.7)}),5), patchAt = []
+  {
+    const rand = seeded(2027), free = roads.edges.filter(e=>!e.gate&&e.long>60)
+    while(patchAt.length<patches.count){
+      const edge = free[Math.floor(rand()*free.length)], p = roads.pointAt(edge,edge.long*.5)
+      if(patchAt.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<150)) continue
+      patchAt.push({x:p.x-p.tz*p.w*.35,y:p.y,z:p.z+p.tx*p.w*.35,taken:false})
+    }
+  }
+  for(const mesh of [shadows,marks,arrows,cans,patches]){ mesh.frustumCulled = false; scene.add(mesh) }
   shadows.renderOrder = marks.renderOrder = 1
   place.scale.setScalar(0); place.updateMatrix()
   for(let i=0;i<MARKS;i++) marks.setMatrixAt(i,place.matrix)
@@ -164,13 +182,71 @@ export function createDrive(page){
   function sparks(x,y,z,color,count,speed){
     for(let i=0;i<count;i++){ const a = Math.random()*6.28, v = speed*(.3+Math.random()); puff(x,y,z,color,{life:.35+Math.random()*.6,size:.16,grow:0,a:3,hot:1,vx:Math.cos(a)*v,vz:Math.sin(a)*v,vy:Math.random()*v,drop:16}) }
   }
-  function explode(x,y,z){
-    sparks(x,y,z,'#ffb347',70,13)
-    for(let i=0;i<26;i++){
+  function explode(x,y,z,k=1){
+    sparks(x,y,z,'#ffb347',70*k,13)
+    for(let i=0;i<26*k;i++){
       const a = Math.random()*6.28, v = 2+Math.random()*7
-      puff(x,y,z,i%3?'#ff7a1c':'#ffd27a',{life:.4+Math.random()*.5,size:1.4,grow:5,a:1.1,hot:1,vx:Math.cos(a)*v,vz:Math.sin(a)*v,vy:1+Math.random()*4})
+      puff(x,y,z,i%3?'#ff7a1c':'#ffd27a',{life:.4+Math.random()*.5,size:1.4*k,grow:5*k,a:1.1*k,hot:1,vx:Math.cos(a)*v,vz:Math.sin(a)*v,vy:1+Math.random()*4})
       puff(x,y+.5,z,'#1a1817',{life:1.6+Math.random()*1.4,size:1.6,grow:3,a:.6,vx:Math.cos(a)*v*.5,vz:Math.sin(a)*v*.5,vy:1.5+Math.random()*2})
     }
+  }
+  // Pieces of cars
+  const scraps = Array.from({length:48},()=>({life:0,x:0,y:-99,z:0,vx:0,vy:0,vz:0,a:0,b:0,va:0,vb:0,w:1,h:1,d:1})), scrapTint = new T.Color()
+  const scrapMesh = new T.InstancedMesh(new T.BoxGeometry(1,1,1),new T.MeshStandardMaterial({roughness:.5,metalness:.5}),scraps.length)
+  scrapMesh.frustumCulled = false
+  scene.add(scrapMesh)
+  let nextScrap = 0
+  function scatter(x,y,z,color,count,speed){
+    for(let i=0;i<count;i++){
+      const k = nextScrap++%scraps.length, a = Math.random()*6.28, v = speed*(.3+Math.random())
+      Object.assign(scraps[k],{life:5+Math.random()*3,x,y,z,vx:Math.cos(a)*v,vz:Math.sin(a)*v,vy:2+Math.random()*speed*.8,a:0,b:0,va:Math.random()*16-8,vb:Math.random()*16-8,w:.15+Math.random()*.7,h:.04+Math.random()*.08,d:.15+Math.random()*.5})
+      scrapMesh.setColorAt(k,scrapTint.set(i%3?color:'#22262b'))
+    }
+    scrapMesh.instanceColor.needsUpdate = true
+  }
+  function moveScraps(dt){
+    scraps.forEach((p,i)=>{
+      if(p.life>0){
+        p.life -= dt
+        p.vy -= 18*dt
+        p.x += p.vx*dt; p.y += p.vy*dt; p.z += p.vz*dt; p.a += p.va*dt; p.b += p.vb*dt
+        const floor = city.heightAt(p.x,p.z,p.y+.4)+.06
+        if(p.y<floor){ p.y = floor; p.vy *= -.3; const calm_ = Math.exp(-9*dt); p.vx *= calm_; p.vz *= calm_; p.va *= .6; p.vb = 0; p.a = p.a>.1?p.a*.8:0 }
+      }
+      place.position.set(p.x,p.y,p.z); place.rotation.set(p.a,p.b,0); place.scale.set(p.w,p.h,p.d).multiplyScalar(p.life>0?Math.min(1,p.life):0); place.updateMatrix()
+      scrapMesh.setMatrixAt(i,place.matrix)
+    })
+    place.rotation.set(0,0,0)
+    scrapMesh.instanceMatrix.needsUpdate = true
+  }
+  // The tail lights draw lines into the night when the car is fast.
+  const TRAIL = 30, trail = [], trailShape = new T.BufferGeometry(), trailPlace = new Float32Array(TRAIL*4*3), trailTint = new Float32Array(TRAIL*4*3)
+  trailShape.setAttribute('position',new T.BufferAttribute(trailPlace,3))
+  trailShape.setAttribute('color',new T.BufferAttribute(trailTint,3))
+  {
+    const index = []
+    for(let i=0;i<TRAIL-1;i++) for(const k of [0,2]){ const a = i*4+k; index.push(a,a+1,a+4,a+1,a+5,a+4) }
+    trailShape.setIndex(index)
+  }
+  const trails = new T.Mesh(trailShape,new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,fog:false}))
+  trails.frustumCulled = false
+  scene.add(trails)
+  function layTrails(){
+    const s = Math.sin(car.h), c = Math.cos(car.h), m = wagons[wagon].m, half = m.l/2, wide = 1.62
+    const now = [car.x-s*half,car.y+.72,car.z+c*half,c,s,view.near||car.dead||reduce.matches?0:clamp((car.speed-19)/22,0,1)*(car.boost?1.5:.8)]
+    if(!trail.length||Math.hypot(now[0]-trail[0][0],now[2]-trail[0][2])>30) trail.length = 0
+    if(trail.length<2||Math.hypot(now[0]-trail[1][0],now[2]-trail[1][2])>.95) trail.unshift(now)
+    else trail[0] = now
+    trail.length = Math.min(trail.length,TRAIL)
+    for(let i=0;i<TRAIL;i++){
+      const p = trail[Math.min(i,trail.length-1)], q = (1-i/(TRAIL-1))**1.6*p[5]
+      for(const [k,side] of [[0,-1],[2,1]]) for(const up of [0,1]){
+        const n = (i*4+k+up)*3
+        trailPlace[n] = p[0]+p[3]*side*wide/2; trailPlace[n+1] = p[1]+(up?.05:-.05); trailPlace[n+2] = p[2]+p[4]*side*wide/2
+        trailTint[n] = q*1.05; trailTint[n+1] = q*(car.boost?.22:.05); trailTint[n+2] = q*(car.boost?.5:.03)
+      }
+    }
+    trailShape.attributes.position.needsUpdate = trailShape.attributes.color.needsUpdate = true
   }
   function movePuffs(dt){
     puffs.forEach((p,i)=>{
@@ -207,13 +283,16 @@ export function createDrive(page){
   const car = newCar()
   let wagon = 0, swapped = 0, roll = 0, tumble = 0
     let names = ['','','']   // the ports of the three gates
-  const view = {yaw:0,y:0,fov:62,shake:0,near:false,back:false,orbit:0}
+  const view = {show:0,yaw:0,y:0,fov:62,shake:0,near:false,back:false,orbit:0}
   const keys = new Set()
   let slow = 1, wantSlow = 1
+  // Every wrong gate leaves a dent.
+  const dents = () => mission?SHIELDS-mission.shields:0
   function choose(k,quiet){
     if(k===wagon&&!quiet) return
     wagon = k
     wagons.forEach((w,i)=>{ w.group.visible = i===k; w.plate(['VIPER','BRUISER','COURIER'][i]) })
+    wagons[k].damage(dents())
     lights.glow.value.set(wagons[k].accent)
     if(quiet) return
     swapped = 1
@@ -222,11 +301,12 @@ export function createDrive(page){
     showWagons()
   }
   function setCar(x,z,h,speed=0,y=0){
-    Object.assign(car,newCar(),{x,z,h,y:city.heightAt(x,z,y),vx:Math.sin(h)*speed,vz:-Math.cos(h)*speed,nitro:Math.max(car.nitro,.5)})
+    Object.assign(car,newCar(),{x,z,h,y:city.heightAt(x,z,y),vx:Math.sin(h)*speed,vz:-Math.cos(h)*speed,nitro:Math.max(car.nitro,.5),total:false})
     view.yaw = h
     view.y = car.y
     tumble = roll = 0
     slow = wantSlow = 1
+    trail.length = 0
     wheelsBefore.fill(null)
   }
 
@@ -430,6 +510,71 @@ export function createDrive(page){
     for(const p of patrols) p.on = false
     showScore()
   }
+  /** Puts a car on a junction behind the player, out of a side street. */
+  function appear(p,reach=115){
+    let best = null, score = 1e9
+    for(const n of nodes){
+      const dx = n.x-car.x, dz = n.z-car.z, d = Math.hypot(dx,dz), ahead_ = dx*Math.sin(car.h)-dz*Math.cos(car.h)
+      if(d<reach*.6||d>reach*2||[...patrols,...threats.list].some(o=>o!==p&&o.on&&Math.hypot(o.x-n.x,o.z-n.z)<9)) continue
+      const s = Math.abs(d-reach)+Math.abs(n.y-car.y)*3+(ahead_>0?60:0)+Math.random()*40
+      if(s<score){ score = s; best = n }
+    }
+    if(!best) return false
+    Object.assign(p,newCar(),{x:best.x,y:best.y,z:best.z,h:Math.atan2(car.x-best.x,-(car.z-best.z))})
+    return true
+  }
+  /** Puts an attacker on a street close behind the player, where the camera does not look. */
+  function sneak(p){
+    let best = null, score = 1e9
+    for(let i=0;i<160;i++){
+      const edge = edges[Math.floor(Math.random()*edges.length)]
+      if(edge.gate) continue
+      const q = roads.pointAt(edge,edge.long*Math.random(),{}), dx = q.x-car.x, dz = q.z-car.z, d = Math.hypot(dx,dz), front = dx*Math.sin(car.h)-dz*Math.cos(car.h)
+      if(d<34||d>120||front>d*.4||[...patrols,...threats.list,...others].some(o=>o!==p&&o.on!==false&&Math.hypot(o.x-q.x,o.z-q.z)<8)) continue
+      const s = Math.abs(d-50)+Math.abs(q.y-car.y)*4
+      if(s<score){ score = s; best = q }
+    }
+    if(!best) return appear(p,78)
+    const k = best.tx*(car.x-best.x)+best.tz*(car.z-best.z)<0?-1:1, v = Math.max(14,car.speed), side = best.w*.3*k
+    Object.assign(p,newCar(),{x:best.x-best.tz*side,y:best.y,z:best.z+best.tx*side,h:Math.atan2(best.tx*k,-best.tz*k),vx:best.tx*k*v,vz:best.tz*k*v})
+    return true
+  }
+  /**
+   * Steers a car after the player, or towards the point `aim`. With a gap it keeps its distance, on the side it likes.
+   * Without one it wants to stop the player.
+   */
+  function pursue(p,dt,{top=34,gap=0,side=0,aim=null,wait=false}={}){
+    const goal = aim?{x:aim[0],y:aim[1],z:aim[2]}:car, away = Math.hypot(p.x-goal.x,p.z-goal.z), level = Math.abs(p.y-goal.y)<3
+    if((p.age += dt)>.45){ p.age = 0; p.way = wayTo(p,null,goal) }
+    while(p.way.length>2&&Math.hypot(p.way[1][0]-p.x,p.way[1][2]-p.z)<9+p.speed*.35) p.way.splice(1,1)
+    const straight = [goal.x+(aim?0:car.vx*.25+Math.cos(car.h)*side),0,goal.z+(aim?0:car.vz*.25+Math.sin(car.h)*side)]
+    const [tx,,tz] = away<26&&level?straight:p.way[1]||[goal.x,0,goal.z]
+    const turn = bend(Math.atan2(tx-p.x,-(tz-p.z))-p.h), sharp = Math.abs(turn)
+    const input = {steer:clamp(turn*1.9,-1,1),gas:p.speed>16&&sharp>.6?-.6:1,hand:p.speed>12&&sharp>1.1,top}
+    if(gap&&level&&away<gap+9) input.gas = Math.min(input.gas,clamp((car.speed+(away-gap)*1.1-p.speed)*.5,p.speed>1?-1:0,1))
+    if(p.back>0){ p.back -= dt; input.gas = -1; input.steer *= -1 }
+    else if(p.speed<2&&!(gap&&away<gap+9)){ if((p.stuck += dt)>1.1){ p.stuck = 0; p.back = .9 } }
+    else p.stuck = 0
+    if(p.air>0) input.hand = false
+    // Next to a car that has stopped the patrol stops too, instead of pushing it along the street.
+    if(!aim&&!gap&&away<8&&level&&car.speed<6&&p.back<=0){ input.gas = p.speed>1.5?-1:0; input.hand = true; p.stuck = 0 }
+    if(wait) input.gas = p.speed>2?-.7:0
+    drive(p,input,city,dt)
+  }
+  /** The place so many metres ahead on the way to the firewall: [x, y, z, heading]. */
+  function ahead(far){
+    let at = route[0]
+    for(let i=1;i<route.length;i++){
+      const p = route[i], long = Math.hypot(p[0]-at[0],p[2]-at[2])
+      if(long>=far||i===route.length-1){
+        const q = Math.min(1,far/(long||1)), dx = (p[0]-at[0])/(long||1), dz = (p[2]-at[2])/(long||1)
+        return [mix(at[0],p[0],q)-dz*2.6,mix(at[1],p[1],q),mix(at[2],p[2],q)+dx*2.6,Math.atan2(dx,-dz)]
+      }
+      far -= long
+      at = p
+    }
+    return null
+  }
   function movePatrols(dt){
     let nearest = null, near = 1e9
     patrols.forEach((p,i)=>{
@@ -437,31 +582,11 @@ export function createDrive(page){
       const away = Math.hypot(p.x-car.x,p.z-car.z)
       if(!wanted){ if(p.on&&away>90) p.on = false; if(!p.on) return }
       if(wanted&&(!p.on||away>240)){
-        // They come out of a side street behind the player.
-        let best = null, score = 1e9
-        for(const n of nodes){
-          const dx = n.x-car.x, dz = n.z-car.z, d = Math.hypot(dx,dz), ahead = dx*Math.sin(car.h)-dz*Math.cos(car.h)
-          if(d<75||d>230) continue
-          const s = Math.abs(d-115)+Math.abs(n.y-car.y)*3+(ahead>0?60:0)+Math.random()*40
-          if(s<score){ score = s; best = n }
-        }
-        if(best==null) return
-        Object.assign(p,newCar(),{x:best.x,y:best.y,z:best.z,on:true,stuck:0,back:0,age:9})
-        p.h = Math.atan2(car.x-p.x,-(car.z-p.z))
+        if(!appear(p)) return
+        Object.assign(p,{on:true,stuck:0,back:0,age:9})
       }
-      if((p.age += dt)>.45){ p.age = 0; p.way = wayTo(p,null,car) }
-      while(p.way.length>2&&Math.hypot(p.way[1][0]-p.x,p.way[1][2]-p.z)<9+p.speed*.35) p.way.splice(1,1)
-      const level = Math.abs(p.y-car.y)<3, [tx,,tz] = away<26&&level?[car.x+car.vx*.25,0,car.z+car.vz*.25]:p.way[1]||[car.x,0,car.z]
-      const turn = bend(Math.atan2(tx-p.x,-(tz-p.z))-p.h), sharp = Math.abs(turn)
-      const input = {steer:clamp(turn*1.9,-1,1),gas:p.speed>16&&sharp>.6?-.6:1,hand:p.speed>12&&sharp>1.1,top:34}
-      if(p.back>0){ p.back -= dt; input.gas = -1; input.steer *= -1 }
-      else if(p.speed<2){ if((p.stuck += dt)>1.1){ p.stuck = 0; p.back = .9 } }
-      else p.stuck = 0
-      if(p.air>0) input.hand = false
-      // Next to a car that has stopped the patrol stops too, instead of pushing it along the street.
-      if(away<8&&level&&car.speed<6&&p.back<=0){ input.gas = p.speed>1.5?-1:0; input.hand = true; p.stuck = 0 }
-      if(car.dead||mission?.phase!=='drive') input.gas = p.speed>2?-.7:0
-      drive(p,input,city,dt)
+      pursue(p,dt,{wait:car.dead||mission?.phase!=='drive'})
+      const level = Math.abs(p.y-car.y)<3
       for(const o of others) bump(p,o,2)
       if(level&&away<near||!nearest){ near = level?away:Math.max(away,30); nearest = p }
     })
@@ -501,7 +626,74 @@ export function createDrive(page){
     setCar(p.x-p.tz*side,p.z+p.tx*side,Math.atan2(p.tx*k,-p.tz*k),0,p.y)
   }
 
-  /* Orders. A wrong port wrecks the car, and Ziggy explains the rule. */
+  /* Attackers. Each stands for a danger in a real network. */
+
+  const near = far => { const goal = target(); return goal&&Math.hypot(goal.x-car.x,goal.z-car.z)<far?goal:null }
+  const threats = createThreats({t,scene,garage,city,car,lights,sound,pursue,ahead,puff,sparks,
+    appear:sneak,
+    blast(x,y,z,tone,paint){ explode(x,y,z,.6); sparks(x,y,z,tone,40,14); scatter(x,y,z,paint,9,9); view.shake = Math.max(view.shake,clamp(2-Math.hypot(x-car.x,z-car.z)*.04,.2,1.6)); sound.blast() },
+    hurt(kind){
+      if(mission?.phase!=='drive') return
+      const m = mission, {state} = threats
+      if(kind==='flood'){
+        // A burst counts once.
+        if(state.flooded>1.35) return
+        state.flooded = 1.7
+        m.ttl -= .5
+        car.vx *= .93; car.vz *= .93
+        view.shake = Math.max(view.shake,.45)
+        sound.bump(.15)
+        return
+      }
+      const kick = kind==='ransom'?.55:.65, ttl = kind==='reset'?2:STUNG
+      m.ttl -= ttl
+      car.vx *= kick; car.vz *= kick
+      if(kind==='ransom'){ state.locked = 6; car.vy = 4; car.spin += Math.random()<.5?1.6:-1.6 }
+      else if(kind==='reset'){ state.cut = 1.3; car.spin += Math.random()<.5?1.2:-1.2 }
+      else{ car.nitro = 0; car.spin += Math.random()<.5?2.2:-2.2 }
+      scatter(car.x,car.y+.7,car.z,wagons[wagon].color,4,6)
+      view.shake = Math.max(view.shake,1.4)
+      flash(RED)
+      sound.blast()
+const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gesperrt','Nitro locked')],reset:['Connection reset',t('Motor aus','Engine off')],
+        phish:[t('Köder geschluckt!','You took the bait!'),t('Nitro weg','Nitro gone')]}[kind]
+      toast(title,KINDS[kind].tone,`${effect} · TTL −${ttl}`)
+    },
+    down(kind,how){
+      if(!mission) return
+      const k = KINDS[kind]
+      if(how==='lost'){ if(!threats.active) toast(t('Abgeschüttelt','Shaken off'),GREEN,'+50'),add(50); return }
+      if(how==='gate') return
+      add(k.points)
+      car.nitro = Math.min(1,car.nitro+.35)
+      toast({drop:'DROP',wall:'REJECT',ram:t('Gerammt','Rammed')}[how],AMBER,`${t(...k.name)} · +${k.points}`)
+      // A moment to enjoy it
+      if(mission.phase==='drive'){ slow = .35; wantSlow = 1 }
+    },
+    // The space in front of the firewall is for reading: nobody shoots there, and the pursuers fall back.
+    safe:()=>near(QUIET)
+  })
+  function raid(){
+    const m = mission, kind = m.plan[m.raids%m.plan.length], k = KINDS[kind]
+    if(!threats.call(kind)) return
+    // The last order is the worst.
+    if(m.at===m.orders.length-1&&kind!=='flood') threats.call('flood')
+    m.raids++
+    m.risk = 0
+    m.raid = 0
+    sound.alarm()
+    toast(t(...k.name),k.tone,t('Angriff! E feuert, Q baut eine Mauer','Attack! E fires, Q builds a wall'))
+    if(!m.known.has(kind)){ m.known.add(kind); radio(t(...k.talk),9) }
+  }
+  function arm(use){
+    if(mission?.phase!=='drive'||mission.paused||car.dead) return
+    const result = threats[use]()
+    if(result==='none') toast(t('Kein Ziel','No target'),AMBER)
+    if(result==='empty') toast(use==='fire'?t('Keine DROP-Regel mehr','No DROP rule left'):t('Keine Steine mehr','No bricks left'),RED,t('Nachschub am nächsten richtigen Tor','More at the next right gate'))
+    showArms()
+  }
+
+  /* Orders. A wrong port dents the car, and Ziggy explains the rule. */
 
   let mission = null, told = false, talked = null
   const seen = new Set()
@@ -560,9 +752,13 @@ export function createDrive(page){
     keys.clear()
     layGates(questions.map(q=>q.link))
     const orders = questions.slice(0,stops.length).map(q=>({...q,row:rowOf(q.link,q.answer),denied:new Set(),tries:0,solved:false}))
-    mission = {phase:told?'drive':'intro',clock:0,at:0,orders,ttl:TTL,shields:SHIELDS,score:0,first:0,streak:0,bestStreak:0,elapsed:0,paused:false,warned:false,chase:0,reason:''}
+    mission = {phase:told?'drive':'intro',clock:0,at:0,orders,ttl:TTL,shields:SHIELDS,score:0,first:0,streak:0,bestStreak:0,elapsed:0,paused:false,warned:false,chase:0,reason:'',
+      risk:0,rest:9,raid:0,raids:0,known:new Set(),plan:['flood','reset',...shuffle(['ransom','mitm','phish'])]}
     told = true
     dismiss()
+    threats.clear()
+    threats.reload(true)
+    for(const p of patchAt) p.taken = false
     lights.power.value = 0
     car.nitro = 1
     toStart()
@@ -582,7 +778,7 @@ export function createDrive(page){
     mission.phase = 'drive'
     $('driveTitle').hidden = true
     view.orbit = 0
-    toast(t('Los!','Go!'),AMBER,t('WASD fahren · Leertaste Handbremse · Umschalt Nitro','WASD drive · Space handbrake · Shift nitro'))
+    toast(t('Los!','Go!'),AMBER,t('WASD fahren · Umschalt Nitro · E feuern · Q Mauer','WASD drive · Shift nitro · E fire · Q wall'))
     radio(say('start'),7)
   }
   function showOrder(fresh){
@@ -591,6 +787,7 @@ export function createDrive(page){
     goal.wanted.fill(0)
     goal.open.fill(0)
     names = o.options
+    mission.since = mission.elapsed
     names.forEach((name,k)=>goal.names[k].draw(name,null,TONE[k]))
     choose(wagon,true)
     city.shine(goal.x,goal.z)
@@ -620,22 +817,29 @@ export function createDrive(page){
     if(clean){ mission.first++; mission.streak++; mission.bestStreak = Math.max(mission.bestStreak,mission.streak) }
     const won = (clean?200:80)+(clean?mission.streak*25:0)
     mission.score += won
-    mission.ttl = Math.min(199,mission.ttl+WON)
+    mission.ttl = Math.min(255,mission.ttl+WON)
     slow = .28
     wantSlow = 1
     flash()
     sound.allow()
     sparks(car.x,car.y+1,car.z,GREEN,46,10)
     if(stars) dismiss()
+    const stopped = threats.bounce(gate)
+    if(stopped){ mission.score += stopped*50; mission.risk = 0 }
+    threats.reload()
+    showArms()
     const {service} = meaning(port)
     toast('ALLOW',GREEN,[port,order.row.ServiceText||service].filter(Boolean).join(' · ')+` · +${won}`)
     car.nitro = 1
     if(mission.at===mission.orders.length-1){ finale(); return }
     mission.at++
     showOrder(true)
-    if(mission.at===mission.orders.length-1) radio(say('last'))
-    // Now and then the intrusion detection gets nervous without a reason.
-    else if(mission.at===2||mission.at===4) mission.chase = 4
+    mission.rest = 6
+    if(stopped) radio(say('gate'))
+    else if(mission.at===mission.orders.length-1) radio(say('last'))
+    // Now and then the intrusion detection gets nervous without a reason. The attackers come on some orders in any case.
+    if(mission.at===3) mission.chase = 4
+    else if(mission.at!==2) mission.raid = 3.5
   }
   function crash(gate,order,k,way){
     mission.phase = 'wreck'
@@ -648,13 +852,27 @@ export function createDrive(page){
     gate.names[k].draw(names[k],null,RED,true)
     gate.fields[k].material.uniforms.color.value.set(RED)
     gate.fields[k].material.uniforms.hit.value = 1.6
-    const s = Math.sin(gate.h), c = Math.cos(gate.h)
-    const hard = clamp(car.speed,14,34)
-    Object.assign(car,{dead:true,vx:-s*way*hard*.4+(Math.random()-.5)*5,vz:c*way*hard*.4+(Math.random()-.5)*5,vy:8.5,spin:4.5*(Math.random()<.5?-1:1)})
-    explode(car.x,car.y+.8,car.z)
+    const s = Math.sin(gate.h), c = Math.cos(gate.h), total = mission.shields<=0, paint = wagons[wagon].color
+    threats.clear()
+    wagons[wagon].damage(dents())
+    if(total){
+      const hard = clamp(car.speed,14,34)
+      Object.assign(car,{dead:true,total,vx:-s*way*hard*.4+(Math.random()-.5)*5,vz:c*way*hard*.4+(Math.random()-.5)*5,vy:8.5,spin:4.5*(Math.random()<.5?-1:1)})
+      explode(car.x,car.y+.8,car.z)
+      scatter(car.x,car.y+.8,car.z,paint,30,12)
+      slow = .16
+      wantSlow = .3
+    }else{
+      // The car bounces back and stays on its wheels.
+      Object.assign(car,{dead:true,total,vx:-s*way*11,vz:c*way*11,vy:2.4,spin:Math.random()<.5?-.55:.55})
+      const x = car.x+Math.sin(car.h)*2.2, z = car.z-Math.cos(car.h)*2.2
+      sparks(x,car.y+.7,z,'#ffb347',60,12)
+      scatter(x,car.y+.7,z,paint,10+dents()*2,8)
+      for(let i=0;i<12;i++) puff(x,car.y+.6,z,'#4a4d52',{life:1+Math.random(),size:1,grow:2.4,a:.4,vx:(Math.random()-.5)*6,vz:(Math.random()-.5)*6,vy:1+Math.random()*2})
+      slow = .12
+      wantSlow = 1
+    }
     view.shake = 2.4
-    slow = .16
-    wantSlow = .3
     sound.boom()
     flash(RED)
     banner('DENY',RED)
@@ -666,6 +884,7 @@ export function createDrive(page){
     const order = mission.orders[mission.at], port = [...order.denied].at(-1), {service,about} = meaning(port)
     if(mission.shields<=0){ finish('dropped'); return }
     mission.phase = 'card'
+    const left = mission.shields
     const text = document.createDocumentFragment(), {a,b} = order.link
     line(text,'h2',`DENY · ${port}`)
     line(text,'p',(service?t(`${port} gehört zu ${service}.`,`${port} belongs to ${service}.`)+' ':'')+(about||''))
@@ -673,26 +892,27 @@ export function createDrive(page){
       `The matrix has no rule for it between ${a.name} and ${b.name}. The firewall drops what is not allowed.`),'drive-rule')
     line(text,'p',guide.hint(order.row).join(' '),'drive-hint')
     line(text,'p',t(`Noch offen: ${names.filter(n=>!order.denied.has(n)).join(' und ')}.`,`Still possible: ${names.filter(n=>!order.denied.has(n)).join(' and ')}.`))
-    panel(text,[[t('Mit einem neuen Wagen weiter','Go on with a new car'),restart]])
+    line(text,'p',left===1?t('Dein Wagen hält noch genau eins aus. Beim nächsten DENY ist er Schrott.','Your car can take one more. The next DENY turns it into scrap.'):
+      t(`Dein Wagen hält noch ${left} DENY aus.`,`Your car can take ${left} more DENY.`),'drive-hull')
+    panel(text,[[t('Verbeult weiterfahren','Drive on with the dents'),restart]])
   }
   function restart(){
     if(mission?.phase!=='card') return
     // Back to the side the player came from, with room to choose a gate
-    const gate = target(), side = roads.local(gate,car.x,car.z)[0]>0?1:-1, [x,z] = roads.beside(gate,side*66,-side*3)
+    const gate = target(), side = roads.local(gate,car.x,car.z)[0]>0?1:-1, [x,z] = roads.beside(gate,side*56,-side*3)
     panel(null)
     mission.phase = 'drive'
     setCar(x,z,gate.h+(side>0?Math.PI:0),8)
-    choose((wagon+1)%3,true)
+    mission.rest = 8
     plotRoute()
     showWagons()
-    swapped = 1
-    sound.swap()
     alarm(1)
-    radio(say('wrong'))
+    radio(say(mission.shields===1?'scrap':'wrong'))
     plotRoute()
     $('scene').focus({preventScroll:true})
   }
   function finale(){
+    threats.clear()
     mission.phase = 'finale'
     mission.clock = 0
     city.shine(10,-20,'#8dffc0')
@@ -702,6 +922,7 @@ export function createDrive(page){
   }
   function finish(reason){
     if(!mission||mission.phase==='over') return
+    threats.clear()
     mission.phase = 'over'
     mission.reason = reason
     document.body.classList.remove('cinema')
@@ -715,7 +936,7 @@ export function createDrive(page){
     if(record) best.set(mission.score)
     showScore()
     const text = document.createDocumentFragment()
-    line(text,'h2',{delivered:t('Alle Pakete zugestellt','All packets delivered'),dropped:t('Paket verworfen','Packet dropped'),expired:t('TTL abgelaufen','TTL expired')}[reason])
+    line(text,'h2',{delivered:t('Alle Pakete zugestellt','All packets delivered'),dropped:t('Totalschaden, Paket verworfen','Car wrecked, packet dropped'),expired:t('TTL abgelaufen','TTL expired')}[reason])
     line(text,'p',`${mission.score} ${t('Punkte','points')}`+(record?` · ${t('neuer Bestwert','new best')}`:` · ${t('Bestwert','best')} ${best.get()}`),'game-total')
     line(text,'p',t(`${mission.first} von ${mission.orders.length} Ports auf Anhieb · beste Serie ${mission.bestStreak} · ${Math.round(mission.elapsed)} Sekunden`,
       `${mission.first} of ${mission.orders.length} ports at first try · best streak ${mission.bestStreak} · ${Math.round(mission.elapsed)} seconds`))
@@ -737,6 +958,7 @@ export function createDrive(page){
   /** Ends the mission. The city stays open for a free ride. */
   function leave(){
     mission = null
+    threats.clear()
     panel(null)
     $('driveTitle').hidden = true
     document.body.classList.remove('mission','cinema')
@@ -838,7 +1060,7 @@ export function createDrive(page){
 
   /* One step of the world */
 
-  let drift = 0, airtime = 0, heard = 0
+  let drift = 0, airtime = 0, heard = 0, brushed = 0, pressed = 0
   function input(){
     const held = k => keys.has(k)?1:0
     let steer = held('d')-held('a'), gas = held('w')-held('s'), hand = keys.has(' '), nitro = keys.has('shift')
@@ -849,6 +1071,9 @@ export function createDrive(page){
       if(b(7)||b(6)) gas = b(7)-b(6)
       hand ||= b(0)>.5
       nitro ||= b(1)>.5||b(5)>.5
+      const held_ = b(2)>.5?1:b(3)>.5?2:0
+      if(held_&&held_!==pressed) arm(held_===1?'fire':'build')
+      pressed = held_
     }
     return {steer,gas:nitro&&gas>=0?1:gas,hand,nitro}
   }
@@ -865,9 +1090,12 @@ export function createDrive(page){
     }
     const boosted = p.boost
     p.hand = controls_.hand
+    if(threats.state.locked) controls_.nitro = false
+    if(threats.state.cut){ controls_.nitro = false; controls_.gas = Math.min(0,controls_.gas) }
+    controls_.top = TOP*(1-.02*dents())*(threats.state.flooded?.74:1)
     const hit = drive(p,controls_,city,dt)
     if(p.boost&&!boosted) sound.boost()
-    p.nitro = clamp(p.nitro+(p.boost?-.3:.045)*dt,0,1)
+    p.nitro = clamp(p.nitro+(p.boost?-.27:.05)*dt,0,1)
     if(hit>4&&!p.dead){
       sound.bump(clamp(hit/25,0,1))
       view.shake = Math.max(view.shake,hit*.055)
@@ -883,7 +1111,16 @@ export function createDrive(page){
       const force = bump(p,o)
       if(force>4){ sound.bump(clamp(force/25,0,1)); view.shake = Math.max(view.shake,force*.05); sparks((p.x+o.x)/2,p.y+.7,(p.z+o.z)/2,'#ffc46a',Math.round(force),6) }
     }
-    if(!p.dead){ hitLamps(); crossings() }
+    if(!mission||phase==='drive') threats.step(dt,phase==='drive')
+    for(const o of threats.list) if(o.on){
+      const force = bump(p,o)
+      if(force>3){ sound.bump(clamp(force/25,0,1)); view.shake = Math.max(view.shake,force*.05); sparks((p.x+o.x)/2,p.y+.7,(p.z+o.z)/2,'#ffc46a',Math.round(force)+6,7) }
+      o.hitAgo = (o.hitAgo||0)+dt
+      if(force>8&&o.hitAgo>1){ o.hitAgo = 0; threats.strike(o,'ram') }
+      for(const q of others) bump(o,q,2)
+      for(const q of threats.list) if(q!==o&&q.on&&q.i>o.i&&q.kind===o.kind) bump(o,q)
+    }
+    if(!p.dead){ hitLamps(); crossings(); closeCalls(dt) }
     // Drifting and flying fill the nitro.
     if(Math.abs(p.slip)>5&&p.speed>10&&p.air===0){ drift += dt; p.nitro = Math.min(1,p.nitro+dt*.3) }
     else if(drift>0&&p.air===0){
@@ -896,6 +1133,17 @@ export function createDrive(page){
       if(airtime>.3){ view.shake = Math.max(view.shake,.5); sound.bump(.3) }
       airtime = 0
     }
+    patchAt.forEach(c=>{
+      if(c.taken||phase!=='drive'||!dents()||Math.abs(p.y-c.y)>1.8||Math.hypot(c.x-p.x,c.z-p.z)>3) return
+      c.taken = true
+      mission.shields++
+      wagons[wagon].damage(dents())
+      sound.allow()
+      sparks(c.x,c.y+1,c.z,GREEN,40,8)
+      toast('Patch',GREEN,t('Eine Beule weniger','One dent less'))
+      radio(say('patch'))
+      showScore()
+    })
     canAt.forEach(c=>{
       c.back = Math.max(0,c.back-dt)
       if(!c.back&&Math.abs(p.y-c.y)<1.6&&Math.hypot(c.x-p.x,c.z-p.z)<2.6){ c.back = 25; p.nitro = 1; sound.pick(); sparks(c.x,c.y+1,c.z,TEAL,18,6); add(20) }
@@ -903,19 +1151,53 @@ export function createDrive(page){
     if(p.air===0&&(Math.abs(p.slip)>5||p.hand&&p.speed>9)&&Math.random()<dt*46)
       puff(p.x-Math.sin(p.h)*1.5+(Math.random()-.5)*1.8,p.y+.25,p.z+Math.cos(p.h)*1.5+(Math.random()-.5)*1.8,'#7d8590',{life:.9,size:.7,grow:2.6,a:.2,vx:p.vx*.25,vz:p.vz*.25,vy:.9})
     if(p.boost) for(const s of [-.4,.4]) if(Math.random()<dt*70)
-      puff(p.x-Math.sin(p.h)*2.5+Math.cos(p.h)*s,p.y+.35,p.z+Math.cos(p.h)*2.5+Math.sin(p.h)*s,Math.random()<.5?'#48c8ff':'#8f7bff',{life:.16,size:.5,grow:-1.5,a:1.6,hot:1,vx:p.vx*.86,vz:p.vz*.86})
-    if(p.dead&&Math.random()<dt*60) puff(p.x,p.y+.9,p.z,Math.random()<.4?'#ff7a1c':'#191716',{life:1,size:.9,grow:2.4,a:.5,vy:2.2,hot:Math.random()<.3?1:0})
+      puff(p.x-Math.sin(p.h)*2.6+Math.cos(p.h)*s,p.y+.35,p.z+Math.cos(p.h)*2.6+Math.sin(p.h)*s,Math.random()<.5?'#48c8ff':'#8f7bff',{life:.2,size:.75,grow:-1.5,a:1.6,hot:1,vx:p.vx*.86,vz:p.vz*.86})
+    // The engine of a battered car smokes, and in the end it burns.
+    if(!p.total&&dents()>1&&Math.random()<dt*[0,0,7,14,24][Math.min(4,dents())])
+      puff(p.x+Math.sin(p.h)*1.5,p.y+.95,p.z-Math.cos(p.h)*1.5,dents()>2?'#26241f':'#6d7278',{life:1.1,size:.45,grow:1.7,a:.24,vx:p.vx*.45,vz:p.vz*.45,vy:1.7})
+    if(!p.total&&dents()>3&&Math.random()<dt*34)
+      puff(p.x+Math.sin(p.h)*1.7+(Math.random()-.5)*.7,p.y+.95,p.z-Math.cos(p.h)*1.7+(Math.random()-.5)*.7,Math.random()<.5?'#ff7a1c':'#ffc04a',{life:.3,size:.5,grow:-.6,a:.9,hot:1,vx:p.vx*.8,vz:p.vz*.8,vy:1.6})
+    if(p.total&&Math.random()<dt*60) puff(p.x,p.y+.9,p.z,Math.random()<.4?'#ff7a1c':'#191716',{life:1,size:.9,grow:2.4,a:.5,vy:2.2,hot:Math.random()<.3?1:0})
     // A car that crashed turns over in the air.
-    if(p.dead) tumble += (p.air>0?5.2:0)*dt
+    if(p.total) tumble += (p.air>0?5.2:0)*dt
     if(phase!=='drive') return
     const m = mission
     m.elapsed += dt
     m.ttl -= dt
     if(m.chase>0&&(m.chase -= dt)<=0){ alarm(2); radio(say('chase')) }
+    // Dawdling draws attention. In front of a firewall everybody may take their time.
+    m.rest -= dt
+    const busy = stars||threats.active, reading = near(QUIET+35)
+    if(!busy&&m.rest<0&&p.speed<SLOW&&!reading){ if(m.risk<.3&&m.risk+dt/6>=.3&&!m.slowed){ m.slowed = true; radio(say('slow')) } m.risk += dt/6 }
+    else m.risk = Math.max(0,m.risk-dt/(busy?3:8))
+    if(m.raid>0&&!busy) m.raid = Math.max(.001,m.raid-dt)
+    if(!busy&&!reading&&(m.risk>=1||m.raid===.001)) raid()
     if(m.ttl<20&&!m.warned){ m.warned = true; radio(say('time')) }
     if(m.ttl>40) m.warned = false
     if(m.ttl<10&&Math.ceil(m.ttl)!==heard){ heard = Math.ceil(m.ttl); sound.tick() }
     if(m.ttl<=0) finish('expired')
+  }
+
+  /** Passing somebody closely gives nitro. */
+  function closeCalls(dt){
+    brushed = Math.max(0,brushed-dt)
+    const s = Math.sin(car.h), c = Math.cos(car.h)
+    for(const o of others){
+      const dx = o.x-car.x, dz = o.z-car.z
+      if(o.free||Math.abs(dx)>9||Math.abs(dz)>9||Math.abs(o.y-car.y)>2){ o.near = false; continue }
+      const a = dx*s-dz*c, side = Math.abs(dx*c+dz*s)
+      if(a>0) o.near = true
+      else if(o.near){
+        o.near = false
+        const pass = car.speed-o.v*Math.cos(o.h-car.h)
+        if(side>3.4||car.speed<21||pass<9||brushed) continue
+        brushed = .7
+        car.nitro = Math.min(1,car.nitro+.16)
+        sound.close()
+        toast(t('Knapp vorbei','Close call'),TEAL,'+30 · Nitro')
+        add(30)
+      }
+    }
   }
 
   /* Pictures */
@@ -966,7 +1248,23 @@ export function createDrive(page){
     if(phase==='intro') return opening(real)
     if(phase==='finale'&&ending(real)) return
     const crashed = phase==='wreck'||phase==='card'
-    if(crashed||phase==='over'||mission?.paused) view.orbit += real*.32
+    // After the bang the camera shows the damage from the front, next to the card with the rule.
+    if(crashed&&!p.total&&mission.clock>1.15){
+      view.show = ease(view.show,phase==='card'&&main.clientWidth>900?1:0,3,real)
+      view.orbit += real*.05
+      const a = p.h+.5+view.orbit*.6, side = p.h+Math.PI/2
+      let far = 5.4+view.show*1.3
+      for(;far>3.4;far -= .4) if(city.clear(p.x+Math.sin(a)*far,p.z-Math.cos(a)*far,p.y+1.5)) break
+      const push = -view.show*2.1
+      lens.position.set(p.x+Math.sin(a)*far,Math.max(p.y+1.5,city.heightAt(p.x+Math.sin(a)*far,p.z-Math.cos(a)*far,p.y+1)+.7),p.z-Math.cos(a)*far)
+      lens.lookAt(p.x+Math.sin(side)*push,p.y+.62,p.z-Math.cos(side)*push)
+      view.fov = 50
+      view.shake = 0
+      wagons[wagon].group.visible = true
+      return
+    }
+    view.show = 0
+    if(p.total&&crashed||phase==='over'||mission?.paused) view.orbit += real*.32
     else view.orbit = ease(view.orbit,0,4,real)
     const s = Math.sin(p.h), c = Math.cos(p.h)
     if(view.near&&!crashed&&phase!=='over'){
@@ -991,6 +1289,8 @@ export function createDrive(page){
       lens.position.set(p.x-Math.sin(a)*far,Math.max(view.y+(crashed?1.7:2.15)+tilt,deck+.8),p.z+Math.cos(a)*far)
       lens.lookAt(p.x+Math.sin(a)*3.4,view.y+1.25-tilt*.15+(crashed?0:.1),p.z-Math.cos(a)*3.4)
     }
+    // It leans into the bend.
+    if(!reduce.matches&&!p.dead) lens.rotateZ(roll*.42)
     if(view.shake>.01&&!reduce.matches){
       const time = performance.now()/1000
       lens.position.x += Math.sin(time*61)*view.shake*.12
@@ -998,7 +1298,7 @@ export function createDrive(page){
     }
     view.shake = ease(view.shake,0,6,real)
     const fast = reduce.matches?0:clamp((p.speed-12)/50,0,1)
-    view.fov = ease(view.fov,crashed?52:60+fast*22+(p.boost?7:0),4,real)
+    view.fov = ease(view.fov,crashed?52:60+fast*22+(p.boost?11:0),p.boost?5.5:3.4,real)
   }
   let zoom = 1
   function animate(dt,real){
@@ -1008,12 +1308,12 @@ export function createDrive(page){
     swapped = Math.max(0,swapped-real*3)
     const lean = clamp(p.spin*p.speed*.0032+p.slip*.012,-.11,.11)
     roll = ease(roll,lean,9,dt)
-    w.group.position.set(p.x,p.y+(p.dead?Math.abs(Math.sin(tumble/2))*.9:0),p.z)
+    w.group.position.set(p.x,p.y+(p.total?Math.abs(Math.sin(tumble/2))*.9:0),p.z)
     w.group.rotation.set(0,0,0)
     w.group.rotation.order = 'YXZ'
     w.group.rotation.y = -p.h
     w.group.rotation.x = p.pitch
-    w.group.rotation.z = p.dead?tumble:0
+    w.group.rotation.z = p.total?tumble:0
     w.group.scale.setScalar(1-swapped*.35)
     const squat = p.air?0:clamp((p.throttle>0?-.02:0)-(p.boost?.018:0)+(p.braking&&p.speed>4?.03:0),-.05,.05)
     w.body.rotation.x = ease(w.body.rotation.x,-squat,7,dt)
@@ -1026,7 +1326,7 @@ export function createDrive(page){
     }
     lights.carPos.value.set(p.x+s*1.9,p.y+.75,p.z-c*1.9)
     lights.carDir.value.set(s,-.055+p.pitch,-c).normalize()
-    lights.beam.value = p.dead?.15:1
+    lights.beam.value = p.total?.1:dents()>2&&Math.sin(time*23)*Math.sin(time*7.3)>.55?.25:dents()?.72:1
     // Lanterns sweep over the paint as the car passes them.
     let by = 40, bx = 0, bz = 0
     for(const [x,y,z] of city.posts){ const dx = x-p.x, dz = z-p.z, d = Math.hypot(dx,dz); if(d<by&&Math.abs(y-p.y)<4){ by = d; bx = dx; bz = dz } }
@@ -1034,6 +1334,8 @@ export function createDrive(page){
     lamp.intensity = .35+2.2/(1+by*by*.012)
     lamp.target.position.set(p.x,p.y,p.z)
     lamp.position.set(p.x+bx,p.y+8,p.z+bz)
+    // A work light for the look at the dents
+    if(!p.total&&['wreck','card'].includes(mission?.phase)&&mission.clock>1.15){ lamp.intensity = 4.2; lamp.position.set(lens.position.x+c*3,p.y+4.5,lens.position.z+s*3) }
     moon.target.position.copy(lamp.target.position)
     moon.position.copy(lamp.target.position).addScaledVector(lights.moon.value,30)
     const slope = o => { const s = Math.sin(o.h)*2, c = Math.cos(o.h)*2; return Math.atan2(city.heightAt(o.x+s,o.z-c,o.y+.4)-city.heightAt(o.x-s,o.z+c,o.y+.4),4) }
@@ -1051,6 +1353,8 @@ export function createDrive(page){
       fleets.patrol.put(o.i,o.x,o.on?o.y:-9,o.z,o.h,o.pitch,clamp(o.spin*o.speed*.003,-.08,.08),o.on?1:0)
       shade(o.x,o.on?o.y:-9,o.z,o.h,o.on?1:0)
     }
+    for(const o of threats.list) shade(o.x,o.on?o.y:-9,o.z,o.h,o.on?1.05:0)
+    threats.animate(real,time)
     for(const fleet of Object.values(fleets)) fleet.done()
     shadows.instanceMatrix.needsUpdate = true
     canAt.forEach((can,i)=>{
@@ -1058,6 +1362,11 @@ export function createDrive(page){
       cans.setMatrixAt(i,place.matrix)
     })
     cans.instanceMatrix.needsUpdate = true
+    patchAt.forEach((c,i)=>{
+      place.position.set(c.x,c.y+1.3+Math.sin(time*2+i)*.15,c.z); place.rotation.set(0,time*1.6+i,0); place.scale.setScalar(mission&&!c.taken?1:0); place.updateMatrix()
+      patches.setMatrixAt(i,place.matrix)
+    })
+    patches.instanceMatrix.needsUpdate = true
     for(const g of gates) g.fields.forEach((field,k)=>{
       // Only the firewall of the order is closed.
       if(!mission||g!==target()) g.wanted[k] = 1
@@ -1072,6 +1381,8 @@ export function createDrive(page){
     moveLamps(dt)
     vents(dt)
     movePuffs(dt)
+    moveScraps(dt)
+    layTrails()
     if((routeAge += real)>.35){ plotRoute(); if(mission?.phase==='drive'&&sideOf(target())!==seenFrom) showWagons() }
     arrows.visible = mission?.phase==='drive'
     if(arrows.visible) layArrows(time)
@@ -1100,7 +1411,9 @@ export function createDrive(page){
       float hash(vec2 p){return fract(sin(dot(p,vec2(12.98,78.2)))*43758.5);}
       void main(){
         vec2 d=vUv-vec2(.5,.52);float r=dot(d,d)*4.;vec3 c;
-        if(rush>.01){c=vec3(0.);float o=hash(gl_FragCoord.xy);for(int i=0;i<8;i++)c+=texture2D(tDiffuse,vUv-d*r*rush*.07*(float(i)+o)/8.).rgb;c/=8.;}
+        if(rush>.01){c=vec3(0.);float o=hash(gl_FragCoord.xy);for(int i=0;i<8;i++)c+=texture2D(tDiffuse,vUv-d*r*rush*.07*(float(i)+o)/8.).rgb;c/=8.;
+          // Colours drift apart at the edge.
+          c.r=mix(c.r,texture2D(tDiffuse,vUv-d*r*rush*.022).r,.5);c.b=mix(c.b,texture2D(tDiffuse,vUv+d*r*rush*.012).b,.5);}
         else c=texture2D(tDiffuse,vUv).rgb;
         float l=dot(c,vec3(.3,.59,.11));
         c=mix(c*vec3(.93,1.,1.1),c*vec3(1.06,1.,.92),smoothstep(.02,.5,l));
@@ -1132,9 +1445,9 @@ export function createDrive(page){
       cloud.material.uniforms.high.value = h*ratio
     }
     bloom.enabled = glow
-    grade.uniforms.rush.value = reduce.matches?0:ease(grade.uniforms.rush.value,mission&&['intro','finale'].includes(mission.phase)?0:clamp((car.speed-30)/32,0,1)*(car.boost?1.5:.7),.2,1)
-    grade.uniforms.grey.value = ease(grade.uniforms.grey.value,['wreck','card'].includes(mission?.phase)?.8:0,.12,1)
-    city.reflect(renderer,lens,[city.rain,cloud,shadows,marks,arrows],Math.round(w*ratio*mirror),Math.round(h*ratio*mirror))
+    grade.uniforms.rush.value = reduce.matches?0:ease(grade.uniforms.rush.value,mission&&['intro','finale'].includes(mission.phase)?0:clamp((car.speed-30)/32,0,1)*(car.boost?1.8:.75),.2,1)
+    grade.uniforms.grey.value = ease(grade.uniforms.grey.value,['wreck','card'].includes(mission?.phase)?mission.clock>1.15&&!car.total?.12:.8:0,.12,1)
+    city.reflect(renderer,lens,[city.rain,cloud,shadows,marks,arrows,...threats.list.map(p=>p.label)],Math.round(w*ratio*mirror),Math.round(h*ratio*mirror))
     composer.render()
   }
   function judge(ms){
@@ -1158,8 +1471,11 @@ export function createDrive(page){
       <span class="game-buttons"><button id="driveHint"></button><button id="driveStart"></button><button id="driveLeave"></button></span></div>
     <div id="driveScore"><span id="driveStars" role="img"></span><span><b></b> <i></i></span></div>
     <div id="driveMap"><canvas width="400" height="300" aria-hidden="true"></canvas><div id="driveTtl"><span id="driveShields" role="img"></span><i>TTL</i><b></b></div><div id="driveClock"><span></span></div></div>
-    <div id="driveWagons"></div>
-    <div id="driveSpeed"><b></b><i>km/h</i><div><span></span></div></div>
+    <div id="driveWagons"></div><div id="driveFar"></div>
+    <div id="driveArms"><button data-arm="fire"><kbd>E</kbd><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M27 5c-8 0-14 5-17 11l-5 2 4 1 4 4 1 4 2-5c6-3 11-9 11-17z" fill="currentColor"/></svg><b></b><small>DROP</small></button><button data-arm="build"><kbd>Q</kbd><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 7h12v7H3zM17 7h12v7H17zM3 16h6v7H3zM11 16h10v7H11zM23 16h6v7h-6z" fill="currentColor"/></svg><b></b><small></small></button></div>
+    <div id="driveSpeed"><svg viewBox="0 0 200 176" aria-hidden="true"></svg><b></b><i>km/h</i><em></em></div>
+    <div id="driveState"></div>
+    <div id="driveNear" aria-hidden="true"></div>
     <div id="driveRadio" aria-live="polite"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="12" width="22" height="17" rx="4" fill="#c25a41"/><path d="M5 21h22M12 25v4M20 25v4" stroke="#8f3627"/><path d="M4 13a12 9 0 0 1 24 0z" fill="#ffbb58"/><circle cx="12" cy="17" r="2.4" fill="#fff"/><circle cx="20" cy="17" r="2.4" fill="#fff"/><circle cx="12.5" cy="17.3" r="1.1"/><circle cx="19.5" cy="17.3" r="1.1"/></svg><p></p></div>
     <div id="driveToast" aria-live="polite"><b></b><span></span></div>
     <div id="driveBanner" aria-hidden="true"></div>
@@ -1174,8 +1490,28 @@ export function createDrive(page){
     parent.append(node)
     return node
   }
-  const controls = () => t('WASD fahren · Leertaste Handbremse · Umschalt Nitro · 1, 2, 3 Wagen wechseln · C zurückschauen · V Ansicht',
-    'WASD drive · Space handbrake · Shift nitro · 1, 2, 3 change car · C look back · V view')
+  const controls = () => t('WASD fahren · Leertaste Handbremse · Umschalt Nitro · E DROP-Rakete · Q Mauer nach hinten · 1, 2, 3 Wagen wechseln · C zurückschauen · V Ansicht',
+    'WASD drive · Space handbrake · Shift nitro · E DROP rocket · Q wall behind you · 1, 2, 3 change car · C look back · V view')
+  // A round speedometer: ticks, the arc of the speed, the arc of the nitro, a needle
+  const FULL = 240, dial = (r,q) => { const a = (135+270*q)/180*Math.PI; return [100+Math.cos(a)*r,100+Math.sin(a)*r].map(v=>v.toFixed(1)).join(' ') }
+  {
+    const arc = (r,name) => `<path class="${name}" pathLength="100" d="M${dial(r,0)}A${r} ${r} 0 1 1 ${dial(r,1)}"/>`
+    let ticks = ''
+    for(let v=0;v<=FULL;v+=20) ticks += `<path class="tick${v>=180?' hot':''}" d="M${dial(v%40?70:66,v/FULL)}L${dial(76,v/FULL)}"/>`+(v%40||v%FULL===0?'':`<text x="${dial(54,v/FULL).split(' ')[0]}" y="${dial(54,v/FULL).split(' ')[1]}">${v}</text>`)
+    part('#driveSpeed svg').innerHTML = arc(82,'rim')+arc(82,'fast')+arc(93,'tank')+arc(93,'nitro')+ticks+'<path class="needle" d="M97 104L100 30L103 104Z"/><circle cx="100" cy="100" r="7"/>'
+  }
+  const dialFast = part('#driveSpeed .fast'), dialNitro = part('#driveSpeed .nitro'), needle = part('#driveSpeed .needle')
+  for(const button of hud.querySelectorAll('[data-arm]')) button.onclick = () => { arm(button.dataset.arm); $('scene').focus({preventScroll:true}) }
+  function showArms(){
+    $('driveArms').hidden = !mission
+    for(const [use,count,name] of [['fire',threats.ammo.drop,t('DROP-Rakete','DROP rocket')],['build',threats.ammo.wall,t('Mauer','Wall')]]){
+      const button = part(`[data-arm=${use}]`)
+      button.querySelector('b').textContent = count
+      if(use==='build') button.querySelector('small').textContent = t('MAUER','WALL')
+      button.classList.toggle('empty',!count)
+      button.setAttribute('aria-label',`${name}: ${count}`)
+    }
+  }
   part('#driveTitle p').textContent = t('NutaFlow zeigt','NutaFlow presents')
   part('#driveTitle small').textContent = t('Beliebige Taste zum Überspringen','Press any key to skip')
   $('driveStart').onclick = () => startMission()
@@ -1196,11 +1532,12 @@ export function createDrive(page){
       t(`${seen.size} von ${stops.length} Firewalls besucht`,`${seen.size} of ${stops.length} firewalls visited`)
   }
   // During an order the three gates, in the order in which the player sees them. Otherwise the cars.
-  let seenFrom = 0
+  let seenFrom = 0, forged = false
   const WAYS = [['M6 26C16 26 20 12 34 8M25 6l10 2-5 9','Rampe','ramp'],['M20 28V6M12 14l8-9 8 9','geradeaus','straight on'],['M6 8c10 0 14 14 28 18M25 28l10-2-5-9','Unterführung','underpass']]
   function showWagons(){
     const o = mission?.orders[mission.at], box = $('driveWagons')
     box.classList.toggle('gates',Boolean(o))
+    box.classList.toggle('forged',forged&&Boolean(o))
     if(o){
       seenFrom = sideOf(target())
       const list = [0,1,2]
@@ -1210,7 +1547,8 @@ export function createDrive(page){
         card.innerHTML = `<svg viewBox="0 0 40 34" aria-hidden="true"><path d="${WAYS[k][0]}" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`
         card.style.setProperty('--tone',TONE[k])
         card.classList.toggle('no',no)
-        line(card,'b',names[k])
+        // A man in the middle shows the wrong port. The signs on the gates are always right.
+        line(card,'b',forged?names[(k+1)%3]:names[k])
         line(card,'small',no?'DENY':t(WAYS[k][1],WAYS[k][2]))
         return card
       }))
@@ -1232,6 +1570,7 @@ export function createDrive(page){
     choose(i)
   }
   function showScore(){
+    showArms()
     const star = $('driveStars')
     star.replaceChildren(...[0,1,2].map(i=>{ const node = document.createElement('i'); node.className = i<stars?'on':''; return node }))
     star.setAttribute('aria-label',t(`Fahndung ${stars} von 3`,`Wanted level ${stars} of 3`))
@@ -1240,12 +1579,14 @@ export function createDrive(page){
     part('#driveScore i').textContent = mission?.streak>1?`×${mission.streak}`:''
     const shields = $('driveShields')
     shields.replaceChildren(...Array.from({length:mission?SHIELDS:0},(_,i)=>{ const node = document.createElement('i'); if(i>=mission.shields) node.className = 'off'; return node }))
-    shields.setAttribute('aria-label',mission?t(`${mission.shields} von ${SHIELDS} Schilden`,`${mission.shields} of ${SHIELDS} shields`):'')
+    shields.dataset.left = mission?.shields??''
+    shields.setAttribute('aria-label',mission?t(`Karosserie ${mission.shields} von ${SHIELDS}`,`Bodywork ${mission.shields} of ${SHIELDS}`):'')
     $('driveTtl').hidden = $('driveClock').hidden = !mission
   }
   function panel(content,actions=[]){
     const box = $('drivePanel')
     box.hidden = !content
+    box.classList.toggle('aside',mission?.phase==='card')
     if(!content) return
     box.firstElementChild.replaceChildren(content)
     box.setAttribute('aria-label',box.querySelector('h2').textContent)
@@ -1298,12 +1639,67 @@ export function createDrive(page){
       }
     }
   }
-  let shown = ''
+  let shown = '', chips = ''
+  const view_ = new T.Vector3()
+  /** What is going on, and where the attackers are that the camera does not show. */
+  function showDanger(){
+    const m = mission, {state} = threats, live = m?.phase==='drive', list = []
+    if(live){
+      if(state.flooded) list.push(['flood',t('SYN-Flood: Leitung voll','SYN flood: line is full'),state.flooded/1.7])
+      if(state.cut) list.push(['reset',t('Connection reset: Motor aus','Connection reset: engine off'),state.cut/1.3])
+      if(state.locked) list.push(['ransom',t('Nitro verschlüsselt','Nitro encrypted'),state.locked/6])
+      if(state.forged) list.push(['mitm',t('Anzeige gefälscht! Lies die Schilder','Display forged! Read the signs'),1])
+      if(!list.length&&m.risk>.12) list.push(['slow',t('Zu langsam! Angreifer orten dich','Too slow! Attackers are locating you'),m.risk])
+    }
+    const key = list.map(c=>c[0]).join()
+    if(key!==chips){
+      chips = key
+      $('driveState').replaceChildren(...list.map(([kind,text])=>{ const node = document.createElement('div'); node.style.setProperty('--tone',KINDS[kind]?.tone||AMBER); line(node,'b',text); line(node,'i',''); return node }))
+    }
+    list.forEach(([,,q],i)=>{ $('driveState').children[i].lastElementChild.style.transform = `scaleX(${clamp(q,0,1).toFixed(2)})` })
+    if(Boolean(state.forged)!==forged){ forged = Boolean(state.forged); if(m) showWagons() }
+    const box = $('driveNear'), marks_ = []
+    if(live) for(const o of [...threats.list.filter(p=>p.on),...threats.shots.filter(p=>p.kind==='lock'||p.kind==='rst')]){
+      view_.set(o.x,o.y+1,o.z).applyMatrix4(lens.matrixWorldInverse)
+      const wide = Math.tan(lens.fov/360*Math.PI)*lens.aspect*-view_.z
+      if(view_.z<0&&Math.abs(view_.x)<wide) continue
+      marks_.push([o,view_.z>0?clamp(50+view_.x*2.6,27,73):view_.x<0?10:90,view_.z>0?92:50])
+    }
+    // Side by side they would cover each other.
+    marks_.forEach((m,i)=>{ while(marks_.slice(0,i).some(q=>Math.abs(q[1]-m[1])<16&&Math.abs(q[2]-m[2])<4)) m[2] -= 4.4 })
+    while(box.children.length<marks_.length) line(box,'span','')
+    ;[...box.children].forEach((node,i)=>{
+      const mark = marks_[i]
+      node.hidden = !mark
+      if(!mark) return
+      const [o,x,y] = mark
+      node.style.cssText = `left:${x.toFixed(1)}%;top:${y}%;--tone:${(o.kind==='lock'?KINDS.ransom:o.kind==='rst'?KINDS.reset:KINDS[o.kind]).tone}`
+      node.classList.toggle('shot',!o.k)
+      node.textContent = `${y>66?'▼':x<50?'◀':'▶'} ${o.kind==='lock'?t('Schloss','Lock'):o.kind==='rst'?'RST':t(...o.k.name)} ${Math.round(Math.hypot(o.x-car.x,o.z-car.z))} m`
+    })
+  }
+  let farther = ''
+  /** The three ports appear large as soon as an order starts and again on the way to the gates, with the distance. */
+  function showPorts(){
+    const goal = mission?.phase==='drive'&&target(), long = goal?route.reduce((sum,p,i)=>i?sum+Math.hypot(p[0]-route[i-1][0],p[2]-route[i-1][2]):0,0):0
+    const close = goal&&near(SIGHT), large = Boolean(goal&&(close||mission.elapsed-mission.since<7))
+    $('driveWagons').classList.toggle('large',large)
+    hud.classList.toggle('large',large)
+    const text = goal?close?t(`Firewall in ${Math.round(long/10)*10} m: Welches Tor?`,`Firewall in ${Math.round(long/10)*10} m: which gate?`):t(`Noch ${Math.round(long/10)*10} m`,`${Math.round(long/10)*10} m to go`):''
+    if(text!==farther){ farther = text; $('driveFar').textContent = text }
+  }
   function dash(){
+    showDanger()
+    showPorts()
     const p = car, m = mission
     const speed = String(Math.round(p.speed*3.6))
     if(speed!==shown){ shown = speed; part('#driveSpeed b').textContent = speed }
-    part('#driveSpeed span').style.transform = `scaleX(${p.nitro.toFixed(3)})`
+    const pace = clamp(p.speed*3.6/FULL,0,1)
+    dialFast.style.strokeDasharray = `${(pace*100).toFixed(1)} 200`
+    dialNitro.style.strokeDasharray = `${(p.nitro*100).toFixed(1)} 200`
+    needle.style.transform = `rotate(${(-135+pace*270).toFixed(1)}deg)`
+    $('driveSpeed').classList.toggle('locked',Boolean(threats.state.locked))
+    part('#driveSpeed em').textContent = p.vx*Math.sin(p.h)-p.vz*Math.cos(p.h)<-.5?'R':p.speed<.5?'N':String(1+[9,17,26,36,48].filter(v=>p.speed>v).length)
     $('driveSpeed').classList.toggle('boost',p.boost)
     if(m){
       const left = Math.max(0,Math.ceil(m.ttl))
@@ -1339,6 +1735,8 @@ export function createDrive(page){
       const dx = goal.x-p.x, dz = goal.z-p.z, far = Math.hypot(dx,dz), k = Math.min(1,125/size/far)
       dot(p.x+dx*k,p.z+dz*k,12,AMBER,'#0b0d10')
     }
+    if(dents()) for(const c of patchAt) if(!c.taken) dot(c.x,c.z,8,GREEN,'#0b0d10')
+    for(const o of threats.list) if(o.on) dot(o.x,o.z,9,o.k.tone,'#0b0d10')
     for(const o of patrols) if(o.on) dot(o.x,o.z,9,lights.time.value*5%1<.5?'#ff3a2c':'#3d7bff','#fff')
     pen.translate(p.x,p.z)
     pen.rotate(p.h)
@@ -1355,7 +1753,7 @@ export function createDrive(page){
     keys,angle:0,horizon:.44,current:null,lift:null,visited:()=>false,
     get mission(){return mission},get gates(){return gates},get stars(){return stars},get wagon(){return wagon},
     get info(){return renderer.info},
-    car,city,roads,others,get names(){return names},get stops(){return stops},patrols,arrows,lights,view,startMission,pause,leave,choose:pickWagon,alarm,
+    car,city,roads,others,get names(){return names},get stops(){return stops},patrols,threats,patches:patchAt,get damage(){return wagons[wagon].worn},raid,arm,arrows,lights,view,startMission,pause,leave,choose:pickWagon,alarm,
     get route(){return route},
     stop(){ keys.clear(); last = 0; sound.quiet() },
     // The rules or the filter have changed.
@@ -1372,6 +1770,8 @@ export function createDrive(page){
       if(k==='escape'||k==='p'){ if(mission) pause(!mission.paused); else if(k==='escape') page.leaveCity() }
       else if(['w','a','s','d',' ','shift','c'].includes(k)) keys.add(k)
       else if('123'.includes(k)&&k){ if(!e.repeat) pickWagon(Number(k)-1) }
+      else if(k==='e'){ if(!e.repeat) arm('fire') }
+      else if(k==='q'){ if(!e.repeat) arm('build') }
       else if(k==='i'){ if(!e.repeat) hint() }
       else if(k==='v') view.near = !view.near
       else if(k==='n') $('sound').click()
@@ -1405,7 +1805,7 @@ export function createDrive(page){
       if(ms<200) judge(ms)
       this.advance(Math.min(.05,ms/1000))
       const phase = mission?.phase, quiet = mission?.paused||phase==='over'
-      sound.music(quiet?0:phase==='finale'?3:stars||mission?.ttl<20?2:1)
+      sound.music(quiet?0:phase==='finale'?3:stars||threats.active||mission?.ttl<20?2:1)
       sound.ride({speed:car.speed,throttle:Math.max(0,car.throttle),boost:car.boost,skid:car.air?0:clamp((Math.abs(car.slip)-3.5)/9,0,1),siren,active:!quiet&&!car.dead&&phase!=='intro'&&phase!=='card'})
       render()
     },

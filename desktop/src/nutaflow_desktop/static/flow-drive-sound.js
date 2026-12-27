@@ -91,6 +91,8 @@ export function createDriveSound(){
     if(k===0||k===6||level>1&&k%4===0){ note(110,38,.34,'sine',1.7,delay,tune); hiss(420,90,.16,.5,delay,tune) }
     if(level>1&&(k===4||k===12)) hiss(2400,700,.2,.75,delay,tune,'bandpass')
     if(level>1&&k%2===0||level===1&&k%8===4) hiss(9000,7000,.035,.22,delay,tune,'highpass')
+    // A chase gets a rolling bass.
+    if(level===2&&k%4!==0) bow(root-12+(k%8===7?12:0),STEP*.9,.5,k%4===2?620:380,delay)
     if(level>1&&bar%2===1&&k>11) note(190-k*6,70,.16,'sine',1,delay,tune)
     // Horns come in after the first round.
     const call = horns.get(step%128)
@@ -167,7 +169,14 @@ export function createDriveSound(){
     thunder:()=>{hiss(260,40,3.4,1.1,.5);hiss(700,60,1.1,.5,.4)},
     radio:()=>{hiss(3000,2400,.09,.25,0,out,'bandpass');note(1250,1250,.05,'square',.12,.08)},
     alarm:()=>[0,.18,.36].forEach(d=>note(880,660,.15,'square',.22,d)),
-    boost:()=>{note(140,700,.5,'sawtooth',.25);hiss(400,3600,.6,.6)},
+    boost:()=>{note(110,820,.6,'sawtooth',.3);hiss(300,5200,.9,.9);note(62,40,.5,'sine',1)},
+    shot:()=>{note(1500,420,.09,'square',.16);hiss(5000,1800,.05,.18,0,out,'highpass')},
+    lock:()=>{[0,.13,.26].forEach(d=>note(1250,1250,.07,'square',.18,d));hiss(700,2600,.6,.5,.3)},
+    rocket:()=>{hiss(900,4200,.7,.9);note(300,90,.5,'sawtooth',.35)},
+    wall:()=>[0,.05,.1,.15].forEach((d,i)=>{hiss(1100,220,.09,.7,d);note(170-i*14,90,.09,'square',.35,d)}),
+    blast:()=>{hiss(3000,60,1.1,1.5);note(130,34,.9,'sine',1.6)},
+    empty:()=>note(240,200,.09,'square',.25),
+    close:()=>{hiss(700,2600,.22,.6,0,out,'bandpass');note(880,1320,.12,'triangle',.4,.08)},
     jump:()=>hiss(300,1400,.5,.5,0,out,'bandpass'),
     tick:()=>note(880,880,.08,'sine',.5),
     win:()=>chord([294,440,587,740,880,1175],.13,1.4),

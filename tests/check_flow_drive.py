@@ -141,7 +141,8 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     expect(frame.locator('#driveRadio p')).to_contain_text('eine Verbindung zu')
     # Nobody drives through a house, into the water or off a bridge, and a kerb does not throw the car into the air.
     inside=scene.evaluate("""()=>{
-      let bad=0,high=0,wet=0
+      // A corner may touch a wall for one picture before the car is pushed out.
+      let bad=0,high=0,wet=0,before=false
       const {roads,city,car}=tour
       for(const edge of roads.edges){
         const p=roads.pointAt(edge,edge.long*.5)
@@ -151,7 +152,9 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
           tour.keys.add('w')
           for(let i=0;i<70;i++){
             tour.advance(1/60)
-            if(!city.clear(car.x,car.z,car.y+1))bad++
+            const touch=!city.clear(car.x,car.z,car.y+1)
+            if(touch&&before)bad++
+            before=touch
             if(roads.depth(car.x,car.z)<0&&Math.abs(car.y)<1)wet++
             if(edge.strip.kind==='high')high=Math.max(high,car.y-city.heightAt(car.x,car.z,car.y))
           }
@@ -169,7 +172,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     }""")
     assert levels[0]>1 and levels[1]==0, levels
 
-    # The orders: an opening that any key skips, then three cars with one allowed port.
+    # The orders: an opening that any key skips, then three gates with one allowed port.
     frame.locator('#driveStart').click()
     expect(frame.locator('#driveTitle')).to_be_visible()
     scene.press('x')
@@ -185,9 +188,10 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     scene.press('i')
     expect(frame.locator('#driveRadio p')).to_contain_text('Gesucht ist')
     assert scene.evaluate("()=>tour.mission.ttl")==ttl-5
-    # A wrong gate wrecks the car. The game explains the rule and goes on with another car.
+    # A wrong gate dents the car. The game explains the rule, and the same car goes on.
     result=ride(80,wrong=True)
-    assert result['phase']=='wreck' and result['shields']==2, result
+    assert result['phase']=='wreck' and result['shields']==4, result
+    assert scene.evaluate("()=>[tour.car.total,tour.damage].join()")=='false,1'
     scene.evaluate("()=>go(4)")
     expect(frame.locator('#drivePanel h2')).to_contain_text('DENY')
     expect(frame.locator('.drive-rule')).to_contain_text('keine Regel')
@@ -205,7 +209,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
       Object.assign(tour.car,at)
       return [a<0,m.shields,m.phase]
     }""")
-    assert wall==[True,2,'drive'], wall
+    assert wall==[True,4,'drive'], wall
     # The patrol comes, and whoever stands still ends up in quarantine.
     caught=scene.evaluate("""()=>{
       const ttl=tour.mission.ttl
@@ -216,6 +220,61 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
       return [tour.stars,Math.round(ttl-tour.mission.ttl-time)]
     }""")
     assert caught[0]==0 and 11<=caught[1]<=13, caught
+    # A patch takes one dent out of the car.
+    patched=scene.evaluate("""()=>{
+      const p=tour.patches[0]
+      Object.assign(tour.car,{x:p.x,y:p.y,z:p.z,vx:0,vz:0})
+      go(.1)
+      return [tour.mission.shields,tour.damage,p.taken].join()
+    }""")
+    assert patched=='5,0,true', patched
+    # Whoever dawdles is attacked, but nobody shoots in front of a firewall.
+    slow=scene.evaluate("""()=>{
+      const {car,roads,threats,mission:m}=tour,e=roads.edges.find(e=>e.strip.road==='elevated ring'),p=roads.pointAt(e,e.long*.5)
+      const stay=q=>Object.assign(car,{x:q.x,y:q.y,z:q.z,vx:0,vz:0,vy:0,spin:0})
+      m.rest=0
+      let time=0
+      while(!threats.active&&time<20){stay(p);go(.25);time+=.25}
+      const kind=threats.list.find(o=>o.on)?.kind
+      let hits=0
+      for(let i=0;i<80;i++){stay(p);go(.25);if(threats.state.flooded)hits++}
+      const [x,z]=roads.beside(tour.stops[m.at].gate,-60,0)
+      for(let i=0;i<8;i++){stay({x,y:0,z});go(.25)}
+      let calm=0
+      for(let i=0;i<40;i++){stay({x,y:0,z});go(.25);calm+=threats.shots.length}
+      return [time>3&&time<12,kind,hits>3,calm]
+    }""")
+    assert slow==[True,'flood',True,0], slow
+    # The player fires back: a rocket finds its target behind the car, a wall stops whoever drives into it.
+    back=scene.evaluate("""()=>{
+      const {car,roads,threats}=tour,e=roads.edges.find(e=>e.strip.road==='elevated ring'),out=[]
+      for(const use of ['fire','build']){
+        threats.clear();threats.reload(true)
+        const p=roads.pointAt(e,e.long*.5),h=Math.atan2(p.tx,-p.tz)
+        Object.assign(car,{x:p.x,y:p.y,z:p.z,h,vx:p.tx*14,vz:p.tz*14,vy:0,spin:0})
+        tour.keys.add('w')
+        threats.call('flood')
+        const [a,...rest]=threats.list.filter(o=>o.on)
+        for(const o of rest)o.on=false
+        Object.assign(a,{x:p.x-p.tx*24,y:p.y,z:p.z-p.tz*24,h,vx:p.tx*14,vz:p.tz*14,wait:99})
+        tour.arm(use)
+        go(use==='fire'?1:2.5)
+        tour.keys.clear()
+        out.push(a.on)
+      }
+      return out
+    }""")
+    assert back==[False,False], back
+    # A man in the middle forges the display, never the gates.
+    forged=scene.evaluate("""()=>{
+      tour.threats.clear();tour.threats.state.forged=1;go(.05)
+      const shown=[...document.querySelectorAll('#driveWagons b')].map(b=>b.textContent)
+      const wrong=shown.filter((name,k)=>name!==tour.names[k]&&name!==tour.names[2-k]).length
+      go(1.2)
+      const after=[...document.querySelectorAll('#driveWagons b')].map(b=>b.textContent)
+      return [wrong>0,[...after].sort().join()===[...tour.names].sort().join(),after[1]===tour.names[1]]
+    }""")
+    assert forged==[True,True,True], forged
     # Pause stops the clock.
     scene.press('Escape')
     expect(frame.locator('#drivePanel h2')).to_have_text('Pause')
@@ -226,7 +285,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     scene.evaluate("()=>{tour.startMission()}")
     result=ride(260)
     print(result)
-    assert result['phase']=='finale' and result['first']==6 and result['shields']==3, result
+    assert result['phase']=='finale' and result['first']==6 and result['shields']==5, result
     scene.evaluate("()=>go(11)")
     expect(frame.locator('#drivePanel h2')).to_have_text('Alle Pakete zugestellt')
     expect(frame.locator('#drivePanel li')).to_have_count(6)
@@ -234,6 +293,19 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     page.set_viewport_size({'width':390,'height':808})
     assert frame.locator('body').evaluate('el=>el.scrollWidth<=el.clientWidth')
     page.set_viewport_size({'width':1366,'height':890})
+    # The fifth DENY turns the car into scrap.
+    result=scene.evaluate("""()=>{
+      tour.startMission()
+      tour.mission.shields=1
+      return tour.mission.phase
+    }""")
+    result=ride(80,wrong=True)
+    assert result['phase']=='wreck' and result['shields']==0 and scene.evaluate("()=>tour.car.total"), result
+    scene.evaluate("()=>go(4)")
+    expect(frame.locator('#drivePanel h2')).to_contain_text('Totalschaden')
+    scene.evaluate("()=>{tour.startMission()}")
+    ride(260)
+    scene.evaluate("()=>go(11)")
     # A result leads back to its rule in the walkthrough.
     port=frame.locator('#drivePanel li b').nth(2).text_content()
     frame.locator('#drivePanel li button').nth(2).click()

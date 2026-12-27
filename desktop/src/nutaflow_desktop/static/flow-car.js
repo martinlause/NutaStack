@@ -118,12 +118,13 @@ const WHITE = {color:'#fff4dc',power:4}, RED = {color:'#ff0a06',power:.95}
 /** All parts of a model: what is painted, glass, dark trim and light. */
 function parts(name,accent){
   const m = MODELS[name], s = shell(m), {half,width,top} = s, w = width(-half), wb = width(half)
-  const trim = [[s.dark,'#08090b']], lit = [], hot = accent&&{color:accent,power:2.6}
+  const trim = [[s.dark,'#08090b']], lit = [], nose = [], tail = [], eye = [], hot = accent&&{color:accent,power:2.6}
   const yf = top(-half), yb = top(half)
   const pair = (list,shape,paint,x,...rest) => { list.push([shape,paint,x,...rest],[shape,paint,-x,...rest]) }
   // Nose
-  trim.push([cuboid(w*1.5,yf*.34,.1),'#08090b',0,yf*.44,-half+.01],[cuboid(w*1.95,.05,.32),'#0b0c0f',0,m.floor-.02,-half+.12])
-  pair(lit,cuboid(w*.42,.055,.12),WHITE,w*.7,yf*.84,-half+.05,0,-.22)
+  nose.push([cuboid(w*1.5,yf*.34,.1),'#08090b',0,yf*.44,-half+.01],[cuboid(w*1.95,.05,.32),'#0b0c0f',0,m.floor-.02,-half+.12])
+  lit.push([cuboid(w*.42,.055,.12),WHITE,-w*.7,yf*.84,-half+.05,0,.22])
+  eye.push([cuboid(w*.42,.055,.12),WHITE,w*.7,yf*.84,-half+.05,0,-.22])
   // Tail
   trim.push([cuboid(wb*1.7,yb*.3,.1),'#08090b',0,m.floor+yb*.16,half-.01],[cuboid(wb*1.8,.2,.06),'#0a0b0d',0,yb*.8,half-.005])
   if(accent) lit.push([cuboid(wb*1.72,.05,.05),RED,0,yb*.84,half+.02])
@@ -136,17 +137,18 @@ function parts(name,accent){
     pair(trim,cuboid(.2,.12,.16),'#101216',width(m.cabin[0])*1.02,top(m.cabin[0])+.12,m.cabin[0]+.42)
   }
   if(m.wing){
-    trim.push([cuboid(1.86,.045,.4),'#0d0f12',0,m.wing,half-.2])
-    pair(trim,cuboid(.05,m.wing-top(half-.25),.2),'#0d0f12',.62,(m.wing+top(half-.25))/2,half-.22)
-    pair(trim,cuboid(.04,.2,.44),'#0d0f12',.93,m.wing+.02,half-.2)
+    tail.push([cuboid(1.86,.045,.4),'#0d0f12',0,m.wing,half-.2])
+    pair(tail,cuboid(.05,m.wing-top(half-.25),.2),'#0d0f12',.62,(m.wing+top(half-.25))/2,half-.22)
+    pair(tail,cuboid(.04,.2,.44),'#0d0f12',.93,m.wing+.02,half-.2)
   }
-  if(m.scoop){ trim.push([cuboid(.62,.13,.8),'#0d0f12',0,top(-1.2)+.07,-1.25]); pair(trim,cuboid(.16,.02,m.l*.36),accent||'#0d0f12',.2,top(-1.7)+.035,-1.6,.03) }
+  if(m.scoop){ tail.push([cuboid(.62,.13,.8),'#0d0f12',0,top(-1.2)+.07,-1.25]); pair(trim,cuboid(.16,.02,m.l*.36),accent||'#0d0f12',.2,top(-1.7)+.035,-1.6,.03) }
   if(m.rack){
-    pair(trim,cuboid(.06,.06,2.1),'#0d0f12',.7,1.95,1)
+    pair(tail,cuboid(.06,.06,2.1),'#0d0f12',.7,1.95,1)
     lit.push([cuboid(1.1,.07,.1),WHITE,0,1.93,-.2])
-    trim.push([cuboid(1.8,.3,.16),'#0d0f12',0,.62,-half-.04])
+    nose.push([cuboid(1.8,.3,.16),'#0d0f12',0,.62,-half-.04])
   }
-  return {paint:s.paint,glass:s.glass,trim,lit,m}
+  // nose, tail and eye are what a damaged car loses
+  return {paint:s.paint,glass:s.glass,trim,lit,nose,tail,eye,m}
 }
 function wheel(r,accent){
   const list = [
@@ -161,17 +163,74 @@ function wheel(r,accent){
   return join(list)
 }
 
+/* Damage. Every DENY leaves its mark: dents move the points of the body, a shader adds soot, scratches and cracks. */
+
+// From which damage on: [x, y, z] as shares of width, height and half length, reach, push
+const DENTS = [
+  [1,[.75,.75,-1],1.15,[-.1,-.1,.34]],[1,[.1,1,-.72],.7,[0,.13,0]],
+  [2,[-1,.75,-.12],1,[.2,-.03,0]],[2,[-.8,.8,-1],1.1,[.16,.08,.3]],[2,[.95,.8,.82],.7,[-.17,0,-.05]],
+  [3,[.25,1.5,.1],.95,[0,-.19,.04]],[3,[.5,1,-.6],.7,[0,.2,.05]],[3,[1,.75,.1],.9,[-.2,0,0]],
+  [4,[-.3,1,-.75],.8,[0,.24,.1]],[4,[-.4,1.5,.3],.9,[.05,-.2,0]],[4,[-.9,.9,.95],.9,[.2,-.08,-.1]],[4,[0,.6,-1],1.4,[0,0,.26]]
+]
+/** Splits every triangle in four, so the metal can bend. */
+function finer(g){
+  const from = g.attributes.position.array, out = new Float32Array(from.length*4)
+  let n = 0
+  for(let i=0;i<from.length;i+=9){
+    const p = [0,3,6].map(k=>[from[i+k],from[i+k+1],from[i+k+2]]), half = (a,b) => a.map((v,k)=>(v+b[k])/2)
+    const ab = half(p[0],p[1]), bc = half(p[1],p[2]), ca = half(p[2],p[0])
+    for(const v of [p[0],ab,ca,ab,p[1],bc,ca,bc,p[2],ab,bc,ca]){ out.set(v,n); n += 3 }
+  }
+  const fine = new T.BufferGeometry()
+  fine.setAttribute('position',new T.BufferAttribute(out,3))
+  fine.computeVertexNormals()
+  return soften(fine)
+}
+const WEAR = `
+  uniform float hurt;varying vec3 vRaw;
+  float wHash(vec2 p){p=fract(p*vec2(.1031,.1130));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x*57.31);}
+  float wNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+    return mix(mix(wHash(i),wHash(i+vec2(1,0)),f.x),mix(wHash(i+vec2(0,1)),wHash(i+vec2(1,1)),f.x),f.y);}
+`
+function wearing(material,hurt,glass){
+  material.onBeforeCompile = shader => {
+    shader.uniforms.hurt = hurt
+    shader.vertexShader = 'varying vec3 vRaw;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvRaw=position;')
+    shader.fragmentShader = WEAR+shader.fragmentShader
+      .replace('#include <color_fragment>',glass?`
+        // Cracks run away from two places on the windows.
+        float soot=0.;
+        for(int k=0;k<2;k++){
+          vec2 d=vRaw.xz-(k==0?vec2(.3,-.45):vec2(-.35,.75));float r=length(d),a=atan(d.y,d.x)*2.2+wNoise(d*7.+float(k)*9.)*1.3;
+          float ray=smoothstep(.055,.0,abs(fract(a)-.5)*r*1.6),ring=smoothstep(.03,.0,abs(fract(r*4.2+wNoise(d*5.)*.7)-.5)*.24);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.68,.72),max(ray,ring*.7)*smoothstep(.9,.1,r)*step(k==0?.35:.7,hurt)*.75);
+        }`:`
+        float n=wNoise(vRaw.xz*3.1+vRaw.y*4.)*.6+wNoise(vRaw.xy*9.+vRaw.z*7.)*.4;
+        float soot=smoothstep(.98-hurt*.5,1.18-hurt*.42,n+smoothstep(-.6,-2.3,vRaw.z)*.36*hurt);
+        float bare=smoothstep(.93-.13*hurt,.96-.1*hurt,wNoise(vec2(vRaw.z*1.7+vRaw.x,vRaw.y*30.+vRaw.x*13.)))*step(.1,hurt)*smoothstep(.35,.6,wNoise(vRaw.zy*2.3+3.));
+        diffuseColor.rgb=mix(mix(diffuseColor.rgb,vec3(.46),bare),vec3(.016,.014,.013),soot*.88);`)
+      .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.92,soot);')
+      .replace('#include <lights_physical_fragment>','#include <lights_physical_fragment>\nmaterial.clearcoat*=1.-soot;')
+  }
+  material.customProgramCacheKey = () => glass?'cracked':'worn'
+  return material
+}
+
 export function createGarage(scene){
   const trim = new T.MeshStandardMaterial({vertexColors:true,roughness:.45,metalness:.4})
   const lit = new T.MeshBasicMaterial({vertexColors:true})
   const glass = new T.MeshPhysicalMaterial({color:'#05070a',roughness:.06,metalness:.2,clearcoat:1,clearcoatRoughness:.04})
   const lacquer = color => new T.MeshPhysicalMaterial({color,roughness:.34,metalness:.62,clearcoat:1,clearcoatRoughness:.05,envMapIntensity:1.25})
 
-  /** One of the player's cars, with turning wheels and a plate that shows its port. */
+  /** One of the player's cars, with turning wheels, a plate and dents. */
   function build(name,color,accent){
-    const {paint,glass:panes,trim:dark,lit:lamps,m} = parts(name,accent)
-    const group = new T.Group(), body = new T.Group(), wheels = [], coat = lacquer(color)
-    body.add(new T.Mesh(paint,coat),new T.Mesh(panes,glass),new T.Mesh(join(dark),trim),new T.Mesh(join(lamps),lit))
+    const {paint,glass:panes,trim:dark,lit:lamps,nose,tail,eye,m} = parts(name,accent)
+    const group = new T.Group(), body = new T.Group(), wheels = [], hurt = {value:0}
+    const coat = wearing(lacquer(color),hurt), pane = wearing(glass.clone(),hurt,true)
+    const skin = new T.Mesh(finer(paint),coat), cabin = new T.Mesh(panes,pane), extras = new T.Mesh(join(dark),trim), lights_ = new T.Mesh(join(lamps),lit)
+    const bumper = new T.Mesh(join(nose),trim), wing = tail.length?new T.Mesh(join(tail),trim):null, lampRight = new T.Mesh(join(eye),lit)
+    body.add(skin,cabin,extras,lights_,bumper,lampRight)
+    if(wing) body.add(wing)
     const canvas = document.createElement('canvas')
     canvas.width = 512; canvas.height = 128
     const map = new T.CanvasTexture(canvas)
@@ -183,6 +242,38 @@ export function createGarage(scene){
     const brake = new T.Mesh(join([[cuboid(curve(m.width)(m.l/2)*1.75,.09,.04),{color:'#ff1208',power:1.7},0,curve(m.top)(m.l/2)*.82,m.l/2+.04]]),lit)
     brake.visible = false
     body.add(plate,brake)
+    // What bends, with the places of its points in a car that is new
+    const bends = [skin,cabin,extras,lights_,bumper,lampRight,brake].map(mesh=>({shape:mesh.geometry,smooth:mesh===skin||mesh===cabin,from:mesh.geometry.attributes.position.array.slice()}))
+    const wide = curve(m.width), high = curve(m.top)
+    let worn = 0
+    /** 0 is a new car, 4 is one that barely holds together. */
+    function damage(level){
+      level = clamp(level,0,4)
+      if(level===worn) return
+      worn = level
+      hurt.value = level/4
+      const dents = DENTS.filter(d=>d[0]<=level).map(([,[x,y,z],reach,push])=>[x*wide(z*m.l/2),y*high(z*m.l/2),z*m.l/2,reach,push])
+      for(const {shape,smooth:round,from} of bends){
+        const to = shape.attributes.position.array
+        for(let i=0;i<from.length;i+=3){
+          let x = from[i], y = from[i+1], z = from[i+2]
+          const rough = .72+.5*Math.sin(x*6.1+z*4.3)*Math.cos(y*7.7+x*3.1)+.28*Math.sin(z*11.3-y*9.1)
+          for(const [cx,cy,cz,reach,push] of dents){
+            const q = 1-Math.hypot(from[i]-cx,from[i+1]-cy,from[i+2]-cz)/reach
+            if(q<=0) continue
+            const k = q*q*(3-2*q)*rough
+            x += push[0]*k; y += push[1]*k; z += push[2]*k
+          }
+          to[i] = x; to[i+1] = y; to[i+2] = z
+        }
+        shape.attributes.position.needsUpdate = true
+        if(round){ shape.computeVertexNormals(); soften(shape); shape.attributes.normal.needsUpdate = true }
+      }
+      lampRight.visible = level<1
+      bumper.visible = level<2
+      if(wing){ wing.visible = level<4; wing.rotation.z = level>2?-.13:0; wing.position.y = level>2?-.07:0 }
+      wheels.forEach(({hub},i)=>{ hub.rotation.z = level>3&&i===1?-.2:level>2&&i===2?.12:0 })
+    }
     const shape = wheel(m.wheel,accent)
     for(const z of m.axles) for(const s of [-1,1]){
       const hub = new T.Group(), tyre = new T.Mesh(shape,trim)
@@ -195,7 +286,7 @@ export function createGarage(scene){
     scene.add(group)
     group.visible = false
     let text = ''
-    return {group,body,wheels,brake,name,accent,m,
+    return {group,body,wheels,brake,name,accent,m,color,damage,get worn(){return worn},
       plate(label){
         if(label===text) return
         text = label
@@ -212,7 +303,9 @@ export function createGarage(scene){
   }
   /** Many cars of one kind in four draw calls. */
   function fleet(name,count,extra){
-    const {paint,glass:panes,trim:dark,lit:lamps,m} = parts(name)
+    const {paint,glass:panes,trim:dark,lit:lamps,nose,tail,eye,m} = parts(name)
+    dark.push(...nose,...tail)
+    lamps.push(...eye)
     for(const z of m.axles) for(const s of [-1,1]) dark.push([new T.CylinderGeometry(m.wheel,m.wheel,.25,16),'#0b0b0c',s*(m.track-.03),m.wheel,z,0,0,Math.PI/2],
       [new T.CylinderGeometry(m.wheel*.55,m.wheel*.55,.27,10),'#5d646c',s*(m.track-.03),m.wheel,z,0,0,Math.PI/2])
     if(extra) extra(dark,lamps)
@@ -240,7 +333,7 @@ export function createGarage(scene){
 
 /* Driving. An arcade model: tyres hold the car on its line, the handbrake lets go of it. */
 
-export const TOP = 43, NITRO = 60
+export const TOP = 43, NITRO = 66
 const AXLE = 2.7, RADIUS = 1.02, REACH = 1.3
 
 export const newCar = () => ({x:0,y:0,z:0,vx:0,vy:0,vz:0,h:0,spin:0,steer:0,pitch:0,roll:0,air:0,slip:0,speed:0,throttle:0,braking:false,hand:false,boost:false,nitro:1,dead:false})
@@ -257,7 +350,7 @@ export function drive(car,input,city,dt){
     car.braking = input.gas<0&&f>1||input.hand
     const top = (input.top??TOP)*(car.boost?NITRO/TOP:1)
     if(car.dead) f *= Math.exp(-1.3*dt)
-    else if(input.gas>0) f += (f<0?34:(car.boost?30:19)*Math.max(0,1-(f/top)**2)*(1-.35*Math.min(1,Math.max(0,f)/top)))*input.gas*dt
+    else if(input.gas>0) f += (f<0?34:(car.boost?36:20)*Math.max(0,1-(f/top)**2)*(1-.35*Math.min(1,Math.max(0,f)/top)))*input.gas*dt
     else if(input.gas<0) f += (f>.5?-36:-11*Math.max(0,1+f/11))*dt
     else f *= Math.exp(-.42*dt)
     if(f>top) f += (top-f)*Math.min(1,1.6*dt)
