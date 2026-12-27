@@ -323,7 +323,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     assert not re.search(r'\d{3,}',frame.locator('#guideText').text_content())
     scene.press('i')
     result=scene.evaluate(whole_mission)
-    assert result['first']==3 and result['ttl']==128 and scene.evaluate("()=>tour.player.fly"), result
+    assert result['first']==3 and result['ttl']==255 and scene.evaluate("()=>tour.player.fly"), result
     expect(frame.locator('#gameComputer')).to_be_visible()
     # A wrong port throws the glider back far enough to choose again.
     wrong=scene.evaluate("""()=>{
@@ -339,7 +339,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     # In flight the hint comes over the radio.
     scene.press('i')
     expect(frame.locator('#gameRadio')).to_contain_text('Gesucht ist')
-    result=scene.evaluate("(_,seconds)=>("+flight+")(seconds)",120)
+    result=scene.evaluate("(_,seconds)=>("+flight+")(seconds)",260)
     print('trench',result)
     assert result['reason']=='delivered' and result['first']==9 and result['shields']==2, result
     expect(frame.locator('#gamePanel')).to_contain_text('ein Cluster geworden')
@@ -359,6 +359,25 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
       return [locked,shields,port.denied,back>200,stop.at-p.s>200,tour.mission.phase]
     }""")
     assert core==[1,2,True,True,True,'run'], core
+    # Without thrust there is time to read the ports in front of a firewall. T brings the pro speed.
+    approach="""()=>[[],['shift']].map(keys=>{
+      const stop=tour.stops[3],p=tour.player
+      Object.assign(p,{s:stop.at-125,u:0,h:11,vs:20,vu:0,hurt:0,boost:0})
+      keys.forEach(k=>tour.keys.add(k))
+      let steps=0
+      while(stop.at-p.s>12&&steps<3000){tour.advance(1/120);steps++}
+      tour.keys.clear()
+      return steps/120
+    })"""
+    scene.evaluate("()=>{tour.startMission();go(2.6);for(const s of tour.stops.slice(0,3))s.solved=s.passed=true;tour.player.s=3*44-3;go(2.4)}")
+    expect(frame.locator('#proSpeed')).to_have_attribute('aria-pressed','false')
+    calm,thrust=scene.evaluate(approach)
+    scene.press('t')
+    expect(frame.locator('#proSpeed')).to_have_attribute('aria-pressed','true')
+    pro,full=scene.evaluate(approach)
+    print('time to read',[round(x,1) for x in (calm,thrust,pro,full)])
+    assert calm>10 and thrust<6 and pro<6 and full<pro, (calm,thrust,pro,full)
+    scene.press('t')
     scene.evaluate("()=>tour.leave()")
     assert scene.evaluate("()=>!tour.player.fly&&!tour.mission")
     frame.locator('#realMode').click()

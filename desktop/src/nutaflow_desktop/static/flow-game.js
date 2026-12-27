@@ -34,8 +34,8 @@ const GAME = {
   ttl:64,gate:10,hit:2,fall:3
 }
 const TWICE = 7.6           // speed of the second jump in the air
-// In the glider the packet travels in a new frame, with the TTL of a Windows packet. On foot it was a Linux one.
-const BOARDING = 128
+// In the glider the packet travels in a new frame with the highest TTL there is. On foot it was that of Linux.
+const BOARDING = 255
 const PIT = -14, RIM = 26, WALLS = 22   // floor, top and half width of the trench around the path
 const INK = '#eef1f1', RED = '#ff4d3d', GREEN = '#4ee08a'
 const TINTS = [['internet','#ffbb58'],['unknown','#c6b8fb']]
@@ -280,6 +280,31 @@ export function createGame(page){
     const {map,aspect} = textTexture(text,options)
     const h = Math.min(height,maxWidth/aspect)
     const mesh = new T.Mesh(new T.PlaneGeometry(h*aspect,h),new T.MeshBasicMaterial({map,transparent:true}))
+    mesh.userData.own = true
+    return mesh
+  }
+  // A port to be read from far away: the protocol small, the number as large as it fits
+  function portSign(label,w,h){
+    const canvas = document.createElement('canvas'), g = canvas.getContext('2d'), [kind,...rest] = label.split(' ')
+    canvas.width = w*64
+    canvas.height = h*64
+    const wide = canvas.width, tall = canvas.height
+    g.fillStyle = '#0b1012d0'
+    g.fillRect(0,0,wide,tall)
+    g.fillStyle = '#fff'
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    const write = (text,size,y) => {
+      g.font = `700 ${size}px ${mono}`
+      g.font = `700 ${Math.min(size,size*wide*.9/g.measureText(text).width)}px ${mono}`
+      g.fillText(text,wide/2,tall*y)
+    }
+    if(rest.length){ write(kind,tall*.23,.22); write(rest.join(' '),tall*.62,.63) }
+    else write(kind,tall*.62,.53)
+    const map = new T.CanvasTexture(canvas)
+    map.colorSpace = T.SRGBColorSpace
+    map.anisotropy = 4
+    const mesh = new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map,transparent:true,depthWrite:false}))
     mesh.userData.own = true
     return mesh
   }
@@ -940,7 +965,7 @@ export function createGame(page){
   })()
   const trench = createTrench({scene,lens,time,fog:fogUniforms,track,metal,lamp,box,reduce,glow})
   const flight = createFlight({
-    scene,lens,time,track,trench,metal,lamp,box,plate,glow,makeBug,brickMaterial,brickColors,burst,sound,reduce,t,player,keys,
+    scene,lens,time,track,trench,metal,lamp,box,plate,portSign,glow,makeBug,brickMaterial,brickColors,burst,sound,reduce,t,player,keys,
     makeField:color=>fieldMaterial(color,time),
     events:{
       mission:()=>mission,stops:()=>stops,answer,flash,delivered:()=>finish('delivered'),
@@ -959,6 +984,7 @@ export function createGame(page){
       }
     }
   })
+  try { flight.state.pro = localStorage.getItem('nutaflow_walk_pro')==='on' } catch { /* Storage can be disabled. */ }
   let zoom = 1, acc = 0, last = 0, idle = 0, stale = true, jumpAsked = 0, tangentYaw = 0
   function placeAt(s){
     flight.clear()
@@ -1070,7 +1096,7 @@ export function createGame(page){
       if(stop.tries===1) mission.first++
       const points = 100*Math.min(5,mission.streak)
       mission.score += points
-      mission.ttl += rules().gate
+      mission.ttl = Math.min(BOARDING,mission.ttl+rules().gate)
       mission.log.push(stop)
       sound.open()
       burst(stop.x+door.u,y,z,GREEN,46,walking?8:16)
@@ -1348,7 +1374,7 @@ export function createGame(page){
 
   const hud = $('game')
   hud.innerHTML = `
-    <div id="gameCard"><span class="game-route"></span><span class="game-ask"></span><canvas id="gameComputer" width="360" height="236" aria-hidden="true"></canvas><span class="game-ports"></span><span class="game-buttons"><button id="guideOpen"></button><button id="flyButton"></button><button id="missionStart"></button></span></div>
+    <div id="gameCard"><span class="game-route"></span><span class="game-ask"></span><canvas id="gameComputer" width="360" height="236" aria-hidden="true"></canvas><span class="game-ports"></span><span class="game-buttons"><button id="guideOpen"></button><button id="flyButton"></button><button id="proSpeed"></button><button id="missionStart"></button></span></div>
     <div id="gameStats">
       <span id="gameShields"></span><span id="gameTtl"><i>TTL</i><b></b></span>
       <span id="gameScore"><b></b><i></i></span><span id="gameDots"></span>
@@ -1368,6 +1394,7 @@ export function createGame(page){
   const part = selector => hud.querySelector(selector)
   $('missionStart').onclick = () => begin()
   $('flyButton').onclick = () => { takeOff(); $('scene').focus({preventScroll:true}) }
+  $('proSpeed').onclick = () => { switchSpeed(); $('scene').focus({preventScroll:true}) }
   part('#gameGuide strong').textContent = t('Ziggy, Wächter der Firewall','Ziggy, guard of the firewall')
   $('gameGuide').setAttribute('aria-label',part('#gameGuide strong').textContent)
   $('guideClose').title = $('guideClose').ariaLabel = t('Schließen','Close')
@@ -1384,13 +1411,17 @@ export function createGame(page){
     $('guideOpen').hidden = !real
     $('flyButton').hidden = !real||Boolean(mission)
     $('flyButton').textContent = player.fly?t('Landen (R)','Land (R)'):t('Fliegen (R)','Fly (R)')
+    $('proSpeed').hidden = !player.fly
+    $('proSpeed').textContent = t('Profi-Tempo (T)','Pro speed (T)')
+    $('proSpeed').title = t('Doppelt so schnell fliegen','Fly twice as fast')
+    $('proSpeed').setAttribute('aria-pressed',String(flight.state.pro))
     $('missionStart').textContent = real?t('▶ Kanalflug starten','▶ Start trench run'):t('▶ Port-Mission starten','▶ Start port mission')
     $('missionStart').title = t('Finde an jeder Firewall den freigegebenen Port, bevor die TTL abläuft.','Find the allowed port at every firewall before the TTL runs out.')
     $('realMode').setAttribute('aria-pressed',String(real))
     $('realMode').textContent = 'Real Game Mode'
     document.body.classList.toggle('real',real)
     $('realMode').title = t('Mit Herunterfallen, ?-Blöcken, Gegnern und Ziggy, der die Regeln erklärt (G)','With falling, question blocks, enemies and Ziggy, who explains the rules (G)')
-    $('instructions').textContent = player.fly?t('WASD steuern · Leertaste schießt · Umschalt Schub · Q/E Rolle','WASD steer · Space shoots · Shift thrust · Q/E roll'):
+    $('instructions').textContent = player.fly?t('WASD steuern · Leertaste schießt · Umschalt gibt Gas · T Profi-Tempo · Q/E Rolle','WASD steer · Space shoots · Shift gives thrust · T pro speed · Q/E roll'):
       t('WASD laufen · Leertaste springen','WASD run · Space jump')+(real?t(', zweimal für den Doppelsprung',', twice for a double jump'):'')+
       t(' · Umschalt sprinten · ',' · Shift sprint · ')+
       (real?t('I erklärt · R fliegt','I explains · R flies'):t('Ziehen zum Umsehen','Drag to look'))
@@ -1413,6 +1444,14 @@ export function createGame(page){
     if(player.fly) flight.land()
     else flight.launch()
     askButton()
+  }
+  // The glider flies calmly unless a pro asks for more.
+  function switchSpeed(){
+    const pro = flight.state.pro = !flight.state.pro
+    try { localStorage.setItem('nutaflow_walk_pro',pro?'on':'off') } catch { /* Storage can be disabled. */ }
+    askButton()
+    sound.tick(pro)
+    toast(pro?t('Profi-Tempo','Pro speed'):t('Ruhiges Tempo','Calm speed'),'#ffbb58',pro?t('T schaltet zurück.','T switches back.'):t('Umschalt gibt Gas.','Shift gives thrust.'))
   }
   // Ziggy over the radio
   let radioTime = 0
@@ -1948,6 +1987,11 @@ export function createGame(page){
   }
   // Obstacles, cannons and the core
   function moveLeg(stop,station,ramp){
+    station.signs?.forEach((sign,k)=>{
+      const door = stop.doors[k]
+      sign.material.opacity = station.eye?1:1-door.open
+      sign.material.color.set(door.denied?'#ff6a5c':'#fff')
+    })
     stop.things.forEach((thing,k)=>flight.poseThing(thing,ramp.things[k]))
     stop.guns.forEach((gun,k)=>{
       const {node,head} = ramp.guns[k]
@@ -2152,6 +2196,7 @@ export function createGame(page){
       else if(k==='i'||k==='enter'){ if(!e.repeat) ask() }
       else if(k==='v'){ view.first = !view.first; stale = true }
       else if(k==='n') toggleSound()
+      else if(k==='t'&&real){ if(!e.repeat) switchSpeed() }
       else if(k==='f') toggleFull()
       else if(k==='-'||k==='+'||k==='=') this.zoom(k==='-'?.8:1.25)
       else if(k==='0') this.reset()
