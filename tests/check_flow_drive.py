@@ -70,31 +70,38 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     scene.evaluate("()=>{tour.frame=()=>{}}")
     # Follows the arrows with the keys of a player.
     autopilot="""(seconds,opt={})=>{
-  const p=tour.car,k=tour.keys;let hits=0
+  const p=tour.car,k=tour.keys
   const bend=a=>Math.atan2(Math.sin(a),Math.cos(a))
   for(let i=0;i<seconds*60;i++){
-    const m=tour.mission
-    if(!m||m.phase!=='drive')break
-    const g=tour.gates[m.at],o=m.orders[m.at],pick=opt.wrong?o.options.findIndex(n=>n!==o.answer&&!o.denied.has(n)):o.options.indexOf(o.answer)
-    if(tour.wagon!==pick)tour.choose(pick)
-    const r=tour.route;let j=1;while(j<r.length-1&&Math.hypot(r[j][0]-p.x,r[j][1]-p.z)<17)j++
-    let [tx,tz]=r[j]||[g.x,g.z]
-    const s=Math.sin(g.h),c=Math.cos(g.h),a=(p.x-g.x)*s-(p.z-g.z)*c,q=(p.x-g.x)*c+(p.z-g.z)*s
-    const next=r[j-1]||[p.x,p.z]
-    if(j>=r.length-1){const way=a>0?-1:1,want=o.options[pick].startsWith('TCP')?5.9:-5.7,ahead=Math.abs(a)>42?a+way*12:a+way*14;tx=g.x+s*ahead+c*want;tz=g.z-c*ahead+s*want}
-    else{const dx=tx-p.x,dz=tz-p.z,l=Math.hypot(dx,dz)||1;tx-=dz/l*4;tz+=dx/l*4}
-    const t=bend(Math.atan2(tx-p.x,-(tz-p.z))-p.h),far=Math.hypot(tx-p.x,tz-p.z)
+    const m=tour.mission;if(!m||m.phase!=='drive')break
+    const g=tour.stops[m.at].gate,o=m.orders[m.at],pick=opt.wrong?o.options.findIndex(n=>n!==o.answer&&!o.denied.has(n)):o.options.indexOf(o.answer)
+    const [a]=tour.roads.local(g,p.x,p.z),c=tour.roads.local(g,p.x,p.z)[1],r=tour.route
+    let tx,tz,v=30
+    if(Math.abs(a)<72&&Math.abs(c)<20&&tour.roads.locate(p.x,p.z,p.y).edge===g.edge){
+      const way=window.goal===m.at&&window.way||(window.goal=m.at,window.way=a>0?-1:1),line=(pick-1)*11
+      ;[tx,tz]=tour.roads.beside(g,a+way*(Math.abs(a)>40?13:10),line);v=17
+      if(Math.abs(c-line)>2.5&&Math.abs(a)<62&&Math.abs(a)>37)v=7
+    }else{
+      window.way=0
+      const see=7+p.speed*.55;let j=0,far=0
+      while(j<r.length-1&&far<see){far+=Math.hypot(r[j+1][0]-r[j][0],r[j+1][2]-r[j][2]);j++}
+      const q=r[j]||[g.x,0,g.z],b=r[Math.max(0,j-1)]||q,l=Math.hypot(q[0]-b[0],q[2]-b[2])||1
+      tx=q[0]-(q[2]-b[2])/l*3;tz=q[2]+(q[0]-b[0])/l*3
+      let n=j;far=0;while(n<r.length-1&&far<p.speed*1.1){far+=Math.hypot(r[n+1][0]-r[n][0],r[n+1][2]-r[n][2]);n++}
+      if(r[n]&&n>j){const t=Math.abs(bend(Math.atan2(r[n][0]-q[0],-(r[n][2]-q[2]))-p.h));v=Math.max(10,30-t*20)}
+      if(Math.abs(bend(Math.atan2(tx-p.x,-(tz-p.z))-p.h))>1)v=5
+    }
+    const t=bend(Math.atan2(tx-p.x,-(tz-p.z))-p.h)
     k.clear()
     if(t>.05)k.add('d');if(t<-.05)k.add('a')
-    const v=j<r.length-1?Math.max(13,Math.min(34,far*.55)):18
     if(Math.abs(t)>1.2&&p.speed>9||p.speed>v+3)k.add('s');else if(p.speed<v)k.add('w')
     window.stuck=p.speed<1.5?(window.stuck||0)+1:0
-    if(window.stuck>70){window.back=50;window.stuck=0}
+    if(window.stuck>60){window.back=55;window.stuck=0}
     if(window.back>0){window.back--;k.clear();k.add('s');k.add(t>0?'a':'d')}
     tour.advance(1/60)
     if(opt.until&&eval(opt.until))break
   }
-  k.clear();const m=tour.mission;return m&&{phase:m.phase,at:m.at,ttl:Math.round(m.ttl),shields:m.shields,first:m.first,score:m.score,elapsed:Math.round(m.elapsed),stars:tour.stars,x:Math.round(p.x),z:Math.round(p.z),speed:p.speed.toFixed(1)}
+  k.clear();const m=tour.mission;return m&&{phase:m.phase,at:m.at,ttl:Math.round(m.ttl),shields:m.shields,first:m.first,score:m.score,elapsed:Math.round(m.elapsed),stars:tour.stars,x:Math.round(p.x),y:+p.y.toFixed(1),z:Math.round(p.z),speed:p.speed.toFixed(1)}
 }"""
     def ride(seconds,**options):
         return scene.evaluate("(_,[seconds,options])=>("+autopilot+")(seconds,options)",[seconds,options])
@@ -114,39 +121,60 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
       let n=23757
       Math.random=()=>(n=n*16807%2147483647)/2147483647
     }""")
-    # Free ride: every firewall opens, and Ziggy explains it.
-    scene.evaluate("""()=>{
-      const g=tour.gates[0],s=Math.sin(g.h),c=Math.cos(g.h)
-      Object.assign(tour.car,{x:g.x-s*36+c*5.9,z:g.z+c*36+s*5.9,h:g.h,vx:s*18,vz:-c*18})
-      tour.keys.add('w');go(3);tour.keys.clear()
-    }""")
-    expect(frame.locator('.drive-ask')).to_contain_text('1 von')
+    # Free ride: every firewall opens, and Ziggy explains it. Over the ramp, straight on and through the underpass.
+    heights=scene.evaluate("""()=>[0,1,2].map(k=>{
+      const {gate}=tour.stops[k],s=Math.sin(gate.h),c=Math.cos(gate.h),[x,z]=tour.roads.beside(gate,-40,(k-1)*11)
+      Object.assign(tour.car,{x,z,y:0,h:gate.h,vx:s*18,vz:-c*18,vy:0,spin:0})
+      tour.keys.add('w')
+      let height=0
+      for(let i=0;i<240;i++){
+        tour.advance(1/60)
+        const [a]=tour.roads.local(gate,tour.car.x,tour.car.z)
+        if(Math.abs(a)<2)height=tour.car.y
+        if(a>38)break
+      }
+      tour.keys.clear()
+      return Math.round(height)
+    })""")
+    assert heights==[6,0,-5], heights
+    expect(frame.locator('.drive-ask')).to_contain_text('3 von')
     expect(frame.locator('#driveRadio p')).to_contain_text('eine Verbindung zu')
-    # Nobody drives through a house, and a kerb does not throw the car into the air.
+    # Nobody drives through a house, into the water or off a bridge, and a kerb does not throw the car into the air.
     inside=scene.evaluate("""()=>{
-      let bad=0,high=0
-      for(let k=0;k<24;k++){
-        Object.assign(tour.car,{x:0,z:0,y:0,h:k*.26,vx:Math.sin(k*.26)*40,vz:-Math.cos(k*.26)*40,vy:0,spin:0})
-        tour.keys.add('w')
-        for(let i=0;i<90;i++){
-          tour.advance(1/60)
-          const m=v=>Math.abs(((v+45)%90+90)%90-45)
-          if(m(tour.car.x)>17&&m(tour.car.z)>17)bad++
-          // The upper level of a firewall is a way up that counts as none.
-          if(!tour.gates.some(g=>Math.hypot(g.x-tour.car.x,g.z-tour.car.z)<60))high=Math.max(high,tour.car.y)
+      let bad=0,high=0,wet=0
+      const {roads,city,car}=tour
+      for(const edge of roads.edges){
+        const p=roads.pointAt(edge,edge.long*.5)
+        for(const turn of [.5,-.7]){
+          const h=Math.atan2(p.tx,-p.tz)+turn
+          Object.assign(car,{x:p.x,y:p.y,z:p.z,h,vx:Math.sin(h)*32,vz:-Math.cos(h)*32,vy:0,spin:0})
+          tour.keys.add('w')
+          for(let i=0;i<70;i++){
+            tour.advance(1/60)
+            if(!city.clear(car.x,car.z,car.y+1))bad++
+            if(roads.depth(car.x,car.z)<0&&Math.abs(car.y)<1)wet++
+            if(edge.strip.kind==='high')high=Math.max(high,car.y-city.heightAt(car.x,car.z,car.y))
+          }
         }
       }
       tour.keys.clear()
-      return [bad,high<3]
+      return [bad,wet,high<2.5]
     }""")
-    assert inside==[0,True], inside
+    assert inside==[0,0,True], inside
+    # Traffic keeps to the streets of every level.
+    levels=scene.evaluate("""()=>{
+      const seen=new Set();let off=0
+      for(let k=0;k<40;k++){go(.5);for(const o of tour.others)if(!o.free){seen.add(o.y>4?'above':o.y<-4?'below':'street');if(tour.roads.locate(o.x,o.z,o.y).off>14)off++}}
+      return [seen.size,off]
+    }""")
+    assert levels[0]>1 and levels[1]==0, levels
 
     # The orders: an opening that any key skips, then three cars with one allowed port.
     frame.locator('#driveStart').click()
     expect(frame.locator('#driveTitle')).to_be_visible()
     scene.press('x')
     expect(frame.locator('#driveTitle')).to_be_hidden()
-    expect(frame.locator('#driveWagons button')).to_have_count(3)
+    expect(frame.locator('#driveWagons div')).to_have_count(3)
     wrong=scene.evaluate("""()=>tour.mission.orders.filter(o=>{
       const allowed=rows.filter(r=>endpoint(r,'Source').id===o.link.a.id&&endpoint(r,'Destination').id===o.link.b.id).flatMap(channels)
       return o.options.length!==3||o.options.some(name=>allowed.includes(name)!==(name===o.answer))
@@ -157,32 +185,33 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     scene.press('i')
     expect(frame.locator('#driveRadio p')).to_contain_text('Gesucht ist')
     assert scene.evaluate("()=>tour.mission.ttl")==ttl-5
-    # The wrong level costs time, but no shield.
-    level=scene.evaluate("""()=>{
-      const g=tour.gates[0],o=tour.mission.orders[0],s=Math.sin(g.h),c=Math.cos(g.h),up=o.answer.startsWith('TCP')
-      tour.choose(o.options.indexOf(o.answer))
-      Object.assign(tour.car,{x:g.x-s*9+c*(up?-5.7:5.9),z:g.z+c*9+s*(up?-5.7:5.9),y:up?0:5.6,h:g.h,vx:s*15,vz:-c*15})
-      go(.6)
-      return [tour.mission.shields,tour.mission.at,Math.hypot(tour.car.x-g.x,tour.car.z-g.z)>25]
-    }""")
-    assert level==[3,0,True], level
-    expect(frame.locator('#driveToast')).to_contain_text(re.compile('fährt (oben|unten)'))
-    # A wrong port wrecks the car. The game explains the rule and goes on with another one.
+    # A wrong gate wrecks the car. The game explains the rule and goes on with another car.
     result=ride(80,wrong=True)
     assert result['phase']=='wreck' and result['shields']==2, result
     scene.evaluate("()=>go(4)")
     expect(frame.locator('#drivePanel h2')).to_contain_text('DENY')
     expect(frame.locator('.drive-rule')).to_contain_text('keine Regel')
-    expect(frame.locator('#drivePanel>p button')).to_have_count(2)
+    expect(frame.locator('#drivePanel>p button')).to_have_count(1)
     frame.locator('#drivePanel>p button').first.click()
     expect(frame.locator('#drivePanel')).to_be_hidden()
     assert scene.evaluate("()=>[tour.mission.phase,tour.stars].join()")=='drive,1'
+    # The wrong gate is walled up now.
+    wall=scene.evaluate("""()=>{
+      const m=tour.mission,{gate}=tour.stops[m.at],k=tour.names.findIndex(n=>m.orders[m.at].denied.has(n)),[x,z]=tour.roads.beside(gate,-12,(k-1)*11)
+      const at={...tour.car},s=Math.sin(gate.h),c=Math.cos(gate.h)
+      Object.assign(tour.car,{x,z,y:[6,0,-5][k],h:gate.h,vx:s*16,vz:-c*16,vy:0,spin:0})
+      tour.keys.add('w');go(2);tour.keys.clear()
+      const [a]=tour.roads.local(gate,tour.car.x,tour.car.z)
+      Object.assign(tour.car,at)
+      return [a<0,m.shields,m.phase]
+    }""")
+    assert wall==[True,2,'drive'], wall
     # The patrol comes, and whoever stands still ends up in quarantine.
     caught=scene.evaluate("""()=>{
       const ttl=tour.mission.ttl
       tour.keys.add(' ')
       let time=0
-      while(tour.stars&&time<30){go(.5);time+=.5}
+      while(tour.stars&&time<40){go(.5);time+=.5}
       tour.keys.clear()
       return [tour.stars,Math.round(ttl-tour.mission.ttl-time)]
     }""")
@@ -195,7 +224,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
 
     # All orders with the real physics.
     scene.evaluate("()=>{tour.startMission()}")
-    result=ride(200)
+    result=ride(260)
     print(result)
     assert result['phase']=='finale' and result['first']==6 and result['shields']==3, result
     scene.evaluate("()=>go(11)")

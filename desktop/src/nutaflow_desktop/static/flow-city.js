@@ -1,26 +1,25 @@
 // The city of the drive in NutaFlow 3D: an island at night with gothic towers, wet streets and a signal in the clouds.
-// Everything is made in code. Streets lie on a regular grid, so lamps, lanes and collisions follow from a position alone.
+// Everything is made in code. flow-map.js says where the streets lie, this file builds the houses, bridges and tunnels on it.
 import * as T from './three.min.js'
-
-export const PITCH = 90          // distance between two streets
-export const EDGE = 4*PITCH      // the outer streets
-export const ROAD = 11           // half width of a street
-export const WALL = PITCH/2-16   // half width of the built part of a block
-export const SHORE = EDGE+15
-export const DECK = 5.6, INNER = .8, RAMP = 32, CREST = 13   // the upper level of a firewall
-export const RAIL = -PITCH       // the street below the elevated railway
+import { createMap, SPAN, LANES, LIFT, HALF } from './flow-map.js'
 
 const clamp = (v,lo,hi) => Math.max(lo,Math.min(v,hi))
 const smooth = v => { v = clamp(v,0,1); return v*v*(3-2*v) }
+const mix = (a,b,q) => a+(b-a)*q
 const mono = '"Red Hat Mono",ui-monospace,Menlo,monospace'
+export const TONE = ['#ffb03a','#b4c4d0','#39d8ff']   // over the ramp, straight on, through the underpass
 
-/* Shaders. All of them share the lights of the city, which are computed from the position and need no light objects. */
+/* Shaders. All of them share the lights of the city, which lie in a map of the ground and need no light objects. */
 
 export const lights = {
   time:{value:0},flash:{value:0},power:{value:0},wet:{value:1},
   carPos:{value:new T.Vector3()},carDir:{value:new T.Vector3(0,0,-1)},beam:{value:1},
   glow:{value:new T.Color()},siren:{value:new T.Vector4(0,-99,0,0)},sirenColor:{value:new T.Color()},
-  moon:{value:new T.Vector3(-.5,.42,-.76).normalize()}
+  moon:{value:new T.Vector3(-.5,.42,-.76).normalize()},
+  // Per place: distance to the edge of the street, place across it, light of lanterns, distance to a junction
+  plan:{value:null},
+  // Per place: metres along the street, openings, land, light of neon signs
+  soil:{value:null}
 }
 const NOISE = `
   float hash(vec2 p){p=fract(p*vec2(.1031,.1130));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x*57.31);}
@@ -29,14 +28,13 @@ const NOISE = `
   float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*noise(p);p=p*2.03+17.;a*=.5;}return s;}`
 const LIGHTS = `${NOISE}
   uniform float time,flash,power,beam,wet; uniform vec3 carPos,carDir,glow,sirenColor,moon; uniform vec4 siren;
-  const float PITCH=90.;
-  vec2 street(vec3 w){return abs(mod(w.xz+45.,90.)-45.);}
-  float island(vec3 w){return step(max(abs(w.x),abs(w.z)),376.);}
-  float lantern(vec3 d,vec3 n){float r=dot(d,d);return (.35+.65*max(0.,(-d.y*n.y+abs(d.x)*(1.-abs(n.y)))/sqrt(r+.1)))/(1.+r*.028);}
+  uniform sampler2D plan,soil;
+  vec2 spot(vec3 w){return w.xz/920.+.5;}
   vec3 lamps(vec3 w,vec3 n){
-    vec2 g=street(w),m=abs(mod(w.zx,45.)-22.5);
-    float l=lantern(vec3(g.x-9.8,w.y-7.,m.x),n)+lantern(vec3(g.y-9.8,w.y-7.,m.y),n);
-    return vec3(1.,.56,.23)*l*island(w);
+    vec2 at=spot(w);float up=max(w.y-6.,0.),low=step(-1.5,w.y);
+    float l=texture2D(plan,at).b,s=texture2D(soil,at).a;
+    vec3 sign_=s>0.?vec3(1.,.16,.42)*s:vec3(.08,.62,1.)*-s;
+    return (vec3(1.,.56,.23)*l/(1.+up*up*.035)+sign_/(1.+up*up*.012))*(.55+.45*max(n.y,0.))*low;
   }
   vec3 carLights(vec3 w,vec3 n){
     vec3 d=w-carPos;float r=length(d);vec3 v=d/max(r,.01);
@@ -56,7 +54,7 @@ const END = `
   #include <tonemapping_fragment>
   #include <colorspace_fragment>`
 
-// Kinds of masonry: 0 plain stone, 1 gothic windows, 2 narrow bands of windows, 3 iron, 4 shops, 5 slate, 6 road of a deck
+// Kinds of masonry: 0 plain stone, 1 gothic windows, 2 narrow bands of windows, 3 iron, 4 shops, 5 slate
 function facadeMaterial(){
   return new T.ShaderMaterial({
     uniforms:lights,
@@ -78,10 +76,6 @@ function facadeMaterial(){
         float upright=step(abs(n.y),.5);
         if(kind==3.) c=vec3(.05,.055,.065);
         if(kind==5.) c=vec3(.045,.06,.075)*(.7+.6*step(.5,fract(p.y*1.4)));
-        if(kind==6.){
-          c=vec3(.05)*(.8+.4*noise(vWorld.xz*3.));
-          if(upright>.5){float a=fract((side?vWorld.z+vWorld.x:vWorld.x)*.5+vWorld.y*.5);c=vec3(.07,.064,.062)*(.7+.3*step(.06,fract(vWorld.y*.8)));}
-        }
         if(upright>.5&&kind!=3.&&kind<5.){
           // Courses of stone, and soot that the rain has washed down
           float close=smoothstep(60.,15.,distance(vWorld,cameraPosition)),row=floor(p.y/.9);
@@ -124,9 +118,9 @@ function facadeMaterial(){
         }
         vec3 sky=vec3(.16,.23,.38)*(.55+.45*n.y);
         vec3 l=sky+vec3(.42,.58,.95)*max(dot(n,moon),0.)*.9+flash*vec3(.75,.85,1.05)*(.4+.6*max(n.y,0.));
-        l+=lamps(vWorld,n)*1.9;
+        l+=lamps(vWorld,n)*3.6;
         // The glow of the streets climbs the walls.
-        l+=vec3(.55,.3,.15)*exp(-vWorld.y/16.)*.32*island(vWorld);
+        l+=vec3(.55,.3,.15)*exp(-max(vWorld.y,0.)/18.)*.55*smoothstep(-26.,0.,texture2D(plan,spot(vWorld)).r);
         l+=carLights(vWorld,n);
         c=c*l+light;
         gl_FragColor=vec4(haze(c,vWorld),1.);${END}
@@ -139,11 +133,7 @@ function groundMaterial(mirror,matrix){
     uniforms:{...lights,mirror:{value:mirror},mirrorMatrix:{value:matrix},mirrored:{value:1}},
     vertexShader:`uniform mat4 mirrorMatrix; varying vec3 vWorld; varying vec4 vMirror; varying vec3 vN;
       void main(){
-        #ifdef USE_INSTANCING
-          vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);
-        #else
-          vec4 w=modelMatrix*vec4(position,1.);
-        #endif
+        vec4 w=modelMatrix*vec4(position,1.);
         vN=normal;vWorld=w.xyz;vMirror=mirrorMatrix*vec4(w.x,0.,w.z,1.);gl_Position=projectionMatrix*viewMatrix*w;
       }`,
     fragmentShader:`${LIGHTS} uniform sampler2D mirror; uniform float mirrored; varying vec3 vWorld,vN; varying vec4 vMirror;
@@ -155,44 +145,43 @@ function groundMaterial(mirror,matrix){
         return f/max(d,.01)*sin((d-t*.45)*42.)*smoothstep(.07,0.,abs(d-t*.45))*(1.-t);
       }
       void main(){
-        vec2 g=street(vWorld),w=vWorld.xz;
-        float dist=distance(vWorld,cameraPosition);
-        float land=step(max(abs(w.x),abs(w.y)),375.5);
-        float road=step(min(g.x,g.y),11.)*land;
-        float crossing=step(max(g.x,g.y),11.);
+        vec2 w=vWorld.xz,at=spot(vWorld);
+        vec4 p=texture2D(plan,at),q=texture2D(soil,at);
+        if(q.g>0.) discard;
+        float dist=distance(vWorld,cameraPosition),land=step(0.,q.b),edge=p.r,road=step(edge,0.)*land,rest=p.a;
         float grain=noise(w*7.)*.5+noise(w*23.)*.5,patch_=fbm(w*.09);
         vec3 c=vec3(.034,.036,.041)*(.65+.7*grain)*(.8+.5*patch_);
-        // Tyres have polished the lanes.
-        if(road<.5){
+        if(road>.5){
+          // Pavement with a kerb
           vec2 s=abs(fract(w/2.2)-.5);float seam=smoothstep(.485,.47,max(s.x,s.y));
           c=vec3(.085,.083,.085)*(.7+.35*hash(floor(w/2.2)))*mix(1.,.55+.45*seam,smoothstep(70.,20.,dist));
-        }else if(crossing<.5){
-          bool alongZ=g.x<11.;float off=alongZ?g.x:g.y,run=alongZ?w.y:w.x,far=alongZ?g.y:g.x;
-          float worn=.55+.45*noise(w*2.3);
-          float lines=band(off-.22,.075)*step(15.5,far);
-          c=mix(c,vec3(.62,.36,.06),lines*worn*.8);
-          float dash=band(off-5.6,.075)*step(.5,fract(run/9.))*step(16.,far);
-          float zebra=step(11.8,far)*step(far,14.6)*step(.5,fract(off/1.25))*step(off,10.2);
-          c=mix(c,vec3(.42),max(dash,max(zebra,band(off-10.6,.07)*step(15.,far)))*worn*.75);
+          c=mix(c,vec3(.2,.19,.18),band(edge+.2,.16)*step(-1.,rest));
+        }else{
+          float off=abs(p.g),wide=off+edge,worn=.55+.45*noise(w*2.3);
+          float lines=wide>8.?band(off-.22,.075):band(off,.09)*step(.55,fract(q.r/7.));
+          c=mix(c,vec3(.62,.36,.06),lines*step(4.5,rest)*worn*.8);
+          float dash=(wide>13.?band(off-5.5,.09):band(off-wide*.51,.075)*step(9.5,wide))*step(.5,fract(q.r/9.))*step(5.,rest);
+          float zebra=step(.6,rest)*step(rest,3.6)*step(.5,fract(p.g/1.25))*step(.9,edge);
+          c=mix(c,vec3(.42),max(dash,max(zebra,band(edge-.5,.07)*step(4.,rest)))*worn*.75);
+          // Manholes
+          vec2 id=floor(w/31.),mh=(fract(w/31.)-.5)*31.-(vec2(hash(id),hash(id+7.))-.5)*16.;
+          c=mix(c,vec3(.02),smoothstep(.56,.53,length(mh))*step(1.5,edge));
         }
-        // Manholes
-        vec2 mh=abs(mod(w+vec2(11.,37.),90.)-45.);
-        c=mix(c,vec3(.02),road*smoothstep(.56,.53,length(mh-vec2(8.,14.))));
-        float pool=smoothstep(.5,.63,fbm(w*.13+4.)+.12*fbm(w*.9))*(road>.5?1.:.55);
+        float pool=smoothstep(.5,.63,fbm(w*.13+4.)+.12*fbm(w*.9))*(road<.5?1.:.55);
         vec3 n=vec3(0.,1.,0.);
         vec2 wave=(vec2(noise(w*5.+3.),noise(w*5.+31.))-.5)*mix(.05,.008,pool);
         float close=smoothstep(45.,8.,dist);
         wave+=(drops(w*1.7)+drops(w*2.9+5.))*.035*close*(.35+pool);
-        if(land<.5){
+        if(land<.5&&edge<0.){
           c=vec3(.006,.012,.018);
           vec2 q=w*.09;wave=(vec2(fbm(q+time*.16),fbm(q*1.3-time*.13+9.))-.5)*.2+(vec2(noise(w*.7+time),noise(w*.8-time))-.5)*.05;pool=1.;
         }
         vec3 eye=normalize(cameraPosition-vWorld);
         float graze=pow(1.-max(eye.y,0.),4.);
         float shine=(mix(.13,.34,pool)+mix(.5,.62,pool)*graze)*wet;
-        if(road<.5&&land>.5) shine*=.6;
+        if(road>.5) shine*=.6;
         vec3 l=vec3(.16,.23,.38)+vec3(.42,.58,.95)*.35+flash*vec3(.6,.7,.9);
-        l+=lamps(vWorld,n)*2.6+carLights(vWorld,n);
+        l+=lamps(vWorld,n)*4.4+carLights(vWorld,n);
         c*=l*mix(1.,.45,pool);
         vec3 r=vec3(.02,.028,.045);
         if(mirrored>.5){
@@ -208,6 +197,76 @@ function groundMaterial(mirror,matrix){
         }else r+=lamps(vWorld,n)*.35;
         // Highlights of the lanterns when there is no mirror, and a little on top of it otherwise
         c=mix(c,r,clamp(shine,0.,.95));
+        gl_FragColor=vec4(haze(c,vWorld),1.);${END}
+      }`
+  })
+}
+// Bridges, ramps and tunnels. what: 0 roadway, 1 concrete, 2 wall below the ground, 3 ceiling, 4 parapet, 5 way through a firewall
+function roadMaterial(){
+  return new T.ShaderMaterial({
+    uniforms:lights,
+    vertexShader:`attribute vec4 info;attribute float rest;varying vec3 vWorld,vN;varying vec4 vInfo;varying float vRest;
+      void main(){vInfo=info;vRest=rest;vN=normal;vec4 w=modelMatrix*vec4(position,1.);vWorld=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
+    fragmentShader:`${LIGHTS} varying vec3 vWorld,vN;varying vec4 vInfo;varying float vRest;
+      float band(float d,float w){float a=fwidth(d)+.01;return smoothstep(w+a,w-a,abs(d));}
+      void main(){
+        float what=floor(vInfo.w+.5),side=vInfo.x,run=vInfo.y,wide=vInfo.z,deep=what==3.||what==2.&&vRest>50.?1.:smoothstep(-4.6,-6.8,vWorld.y);
+        vec3 n=normalize(vN),light=vec3(0.);vec2 w=vWorld.xz;
+        vec3 way=vWorld.y<-.5?vec3(.1,.68,1.):vec3(1.,.5,.12);
+        vec3 c=vec3(.075,.074,.076)*(.6+.7*fbm(vec2(run*.5,vWorld.y)+w*.2));
+        if(what==0.||what==5.){
+          c=vec3(.036,.038,.043)*(.65+.7*(noise(w*7.)*.5+noise(w*23.)*.5))*(.8+.5*fbm(w*.09));
+          float worn=.6+.4*noise(w*2.3),off=abs(side);
+          if(what==0.&&wide>4.){
+            c=mix(c,vec3(.62,.36,.06),band(off-.2,.07)*step(0.,vRest)*worn*.8);
+            c=mix(c,vec3(.45),max(band(off-wide+.7,.07)*step(0.,vRest),band(off-wide*.5,.07)*step(.5,fract(run/9.))*step(0.,vRest))*worn*.75);
+            // Joints of the bridge
+            c*=1.-.5*band(abs(fract(run/24.)-.5)*24.,.12)*(1.-deep);
+          }
+          if(what==5.){
+            // Chevrons lead through the gate
+            float chevron=fract((run+abs(side)*.8)/6.);
+            c=mix(c,way*.5,step(.8,chevron)*step(off,3.2)*.5);
+            light+=way*exp(-(wide-off)*1.6)*.35;
+          }
+        }
+        if(what==1.) c*=.6+.4*smoothstep(0.,.06,fract(vWorld.y*.9));
+        vec3 l=vec3(.16,.23,.38)*(.6+.4*n.y)*(1.-deep)+vec3(.42,.58,.95)*max(dot(n,moon),0.)*.7*(1.-deep)+flash*vec3(.6,.7,.9)*(1.-deep)*max(n.y,0.);
+        l+=lamps(vWorld,n)*2.2+carLights(vWorld,n);
+        if(what==0.&&wide>4.&&vWorld.y>.3){
+          // Lanterns stand on both sides in turn.
+          float m=mod(run-14.,56.)-28.,m2=mod(run+14.,56.)-28.;
+          vec2 a=vec2(side-wide+1.5,m),b=vec2(side+wide-1.5,m2);
+          l+=vec3(1.,.56,.23)*(1./(1.+dot(a,a)*.02)+1./(1.+dot(b,b)*.02))*3.*smoothstep(1.,5.,vWorld.y);
+        }
+        if(what==2.){
+          // Tiles, a coloured stripe and light from the ceiling
+          float tall=vWorld.y,dist=distance(vWorld,cameraPosition);
+          vec2 t=vec2(run/1.1,tall/.55);vec2 e=abs(fract(t)-.5);
+          c=vec3(.16,.17,.17)*(.75+.35*hash(floor(t)))*mix(1.,.6+.4*smoothstep(.49,.45,max(e.x,e.y)),smoothstep(50.,12.,dist));
+          c*=.6+.5*noise(vec2(run*.6,tall*.5));
+          light+=vec3(.1,.68,1.)*band(side-1.3,.06)*1.7;
+        }
+        if(deep>0.){
+          float lampAt=abs(fract(run/9.)-.5)*9.,shine=exp(-lampAt*lampAt*.12);
+          l+=vec3(1.,.72,.42)*(.35+1.5*shine)*deep*(what==3.?.35:1.);
+          if(what==3.){
+            c=vec3(.06,.06,.062)*(.7+.5*noise(w));
+            light+=vec3(1.,.76,.46)*3.2*step(lampAt,1.3)*step(abs(abs(side)-wide*.42),.22);
+          }
+        }
+        if(what==4.){
+          c*=.9;
+          float dot_=step(abs(fract(run/4.)-.5)*4.,.32)*step(.72,side);
+          light+=way*dot_*2.6;
+        }
+        c=c*l+light;
+        // Wet asphalt catches the light of the lanterns and of the car.
+        if((what==0.||what==5.)){
+          vec3 eye=normalize(cameraPosition-vWorld);float graze=pow(1.-max(eye.y,0.),3.);
+          float pool=smoothstep(.45,.65,fbm(w*.15+4.));
+          c+=(l*.05+vec3(.03,.045,.07)*(1.-deep))*graze*(.4+pool);
+        }
         gl_FragColor=vec4(haze(c,vWorld),1.);${END}
       }`
   })
@@ -240,6 +299,7 @@ function skyMaterial(){
 
 /* Building blocks */
 
+/** A pseudo-random order that is the same in every city. */
 export function seeded(seed){
   return () => { seed = seed+0x6D2B79F5|0; let t = Math.imul(seed^seed>>>15,1|seed); t = t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296 }
 }
@@ -266,18 +326,19 @@ export function join(parts){
 export const cuboid = (w,h,d) => new T.BoxGeometry(w,h,d)
 
 export function createCity(scene){
+  const map = createMap()
   const rand = seeded(443)
   const pick = list => list[Math.floor(rand()*list.length)]
   const facade = facadeMaterial()
   const unit = new T.BoxGeometry(1,1,1)
   const pyramid = new T.ConeGeometry(Math.SQRT1_2,1,4,1).rotateY(Math.PI/4)
   const place = new T.Object3D()
-  /** Masonry as one mesh. Each piece is [x, y of the foot, z, width, height, depth, kind, seed]. */
+  /** Masonry as one mesh. Each piece is [x, y of the foot, z, width, height, depth, kind, seed, turn]. */
   function masonry(list,shape=unit){
     const geometry = shape.clone(), style = new Float32Array(list.length*2)
     const mesh = new T.InstancedMesh(geometry,facade,list.length)
-    list.forEach(([x,y,z,w,h,d,kind=0,seed=.5],i)=>{
-      place.position.set(x,y+h/2,z); place.rotation.set(0,0,0); place.scale.set(w,h,d); place.updateMatrix()
+    list.forEach(([x,y,z,w,h,d,kind=0,seed=.5,turn=0],i)=>{
+      place.position.set(x,y+h/2,z); place.rotation.set(0,turn,0); place.scale.set(w,h,d); place.updateMatrix()
       mesh.setMatrixAt(i,place.matrix)
       style[i*2] = kind; style[i*2+1] = seed
     })
@@ -295,16 +356,16 @@ export function createCity(scene){
     return mesh
   }
 
-  /* Towers */
-
-  const boxes = [], roofs = [], beacons = [], beasts = [], solids = [], roofOf = new Map()
-  function tower(x,z,w,d,h,open=true){
-    const seed = rand(), style = rand()<.62?1:2, foot = 9+rand()*4
+  const boxes = [], roofs = [], beacons = [], beasts = []
+  /** A house with its middle at a place. Its front lies along the direction `turn`. */
+  function tower(cx,cz,w,d,h,turn,open=true,style=rand()<.62?1:2){
+    const marks = [boxes.length,roofs.length,beacons.length,beasts.length], x = 0, z = 0
+    const seed = rand(), foot = Math.min(h*.5,9+rand()*4)
     boxes.push([x,0,z,w,foot,d,4,seed],[x,foot,z,w+1.3,.8,d+1.3,0,seed],[x,foot+.8,z,w+.5,.5,d+.5,0,seed])
     const tiers = h>95?[.52,.3,.18]:h>55?[.62,.38]:[1]
     let y = foot+1.3, tw = w-2.4, td = d-2.4
     tiers.forEach((share,k)=>{
-      const th = Math.max(7.4,(h-foot)*share)
+      const th = Math.max(Math.min(7.4,h-foot),(h-foot)*share)
       boxes.push([x,y,z,tw,th,td,style,seed+k*.13],[x,y+th,z,tw+.9,.9,td+.9,0,seed])
       // Buttresses run up the walls and end in pinnacles.
       const step = 6.8, across = Math.max(1,Math.round(tw/step)), deep = Math.max(1,Math.round(td/step))
@@ -336,69 +397,313 @@ export function createCity(scene){
     }
     if(open) for(const sx of [-1,1]) for(const sz of [-1,1]) if(rand()<.7)
       beasts.push([x+sx*(w/2+.3),foot+1.2,z+sz*(d/2+.3),Math.atan2(-sx,-sz),1.15])
+    // So far everything stands around the origin.
+    const c = Math.cos(turn), s = Math.sin(turn)
+    ;[boxes,roofs,beacons,beasts].forEach((list,k)=>{
+      for(let i=marks[k];i<list.length;i++){
+        const p = list[i], px = p[0], pz = p[2]
+        p[0] = cx+px*c+pz*s; p[2] = cz-px*s+pz*c
+        if(k<2) p[8] = turn
+        if(k===3) p[3] += turn
+      }
+    })
     return y
   }
-  const blocks = 2*EDGE/PITCH, plazas = new Set(['1,5','6,1'])
-  for(let i=0;i<blocks;i++) for(let j=0;j<blocks;j++){
-    const x = (i+.5)*PITCH-EDGE, z = (j+.5)*PITCH-EDGE, key = [i,j].join()
-    if(plazas.has(key)){
-      // A square with a column. Cars may cross it.
-      boxes.push([x,0,z,11,1.1,11,0,.3],[x,1.1,z,8,1.1,8,0,.3],[x,2.2,z,3.6,17,3.6,0,.6],[x,19.2,z,5.4,1.2,5.4,0,.6])
-      beasts.push([x,21.2,z,.7,3.4])
-      solids.push([x-5.5,z-5.5,x+5.5,z+5.5,19])
-      continue
+
+  /* Where houses stand. All walls are boxes that may be turned. */
+
+  const solids = [], PLOT = 24, plots = new Map()
+  const plotKey = (x,z) => Math.floor(x/PLOT)*1000+Math.floor(z/PLOT)
+  function solid(x,z,w,d,turn,top,low=-1){
+    const o = {x,z,w:w/2,d:d/2,c:Math.cos(turn),s:Math.sin(turn),top,low}, r = Math.hypot(w,d)/2+4
+    solids.push(o)
+    for(let i=Math.floor((x-r)/PLOT);i<=Math.floor((x+r)/PLOT);i++) for(let j=Math.floor((z-r)/PLOT);j<=Math.floor((z+r)/PLOT);j++){
+      const key = i*1000+j
+      plots.has(key)?plots.get(key).push(o):plots.set(key,[o])
     }
-    solids.push([x-WALL,z-WALL,x+WALL,z+WALL,99])
-    const middle = 1-Math.hypot(x,z)/520, size = 2*WALL
-    const high = () => 30+rand()*42+middle*(20+rand()*85)
-    if(i===3&&j===3){
-      // The tallest tower, in the middle of the island
-      const top = tower(x,z,size,size,235,true)
-      for(const sx of [-1,1]) for(const sz of [-1,1]) tower(x+sx*21,z+sz*21,14,14,64,false)
-      roofOf.set(key,top)
-      continue
+    return o
+  }
+  const inside = (o,x,z,room=0) => { const dx = x-o.x, dz = z-o.z; return Math.abs(dx*o.c-dz*o.s)<o.w+room&&Math.abs(dx*o.s+dz*o.c)<o.d+room }
+  const built = (x,z,room=0) => (plots.get(plotKey(x,z))||[]).some(o=>inside(o,x,z,room))
+  /** Is there room for a house? */
+  function fits(x,z,w,d,turn,h,margin=4.6){
+    const c = Math.cos(turn), s = Math.sin(turn), nx = Math.ceil(w/4.5), nz = Math.ceil(d/4.5)
+    for(let i=0;i<=nx;i++) for(let j=0;j<=nz;j++){
+      const lx = (i/nx-.5)*w, lz = (j/nz-.5)*d, px = x+lx*c+lz*s, pz = z-lx*s+lz*c
+      if(map.depth(px,pz)<4||built(px,pz,1)||!map.free(px,pz,margin,h)) return false
     }
-    const plan = rand(), half = size/2-1
-    if(plan<.4) for(const sx of [-1,1]) for(const sz of [-1,1]) tower(x+sx*(half/2+1),z+sz*(half/2+1),half,half,high())
-    else if(plan<.62) for(const s of [-1,1]) tower(x+s*(half/2+1),z,half,size,high())
-    else if(plan<.84) for(const s of [-1,1]) tower(x,z+s*(half/2+1),size,half,high())
-    else tower(x,z,size,size,high()+18)
-    // Walls close the gaps between the houses.
-    boxes.push([x,0,z,size-2,7,.8,0,.2],[x,0,z,.8,7,size-2,0,.2])
+    return true
+  }
+  // The great tower in the middle of the roundabout
+  tower(10,-20,40,40,235,.4)
+  for(const sx of [-1,1]) for(const sz of [-1,1]) tower(10+sx*17,-20+sz*17,12,12,64,0,false)
+  solid(10,-20,44,44,.4,240)
+  // The firewalls need their places first.
+  for(const g of map.gates){
+    const turn = -g.h
+    for(const [c,w,d,low] of [[-19.6,5,6.5,-1],[19.6,5,6.5,-1],[-5.5,1.7,6,-9],[5.5,1.7,6,-9]]){ const [x,z] = map.beside(g,0,c); solid(x,z,w,d,turn,40,low) }
+    for(const s of [-1,1]){ const [x,z] = map.beside(g,0,s*16.6); solid(x,z,1.2,70,turn,2.4); boxes.push([x,0,z,.9,1.1,70,0,.4,turn]) }
+  }
+  /* Quarters of the city, each with houses of its own kind */
+
+  function quarter(x,z){
+    const middle = Math.hypot(x-10,z+20)
+    if(x>238) return {name:'docks',high:()=>9+rand()*9,wide:[20,34],signs:.12,style:2}
+    if(middle<165) return {name:'centre',high:()=>62+rand()*95,wide:[18,30],signs:.4}
+    if(x<-60&&z<30) return {name:'old town',high:()=>15+rand()*20,wide:[11,18],signs:.3,style:1}
+    if(x>-40&&z>60) return {name:'neon',high:()=>24+rand()*46,wide:[13,22],signs:.95}
+    return {name:'north',high:()=>30+rand()*52,wide:[15,26],signs:.4}
+  }
+  const fronts = []
+  // A steep roof needs room as well.
+  const over = (h,w) => h>14?h+w*2.4+12:h+2
+  function house(x,z,w,d,turn,h,area,front){
+    if(h<=14&&area.name!=='docks'){
+      // Low arcades with a flat roof fit below the bridges.
+      const seed = rand()
+      boxes.push([x,0,z,w,h,d,4,seed,turn],[x,h,z,w+.8,.8,d+.8,0,seed,turn],[x,h+.8,z,w*.4,1.6,d*.4,0,seed,turn])
+    }else if(area.name==='old town'&&rand()<.8){
+      // Narrow houses with steep roofs
+      const seed = rand()
+      boxes.push([x,0,z,w,h,d,h<20?4:1,seed,turn],[x,h,z,w+.8,.7,d+.8,0,seed,turn])
+      roofs.push([x,h+.7,z,w,w*(.7+rand()*.8),d,5,seed,turn])
+      if(rand()<.5) boxes.push([x+w*.2,h,z+d*.1,1.4,w*.7,1.4,0,seed,turn])
+    }else if(area.name==='docks'){
+      const seed = rand()
+      boxes.push([x,0,z,w,h,d,2,seed,turn],[x,h,z,w+.6,.8,d+.6,0,seed,turn])
+      const c = Math.cos(turn), s = Math.sin(turn)
+      for(let i=-1;i<=1;i++) roofs.push([x+c*i*w/3.2,h+.8,z-s*i*w/3.2,w/3.4,4,d*.9,5,seed,turn])
+      if(rand()<.35){ boxes.push([x+c*w*.35,0,z-s*w*.35,2.6,34+rand()*14,2.6,0,seed,turn]) }
+    }else tower(x,z,w-1.4,d-1.4,h,turn,true,area.style)
+    solid(x,z,w,d,turn,h<=14?h+1:h+8)
+    if(front!=null) fronts.push({x,z,w,d,h,turn,front,area})
+  }
+  const place_ = {}
+  // First along the streets, wall to wall
+  for(const edge of map.edges){
+    if(edge.strip.kind!=='ground') continue
+    for(const side of [-1,1]) for(let s=9;s<edge.long-9;){
+      const p = map.pointAt(edge,s,place_), area = quarter(p.x-p.tz*side*26,p.z+p.tx*side*26)
+      const w = mix(...area.wide,rand()), h = area.high()
+      let done = false
+      for(const [fw,d] of [[w,mix(...area.wide,rand())],[w*.75,area.wide[0]],[10,10]]){
+        const q = map.pointAt(edge,s+fw/2,place_), nx = -q.tz*side, nz = q.tx*side, off = q.w+5+d/2+.3
+        const x = q.x+nx*off, z = q.z+nz*off, turn = Math.atan2(-q.tz,q.tx)
+        // An arcade below the skyway and the elevated roads stays low.
+        for(const high of [h,12,8]) if(fits(x,z,fw,d,turn,over(high,fw))){ house(x,z,fw,d,turn,high,area,Math.atan2(-nx,-nz)); done = true; break }
+        if(done){ s += fw+.8; break }
+      }
+      if(!done) s += 5
+    }
+  }
+  // A cathedral, then houses in the yards behind
+  const chapel = [[-196,-176],[-180,-190],[-60,-212],[-176,60],[-240,110]].find(([x,z])=>fits(x,z,20,38,.5,60,3))
+  if(chapel){
+    const [x,z] = chapel, turn = .5, c = Math.cos(turn), s = Math.sin(turn), at = (lx,lz) => [x+lx*c+lz*s,z-lx*s+lz*c]
+    boxes.push([x,0,z,13,24,36,1,.21,turn])
+    roofs.push([x,24,z,13.6,15,37,5,.21,turn])
+    for(const k of [-1,1]){
+      const [tx,tz] = at(k*7,16)
+      boxes.push([tx,0,tz,6.4,44,6.4,1,.33,turn]); roofs.push([tx,44,tz,7,26,7,5,.33,turn])
+      for(let i=-2;i<=2;i++){ const [bx,bz] = at(k*9,i*6.4-2); boxes.push([bx,0,bz,1.4,15,1.6,0,.33,turn]); roofs.push([bx,15,bz,1.6,4,1.8,5,.33,turn]) }
+    }
+    solid(x,z,21,39,turn,60)
+  }
+  for(let i=0;i<1500;i++){
+    const x = (rand()-.5)*760, z = (rand()-.5)*720
+    if(map.depth(x,z)<9||built(x,z,4)) continue
+    const at = map.locate(x,z), p = map.pointAt(at.edge,at.s,place_), turn = Math.atan2(-p.tz,p.tx), area = quarter(x,z)
+    for(const w of [30,22,15,10]) if(fits(x,z,w,w*.9,turn,over(12,w))){
+      const h = area.high()
+      house(x,z,w,w*.9,turn,fits(x,z,w,w*.9,turn,over(h,w))?h:12,area)
+      break
+    }
+  }
+
+  /* Water: quays, bridges, cranes and the other bank */
+
+  const line = (list,run) => { for(let i=1;i<list.length;i++){ const [ax,az] = list[i-1], [bx,bz] = list[i], l = Math.hypot(bx-ax,bz-az); run((ax+bx)/2,(az+bz)/2,(bx-ax)/l,(bz-az)/l,l) } }
+  const thin = (list,far) => list.filter((p,i)=>i%far===0)
+  const atRiver = (x,z,r) => map.banks.some(b=>Math.hypot(b[0]-x,b[1]-z)<r)
+  {
+    const coast = thin(map.coast,2)
+    line([...coast,coast[0]],(x,z,tx,tz,l)=>{
+      for(const s of [-1,1]){
+        const px = x-tz*25.7*s, pz = z+tx*25.7*s
+        if(Math.hypot(px,pz)<Math.hypot(x,z)||atRiver(px,pz,15)) continue
+        boxes.push([px,0,pz,l*1.16,1.15,1,0,.4,Math.atan2(-tz,tx)],[px,0,pz,1.5,1.9,1.5,0,.4,Math.atan2(-tz,tx)])
+        roofs.push([px,1.9,pz,1.6,1,1.6,5,.4,Math.atan2(-tz,tx)])
+      }
+    })
+    line(thin(map.banks,6),(x,z,tx,tz,l)=>{
+      for(const s of [-1,1]){
+        const px = x-tz*13.6*s, pz = z+tx*13.6*s
+        if(map.read(map.fields.road,px,pz)>-2.2||map.depth(px+tz*-1.5*s,pz+tx*1.5*s)<.4) continue
+        boxes.push([px,0,pz,l*1.1,1.05,.9,0,.4,Math.atan2(-tz,tx)])
+      }
+    })
+  }
+  const cables = []
+  for(const edge of map.edges){
+    if(edge.strip.kind!=='ground') continue
+    const over = edge.strip.pts.filter(p=>atRiver(p.x,p.z,17))
+    if(over.length<4) continue
+    const [a,b] = [over[0],over.at(-1)], turn = p => Math.atan2(-p.tz,p.tx)
+    for(const p of over) for(const s of [-1,1]) boxes.push([p.x-p.tz*s*(p.w+.6),0,p.z+p.tx*s*(p.w+.6),edge.strip.step*1.1,1.2,.7,0,.4,turn(p)])
+    // Two gothic portals carry the chains.
+    for(const p of [a,b]){
+      for(const s of [-1,1]){
+        const x = p.x-p.tz*s*(p.w+2.2), z = p.z+p.tx*s*(p.w+2.2)
+        boxes.push([x,0,z,3.4,27,3.4,0,.6,turn(p)],[x,12,z,3.9,.8,3.9,0,.6,turn(p)]); roofs.push([x,27,z,3.8,9,3.8,5,.6,turn(p)])
+        solid(x,z,3.4,3.4,turn(p),30)
+      }
+      boxes.push([p.x,19,p.z,2.2,4.4,2*p.w+3,1,.6,turn(p)],[p.x,23.4,p.z,2.6,.8,2*p.w+3,0,.6,turn(p)])
+    }
+    for(const s of [-1,1]) for(let i=0;i<14;i++){
+      const at = q => { const p = over[Math.round(q*(over.length-1))]; return [mix(a.x,b.x,q)-p.tz*s*(p.w+2.2),6+20*(2*q-1)**2,mix(a.z,b.z,q)+p.tx*s*(p.w+2.2)] }
+      cables.push([at(i/14),at((i+1)/14)])
+      const [x,y,z] = at(i/14)
+      if(y>2) boxes.push([x,1,z,.09,y-1,.09,3,.1,0])
+    }
+  }
+  // Cranes on the quay of the docks
+  for(const [x,z] of [[366,30],[362,-30],[330,170],[300,-160]]){
+    const at = map.locate(x,z), p = map.pointAt(at.edge,at.s,place_), out = Math.sign((x-p.x)*-p.tz+(z-p.z)*p.tx)||1, turn = Math.atan2(-p.tz,p.tx)
+    const px = p.x-p.tz*out*(p.w+7), pz = p.z+p.tx*out*(p.w+7)
+    if(map.depth(px,pz)<3) continue
+    boxes.push([px,0,pz,1.6,36,1.6,3,.1,turn],[px-p.tz*out*9,36,pz+p.tx*out*9,1.4,1.6,44,3,.1,turn],[px,37.6,pz,1,7,1,3,.1,turn],[px-p.tz*out*22,12,pz+p.tx*out*22,.12,24,.12,3,.1,turn],[px+p.tz*out*9,33.5,pz-p.tx*out*9,3,3,4,3,.1,turn])
+    beacons.push([px,45,pz])
+    solid(px,pz,2.4,2.4,turn,30)
   }
   // The other bank, only a skyline
   for(let i=0;i<230;i++){
     const angle = i/230*Math.PI*2+rand()*.02, far = 640+rand()*330
     const h = 30+rand()*70+(rand()<.16?90:0), w = 24+rand()*30
-    boxes.push([Math.cos(angle)*far,-1,Math.sin(angle)*far,w,h,w,rand()<.5?1:2,rand()])
+    boxes.push([Math.cos(angle)*far,-1,Math.sin(angle)*far,w,h,w,rand()<.5?1:2,rand(),rand()*1.5])
     if(rand()<.5) roofs.push([Math.cos(angle)*far,h-1,Math.sin(angle)*far,w*.8,w*(.6+rand()),w*.8,5,rand()])
   }
-  // The quay
-  for(const s of [-1,1]){
-    boxes.push([s*(SHORE+.6),0,0,1,1.15,2*SHORE+2,0,.4],[0,0,s*(SHORE+.6),2*SHORE+2,1.15,1,0,.4])
-    for(let a=-SHORE;a<=SHORE;a+=15){
-      boxes.push([s*(SHORE+.6),0,a,1.5,1.9,1.5,0,.4],[a,0,s*(SHORE+.6),1.5,1.9,1.5,0,.4])
-      roofs.push([s*(SHORE+.6),1.9,a,1.6,1,1.6,5,.4],[a,1.9,s*(SHORE+.6),1.6,1,1.6,5,.4])
-    }
+
+  /* Pillars below everything that leads over the ground */
+
+  for(const strip of map.strips){
+    if(strip.kind!=='high'&&strip.kind!=='rail') continue
+    const every = Math.round((strip.kind==='rail'?22:24)/strip.step)
+    strip.pts.forEach((p,i)=>{
+      if(i%every!==Math.floor(every/2)||p.y<5) return
+      const turn = Math.atan2(-p.tz,p.tx), top = p.y-1.1
+      const clear = off => { const x = p.x-p.tz*off, z = p.z+p.tx*off; return map.read(map.fields.road,x,z)<-1.8&&map.read(map.fields.hole,x,z)<-1.8&&map.depth(x,z)>-60&&!map.around(x,z).some(q=>{ if(q.strip===strip||q.strip.kind==='ground') return false; const m = map.measure(q,x,z); return m&&m.y>-6&&m.y<p.y-2&&m.d<m.w+1.6 }) }
+      const post = (off,size) => {
+        const x = p.x-p.tz*off, z = p.z+p.tx*off
+        boxes.push([x,-1,z,size,top+1,size,0,.5,turn],[x,-1,z,size+.7,2.4,size+.7,0,.5,turn],[x,top-1.2,z,size+.7,1.2,size+.7,0,.5,turn])
+        solid(x,z,size+.5,size+.5,turn,top)
+      }
+      if(strip.kind==='rail'){ if(clear(0)) post(0,1.3); return }
+      if(clear(0)) post(0,2.4)
+      else for(const s of [-1,1]) for(const far of [p.w-1,p.w+3,p.w+7]) if(clear(s*far)){
+        post(s*far,1.7)
+        if(far>p.w) boxes.push([p.x-p.tz*s*far/2,top-1.4,p.z+p.tx*s*far/2,1.3,1.4,far,0,.5,turn])
+        break
+      }
+    })
   }
-  // The elevated railway
-  for(let x=-EDGE;x<=EDGE;x+=15){
-    if(Math.abs(((x+45)%90+90)%90-45)<12) continue
-    for(const s of [-1,1]) boxes.push([x,0,RAIL+s*9.9,.8,9,.8,3,.1])
-    boxes.push([x,8.6,RAIL,.7,1,21,3,.1])
-  }
-  for(const s of [-1,1]) boxes.push([0,9.6,RAIL+s*3.4,2*EDGE+30,1.1,.5,3,.1],[0,9.6,RAIL+s*1,2*EDGE+30,.5,.3,3,.1],[0,10.7,RAIL+s*3.7,2*EDGE+30,.9,.12,3,.1])
-  boxes.push([0,9.5,RAIL,2*EDGE+30,.2,6.6,3,.1])
   scene.add(masonry(boxes),masonry(roofs,pyramid))
+
+  /* Bridges, ramps, tunnels and the ways through the firewalls */
+
+  const sunk = []   // what lies below the ground, which the street does not mirror
+  {
+    const shapes = [0,1].map(()=>({at:[],normals:[],info:[],rest:[]})), u = new T.Vector3(), v = new T.Vector3(), n = new T.Vector3()
+    // Four corners [x, y, z, across, along], seen from the side to which `face` points
+    function quad(into,corners,face,wide,what,rest){
+      u.set(corners[1][0]-corners[0][0],corners[1][1]-corners[0][1],corners[1][2]-corners[0][2])
+      v.set(corners[2][0]-corners[0][0],corners[2][1]-corners[0][1],corners[2][2]-corners[0][2])
+      n.crossVectors(u,v).normalize()
+      const back = n.x*face[0]+n.y*face[1]+n.z*face[2]<0
+      if(back) n.negate()
+      for(const i of back?[0,2,1,0,3,2]:[0,1,2,0,2,3]){
+        const p = corners[i]
+        into.at.push(p[0],p[1],p[2]); into.normals.push(n.x,n.y,n.z); into.info.push(p[3],p[4],wide,what); into.rest.push(rest)
+      }
+    }
+    const UP = [0,1,0], DOWN = [0,-1,0]
+    for(const strip of map.strips){
+      const lane = strip.kind==='lane', rail = strip.kind==='rail'
+      if(strip.kind!=='high'&&!lane&&!rail) continue
+      const what = lane?5:0
+      const joined = (x,z,y) => !lane&&map.around(x,z).some(p=>{ if(p.strip===strip||p.strip.kind!=='high') return false; const m = map.measure(p,x,z); return m.d<m.w-.15&&Math.abs(m.y-y)<1.3 })
+      for(let i=1;i<strip.pts.length;i++){
+        const a = strip.pts[i-1], b = strip.pts[i], y = (a.y+b.y)/2, open_ = lane||y>-6.4
+        if(Math.abs(a.y)<.02&&Math.abs(b.y)<.02) continue
+        const into = shapes[y<0?1:0], w = a.w, rest = lane||rail?-1:Math.min(a.s,strip.long-b.s)-(strip.road==='elevated ring'?9:16)
+        // A corner beside the line: off metres to the right, up metres above the road
+        const at = (p,off,up,across=off) => [p.x-p.tz*off,p.y+up,p.z+p.tx*off,across,p.s]
+        const flat = (p,off,high,across=off) => [p.x-p.tz*off,high,p.z+p.tx*off,across,p.s]
+        quad(into,[at(a,-w,.02),at(a,w,.02),at(b,w,.02),at(b,-w,.02)],UP,w,what,rest)
+        for(const s of [-1,1]){
+          const out = [-a.tz*s,0,a.tx*s], in_ = [-out[0],0,-out[2]], e = s*w, thick = s*(w+.35)
+          if(y>0){
+            const low = p => rail?p.y-1:p.y<4.6?0:p.y-1.2
+            const bare = joined(...[(a.x+b.x)/2-a.tz*e,(a.z+b.z)/2+a.tx*e],y)
+            if(!bare){
+              quad(into,[flat(a,thick,low(a)),flat(b,thick,low(b)),at(b,thick,rail?.5:.9),at(a,thick,rail?.5:.9)],out,w,1,rest)
+              if(!rail&&y>.3||rail){
+                const high = rail?.5:.9
+                quad(into,[at(a,e,0,0),at(b,e,0,0),at(b,e,high,1),at(a,e,high,1)],in_,w,4,rest)
+                quad(into,[at(a,e,high,.5),at(b,e,high,.5),at(b,thick,high,.5),at(a,thick,high,.5)],UP,w,4,rest)
+              }
+            }
+          }else{
+            const open = open_, top = p => open?.95:p.y+5.8
+            quad(into,[at(a,e,0,0),at(b,e,0,0),flat(b,e,top(b),top(b)-b.y),flat(a,e,top(a),top(a)-a.y)],in_,1,2,open?-1:99)
+            if(open&&y<-.3){
+              quad(shapes[0],[flat(a,e,.95),flat(b,e,.95),flat(b,thick,.95),flat(a,thick,.95)],UP,w,1,rest)
+              quad(shapes[0],[flat(a,thick,0,0),flat(b,thick,0,0),flat(b,thick,.95,1),flat(a,thick,.95,1)],out,w,4,rest)
+            }
+          }
+        }
+        if(y>0){ if(!rail&&y>4.6||rail) quad(into,[at(a,-w-.35,-1.2),at(a,w+.35,-1.2),at(b,w+.35,-1.2),at(b,-w-.35,-1.2)],DOWN,w,1,rest) }
+        else if(!open_) quad(into,[at(a,-w,5.8),at(a,w,5.8),at(b,w,5.8),at(b,-w,5.8)],DOWN,w,3,rest)
+        // The portal of a tunnel
+        if(y<0&&!lane&&i>1){
+          const before = (strip.pts[i-2].y+a.y)/2
+          if(y<-2&&map.open(strip,before)!==map.open(strip,y)) solid(a.x,a.z,1,2*w+1,Math.atan2(-a.tz,a.tx),2,0)
+          if(y<-2&&map.open(strip,before)!==map.open(strip,y)) for(const s of [-1,1])
+            quad(shapes[s>0===map.open(strip,y)?1:0],[at(a,-w-.35,5.8),at(a,w+.35,5.8),flat(a,w+.35,2.2),flat(a,-w-.35,2.2)],[a.tx*s,0,a.tz*s],w,1,rest)
+        }
+      }
+    }
+    const material = roadMaterial()
+    shapes.forEach((s,k)=>{
+      const g = new T.BufferGeometry()
+      g.setAttribute('position',new T.BufferAttribute(new Float32Array(s.at),3))
+      g.setAttribute('normal',new T.BufferAttribute(new Float32Array(s.normals),3))
+      g.setAttribute('info',new T.BufferAttribute(new Float32Array(s.info),4))
+      g.setAttribute('rest',new T.BufferAttribute(new Float32Array(s.rest),1))
+      const mesh = new T.Mesh(g,material)
+      mesh.frustumCulled = false
+      if(k) sunk.push(mesh)
+      scene.add(mesh)
+    })
+  }
 
   /* Lanterns, beasts on the ledges, signs */
 
   const iron = new T.MeshStandardMaterial({vertexColors:true,roughness:.5,metalness:.6})
   const lit = new T.MeshBasicMaterial({vertexColors:true})
   const posts = []
-  for(let i=-EDGE;i<=EDGE;i+=PITCH) for(let a=-EDGE+22.5;a<EDGE;a+=45) for(const s of [-1,1]){
-    if(Math.abs(i+s*12.4)<=SHORE) posts.push([i+s*12.4,0,a,s>0?0:Math.PI],[a,0,i+s*12.4,s>0?-Math.PI/2:Math.PI/2])
+  const HIGH = 28
+  for(const edge of map.edges){
+    const high = edge.strip.kind==='high'
+    for(let s=HIGH/2,k=0;s<edge.long-4;s+=HIGH,k++) for(const side of high?[k%2?1:-1]:[-1,1]){
+      const p = map.pointAt(edge,s+(!high&&side>0?HIGH/2:0),place_), off = p.w+(high?.1:1.5), nx = -p.tz*side, nz = p.tx*side, x = p.x+nx*off, z = p.z+nz*off
+      if(high){ if(p.y<5) continue }
+      else if(p.w>15||map.read(map.fields.road,x,z)>-.8||map.read(map.fields.hole,x,z)>-1.2||map.depth(x,z)<.8||built(x,z,.4)) continue
+      posts.push([x,p.y,z,Math.atan2(-nz,nx)])
+      if(!high) map.shed(map.fields.lamp,x-nx*2.5,z-nz*2.5,26,1)
+    }
   }
+  // Floodlights in front of the firewalls
+  for(const g of map.gates) for(const a of [-46,-22,22,46]) for(const c of [-15,0,15]){ const [x,z] = map.beside(g,a,c); map.shed(map.fields.lamp,x,z,30,.55,9) }
   const lampPost = join([
     [new T.CylinderGeometry(.32,.42,.7,8),'#1b1f24',0,.35],[new T.CylinderGeometry(.09,.15,6.6,8),'#1b1f24',0,3.9],
     [cuboid(2.4,.1,.1),'#1b1f24',-1.25,7.15],[new T.TorusGeometry(.55,.05,5,12,Math.PI/2),'#1b1f24',-.62,6.55],
@@ -454,52 +759,55 @@ export function createCity(scene){
         void main(){float on=.75+.25*sin(time*50.*step(.8,vSeed))*step(.5,noise(vec2(time*3.,vSeed*40.)));
           vec3 c=texture2D(map,vUv).rgb;gl_FragColor=vec4(haze(c*c*3.4*on+c*.15,vWorld),1.);${END}}`
     }),list.length)
-    list.forEach(([x,y,z,turn,w,h],i)=>{
+    list.forEach(([x,y,z,turn,w,h,name],i)=>{
       place.position.set(x,y,z); place.rotation.set(0,turn,0); place.scale.set(w,h,1); place.updateMatrix()
       mesh.setMatrixAt(i,place.matrix)
-      cell[i*2] = Math.floor(rand()*8); cell[i*2+1] = rand()
+      cell[i*2] = name; cell[i*2+1] = rand()
     })
     shape.setAttribute('cell',new T.InstancedBufferAttribute(cell,2))
     mesh.frustumCulled = false
     return mesh
   }
-  const flat = [], upright = []
-  for(let i=0;i<blocks;i++) for(let j=0;j<blocks;j++){
-    if(plazas.has([i,j].join())) continue
-    const x = (i+.5)*PITCH-EDGE, z = (j+.5)*PITCH-EDGE
-    for(let side=0;side<4;side++){
-      const turn = side*Math.PI/2, nx = Math.sin(turn), nz = Math.cos(turn)
-      const at = (along,out) => [x+nx*(WALL+out)+nz*along,z+nz*(WALL+out)-nx*along]
-      if(rand()<.55){ const [sx,sz] = at((rand()-.5)*34,.75); flat.push([sx,6.4,sz,turn,8.4,1.05]) }
-      if(rand()<.5){
-        const [sx,sz] = at((rand()-.5)*48,1.9), y = 13+rand()*9
-        upright.push([sx,y,sz,turn+Math.PI/2,1.5,9],[sx,y,sz,turn-Math.PI/2,1.5,9])
-      }
+  const flat = [], upright = [], tinted = {1:-1,4:-1,0:.8,3:1,6:.9}
+  for(const f of fronts){
+    const nx = Math.sin(f.front), nz = Math.cos(f.front), tx = nz, tz = -nx
+    const glow = (name,x,z,power) => { if(tinted[name]) map.shed(map.fields.neon,x+nx*3,z+nz*3,24,tinted[name]*power,5) }
+    if(rand()<f.area.signs*.8){
+      const name = Math.floor(rand()*8), wide = Math.min(8.4,f.w*.8), y = Math.min(f.h-1,6.4)
+      flat.push([f.x+nx*(f.d/2+.75),y,f.z+nz*(f.d/2+.75),f.front,wide,wide/8,name]); glow(name,f.x+nx*f.d/2,f.z+nz*f.d/2,.7)
     }
+    if(f.h>20&&rand()<f.area.signs){
+      const name = Math.floor(rand()*8), along = (rand()-.5)*f.w*.7, x = f.x+nx*(f.d/2+1.9)+tx*along, z = f.z+nz*(f.d/2+1.9)+tz*along, y = 12+rand()*Math.min(9,f.h-19)
+      upright.push([x,y,z,f.front+Math.PI/2,1.5,9,name],[x,y,z,f.front-Math.PI/2,1.5,9,name]); glow((name+3)%8,x,z,1)
+    }
+    // Large boards on the roofs of the neon quarter
+    if(f.area.name==='neon'&&f.h>26&&rand()<.4){ const name = Math.floor(rand()*8); flat.push([f.x+nx*f.d*.42,f.h+4,f.z+nz*f.d*.42,f.front,15,1.9,name]) }
   }
   const neon = [signs(NAMES,false,flat),signs(TALL,true,upright)]
   scene.add(...neon)
+
+  // The map of the ground becomes two pictures for the shaders.
+  {
+    const {SIZE,fields} = map, half = T.DataUtils.toHalfFloat
+    const picture = channels => {
+      const data = new Uint16Array(SIZE*SIZE*4)
+      channels.forEach((field,k)=>{ for(let i=0;i<field.length;i++) data[i*4+k] = half(field[i]) })
+      const texture = new T.DataTexture(data,SIZE,SIZE,undefined,T.HalfFloatType)
+      texture.magFilter = texture.minFilter = T.LinearFilter
+      texture.needsUpdate = true
+      return texture
+    }
+    lights.plan.value = picture([fields.road,fields.across,fields.lamp,fields.rest])
+    lights.soil.value = picture([fields.along,fields.hole,fields.land,fields.neon])
+  }
 
   /* Streets with a mirror */
 
   const mirror = new T.WebGLRenderTarget(4,4,{type:T.HalfFloatType}), mirrorMatrix = new T.Matrix4()
   const ground = groundMaterial(mirror.texture,mirrorMatrix)
   const plain = new T.Mesh(new T.PlaneGeometry(2600,2600).rotateX(-Math.PI/2),ground)
-  const slabs = new T.InstancedMesh(new T.BoxGeometry(1,1,1),ground,blocks*blocks+4)
-  {
-    let n = 0
-    for(let i=0;i<blocks;i++) for(let j=0;j<blocks;j++){
-      place.position.set((i+.5)*PITCH-EDGE,.08,(j+.5)*PITCH-EDGE); place.rotation.set(0,0,0); place.scale.set(PITCH-2*ROAD,.16,PITCH-2*ROAD); place.updateMatrix()
-      slabs.setMatrixAt(n++,place.matrix)
-    }
-    for(const s of [-1,1]) for(const turned of [false,true]){
-      const c = s*(EDGE+ROAD+2)
-      place.position.set(turned?0:c,.08,turned?c:0); place.scale.set(turned?2*SHORE:4,.16,turned?4:2*SHORE); place.updateMatrix()
-      slabs.setMatrixAt(n++,place.matrix)
-    }
-    slabs.frustumCulled = plain.frustumCulled = false
-  }
-  scene.add(plain,slabs)
+  plain.frustumCulled = false
+  scene.add(plain)
   const double = new T.PerspectiveCamera(), normal = new T.Vector3(0,1,0), look = new T.Vector3(), forward = new T.Vector3()
   /** Draws the city upside down into the mirror. `hide` names what the street does not show. */
   function reflect(renderer,camera,hide,width,height){
@@ -518,7 +826,7 @@ export function createCity(scene){
     double.projectionMatrixInverse.copy(camera.projectionMatrixInverse)
     double.updateMatrixWorld()
     mirrorMatrix.set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1).multiply(double.projectionMatrix).multiply(double.matrixWorldInverse)
-    const hidden = [plain,slabs,...hide].filter(mesh=>mesh.visible)
+    const hidden = [plain,...sunk,...hide].filter(mesh=>mesh.visible)
     for(const mesh of hidden) mesh.visible = false
     renderer.setRenderTarget(mirror)
     renderer.clear()
@@ -526,7 +834,6 @@ export function createCity(scene){
     renderer.setRenderTarget(null)
     for(const mesh of hidden) mesh.visible = true
   }
-
   /* Sky, rain, signal */
 
   const sky = new T.Mesh(new T.SphereGeometry(1000,32,20),skyMaterial())
@@ -618,57 +925,81 @@ export function createCity(scene){
     [cuboid(3.1,.7,8),{color:'#ffc27a',power:2.5},0,-7.2,-2],[new T.SphereGeometry(.5,6,5),{color:'#ff2b1c',power:4},0,0,24.3]
   ]),lit))
   scene.add(ship)
-  const train = new T.Group()
-  {
-    const body = [], windows = []
-    for(let i=0;i<5;i++){
-      body.push([cuboid(15.4,3.1,3),'#2d333c',i*16.2,12.4],[cuboid(15,.3,2.6),'#1b1f25',i*16.2,14.1],[cuboid(14,.6,2.2),'#14171b',i*16.2,10.6])
-      windows.push([cuboid(14.2,1,3.04),{color:'#ffd18a',power:1.7},i*16.2,12.9])
-      for(let k=0;k<7;k++) body.push([cuboid(.35,1.1,3.1),'#2d333c',i*16.2-6+k*2,12.9])
+  // The train runs over the roofs.
+  const cars = 5, rail = map.strips.find(s=>s.kind==='rail'), rails = {strip:rail}
+  const train = [
+    instances(join([[cuboid(3,3.1,15.4),'#2d333c',0,2.6],[cuboid(2.6,.3,15),'#1b1f25',0,4.3],[cuboid(2.2,.6,14),'#14171b',0,.8]]),iron,Array.from({length:cars},()=>[0,0,0])),
+    instances(join([[cuboid(3.06,1,2.1),{color:'#ffd18a',power:1.7},0,3.1,-6],...[-3.6,-1.2,1.2,3.6,6].map(z=>[cuboid(3.06,1,1.7),{color:'#ffd18a',power:1.7},0,3.1,z])]),lit,Array.from({length:cars},()=>[0,0,0]))
+  ]
+  scene.add(...train)
+  function moveTrain(time){
+    for(let i=0;i<cars;i++){
+      const p = map.pointAt(rails,(time*19+i*16.2)%rail.long,place_)
+      place.position.set(p.x,p.y+.2,p.z); place.rotation.set(0,Math.atan2(-p.tx,-p.tz),0); place.scale.setScalar(1); place.updateMatrix()
+      for(const mesh of train) mesh.setMatrixAt(i,place.matrix)
     }
-    windows.push([cuboid(.1,.4,2),{color:'#fff3d8',power:6},-7.8,11.6],[cuboid(.1,.3,2),{color:'#ff2b1c',power:4},72.6,11.6])
-    train.add(new T.Mesh(join(body),iron),new T.Mesh(join(windows),lit))
-    train.position.z = RAIL
+    for(const mesh of train) mesh.instanceMatrix.needsUpdate = true
   }
-  scene.add(train)
 
-  /* Firewalls. The upper level belongs to TCP, the lower one to UDP. */
+  // A big wheel between the river and the docks
+  const wheel = new T.Group()
+  {
+    const [x,z] = [[292,66],[290,40],[284,100],[296,10]].find(([x,z])=>map.free(x,z,6)&&!built(x,z,3))||[292,66]
+    const dark = [], bright = [], R = 27
+    for(let i=0;i<16;i++){
+      const a = i/16*Math.PI*2, c = Math.cos(a), s = Math.sin(a)
+      dark.push([cuboid(.3,R,.3),'#2a3038',-s*R/2,c*R/2,0,0,0,a])
+      bright.push([cuboid(.18,R*.9,.12),{color:i%2?'#ff4f9a':'#39d8ff',power:1.3},-s*R/2,c*R/2,.3,0,0,a],[new T.SphereGeometry(1,8,6),{color:i%2?'#ffb03a':'#ff5a3c',power:1.5},-s*R,c*R,0])
+    }
+    bright.push([new T.TorusGeometry(R,.2,5,64),{color:'#ffd18a',power:2}],[new T.TorusGeometry(R*.6,.12,5,48),{color:'#b18cff',power:1.8}])
+    wheel.add(new T.Mesh(join(dark),iron),new T.Mesh(join(bright),lit))
+    wheel.position.set(x,R+4,z)
+    const stand = new T.Mesh(join([-1,1].flatMap(s=>[-1,1].map(k=>[cuboid(.8,R+7,.8),'#23272e',s*7,(R+4)/2,k*2.4,0,0,s*.24]))),iron)
+    stand.position.set(x,0,z)
+    scene.add(wheel,stand)
+    solid(x,z,18,7,0,20)
+  }
+  // The chains of the bridges
+  if(cables.length){
+    const list = new T.InstancedMesh(new T.BoxGeometry(1,1,1),iron,cables.length)
+    cables.forEach(([a,b],i)=>{
+      place.position.set((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2); place.lookAt(...b); place.scale.set(.32,.32,Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2])); place.updateMatrix()
+      list.setMatrixAt(i,place.matrix)
+    })
+    list.geometry.setAttribute('color',new T.BufferAttribute(new Float32Array(72).fill(.03),3))
+    list.frustumCulled = false
+    scene.add(list)
+    place.rotation.set(0,0,0)
+  }
 
-  const profile = a => DECK*smooth((RAMP-Math.abs(a))/(RAMP-CREST))
-  const deckShape = (()=>{
-    const at = [], normals = [], add = (...points) => {
-      const [a,b,c] = points.map(p=>new T.Vector3(...p)), n = b.clone().sub(a).cross(c.clone().sub(a)).normalize()
-      for(const p of points){ at.push(...p); normals.push(n.x,n.y,n.z) }
-    }
-    const quad = (a,b,c,d) => { add(a,b,c); add(a,c,d) }
-    for(let i=0;i<32;i++){
-      const a = -RAMP+i*2, b = a+2, ha = profile(a), hb = profile(b), l = INNER, r = ROAD
-      quad([l,ha,-a],[r,ha,-a],[r,hb,-b],[l,hb,-b])
-      quad([l,0,-a],[l,ha,-a],[l,hb,-b],[l,0,-b])
-      quad([r,ha,-a],[r,0,-a],[r,0,-b],[r,hb,-b])
-    }
-    const g = new T.BufferGeometry()
-    g.setAttribute('position',new T.BufferAttribute(new Float32Array(at),3))
-    g.setAttribute('normal',new T.BufferAttribute(new Float32Array(normals),3))
-    return g
-  })()
-  const deckInstance = new T.InstancedBufferAttribute(new Float32Array([6,.5]),2)
-  deckShape.setAttribute('style',deckInstance)
-  function board(text,sub,colour,w,h,{big=120,back='#0b0d12'}={}){
+  /* Firewalls: three gates side by side, each on its own level. Only one of them opens. */
+
+  /** A board of light whose text can change. */
+  function board(w,h,{big=120,back='#0b0d12'}={}){
     const canvas = document.createElement('canvas'), g = canvas.getContext('2d')
     canvas.width = 1024; canvas.height = Math.round(1024*h/w)
-    g.fillStyle = back; g.fillRect(0,0,1024,canvas.height)
-    g.strokeStyle = colour; g.lineWidth = 12; g.strokeRect(12,12,1000,canvas.height-24)
-    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = colour
-    g.font = `700 ${big}px ${mono}`
-    g.fillText(text,512,canvas.height*(sub?.37:.53),940)
-    if(sub){ g.font = `600 ${Math.round(big*.5)}px ${mono}`; g.fillStyle = '#eef1f1'; g.fillText(sub,512,canvas.height*.75,940) }
-    const map = new T.CanvasTexture(canvas)
-    map.colorSpace = T.SRGBColorSpace
-    map.anisotropy = 8
-    const mesh = new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map,color:new T.Color(1.5,1.5,1.5),fog:false}))
-    mesh.userData.own = true
-    return mesh
+    const map_ = new T.CanvasTexture(canvas)
+    map_.colorSpace = T.SRGBColorSpace
+    map_.anisotropy = 8
+    const material = new T.MeshBasicMaterial({map:map_,color:new T.Color(1.5,1.5,1.5),fog:false}), shape = new T.PlaneGeometry(w,h)
+    let shown = ''
+    return {
+      face:()=>new T.Mesh(shape,material),
+      draw(text,sub,colour,strike){
+        const key = [text,sub,colour,strike].join('|')
+        if(key===shown) return
+        shown = key
+        g.globalAlpha = 1
+        g.fillStyle = back; g.fillRect(0,0,1024,canvas.height)
+        g.strokeStyle = colour; g.lineWidth = 14; g.strokeRect(13,13,998,canvas.height-26)
+        g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = colour
+        g.font = `700 ${big}px ${mono}`
+        g.fillText(text,512,canvas.height*(sub?.37:.54),930)
+        if(sub){ g.font = `600 ${Math.round(big*.5)}px ${mono}`; g.fillStyle = '#eef1f1'; g.fillText(sub,512,canvas.height*.75,930) }
+        if(strike){ g.lineWidth = 22; g.beginPath(); g.moveTo(60,canvas.height-50); g.lineTo(964,50); g.stroke() }
+        map_.needsUpdate = true
+      }
+    }
   }
   function fieldOf(w,h){
     const mesh = new T.Mesh(new T.PlaneGeometry(w,h),new T.ShaderMaterial({
@@ -692,135 +1023,101 @@ export function createCity(scene){
     mesh.userData.own = true
     return mesh
   }
-  /** Builds a firewall across a street. h is the direction in which its upper level lies on the right. */
-  function buildGate({x,z,h,title,sub,color}){
-    const group = new T.Group(), seed = .37
-    group.position.set(x,0,z)
-    group.rotation.y = -h
-    const stone = [], tips = [], TOP = 14.5
+  const TOP = 17, MOUTH = [[6,12.8],[0,7.2],[-5,2.2]]   // foot and lintel of the three gates
+  function buildGate(place_){
+    const {x,z,h} = place_, group = new T.Group(), below = new T.Group(), seed = .37
+    for(const g of [group,below]){ g.position.set(x,0,z); g.rotation.y = -h; scene.add(g) }
+    sunk.push(below)
+    const stone = [], tips = [], roots = []
     for(const s of [-1,1]){
-      stone.push([s*13.6,0,0,5,25,6,1,seed],[s*13.6,0,0,5.8,2,6.8,0,seed],[s*13.6,25,0,6.2,1.2,7.2,0,seed],[s*13.6,26.2,0,4,5,4.4,1,seed])
-      for(const a of [-1,1]) for(const b of [-1,1]){ stone.push([s*13.6+a*2.6,2,b*3,.9,26,.9,0,seed]); tips.push([s*13.6+a*2.6,28,b*3,1.2,4,1.2,5,seed]) }
-      tips.push([s*13.6,31.2,0,4.6,13,5,5,seed])
+      stone.push([s*19.6,0,0,5,28,6,1,seed],[s*19.6,0,0,5.8,2,6.8,0,seed],[s*19.6,28,0,6.2,1.2,7.2,0,seed],[s*19.6,29.2,0,4,6,4.4,1,seed])
+      for(const a of [-1,1]) for(const b of [-1,1]){ stone.push([s*19.6+a*2.6,2,b*3,.9,29,.9,0,seed]); tips.push([s*19.6+a*2.6,31,b*3,1.2,4,1.2,5,seed]) }
+      tips.push([s*19.6,35.2,0,4.6,15,5,5,seed])
+      stone.push([s*5.5,0,0,1.7,TOP+7,5.4,0,seed],[s*5.5,0,0,2.1,1.4,6,0,seed],[s*16.4,0,0,1.6,TOP,4,0,seed])
+      tips.push([s*5.5,TOP+7,0,2.2,7,3,5,seed])
+      roots.push([s>0?5.9:16.3,-5.4,0,1,5.4,5,0,seed])
     }
-    stone.push([0,0,0,1.6,TOP,4,0,seed],[0,TOP,0,23,1,4.6,0,seed],[0,TOP+1,0,22,5,3.4,0,seed],[0,TOP+6,0,23,.8,4.4,0,seed])
-    for(let i=-4;i<=4;i++){ stone.push([i*2.6,TOP+6.8,0,1.2,1.6,3.4,0,seed]); tips.push([i*2.6,TOP+8.4,0,1.4,2.2,2,5,seed]) }
-    // Above the lower level the wall comes down, so both openings are equally high.
-    stone.push([-6,8.2,0,10.6,TOP-8.2,2.6,0,seed])
-    const deck = new T.InstancedMesh(deckShape,facade,1)
-    deck.setMatrixAt(0,new T.Matrix4())
-    deck.frustumCulled = false
-    // Rails along the deck, and lights that show the way up
-    for(let a=-28;a<28;a+=4) for(const c of [INNER+.15,ROAD-.15]) stone.push([c,profile(a+2)-.2,-(a+2),.3,1.05,4.05,3,seed])
-    group.add(masonry(stone),masonry(tips,pyramid),deck)
-    const dots = []
-    for(let a=-30;a<=30;a+=2.5) for(const c of [INNER+.15,ROAD-.15]) dots.push([cuboid(.16,.12,.5),{color:'#ffb03a',power:3},c,profile(a)+(Math.abs(a)>28?.1:.98),-a])
-    for(let a=-26;a<=26;a+=2.5) dots.push([cuboid(.12,.12,.5),{color:'#39d8ff',power:3},.68,.5,-a],[cuboid(.12,.12,.5),{color:'#39d8ff',power:3},-ROAD,.35,-a])
-    group.add(new T.Mesh(join(dots),lit))
-    const fields = [fieldOf(9.4,TOP-DECK),fieldOf(9.6,8.2)]
-    fields[0].position.set(5.9,(TOP+DECK)/2,0)
-    fields[1].position.set(-5.7,4.1,0)
-    fields[1].material.uniforms.color.value.set('#39d8ff')
-    group.add(...fields)
+    // Walls above the gates, and a crown over all of them
+    LANES.forEach((c,k)=>{ stone.push([c,MOUTH[k][1],0,9.6,TOP-MOUTH[k][1],3.4,k===2?1:0,seed]) })
+    stone.push([-11,0,0,9,LIFT[0]-1,3,0,seed],[0,TOP,0,35,1,4.6,0,seed],[0,TOP+1,0,34,5.2,3.4,0,seed],[0,TOP+6.2,0,35,.8,4.4,0,seed])
+    for(let i=-6;i<=6;i++) if(Math.abs(i)!==2){ stone.push([i*2.6,TOP+7,0,1.2,1.6,3.4,0,seed]); tips.push([i*2.6,TOP+8.6,0,1.4,2.2,2,5,seed]) }
+    group.add(masonry(stone),masonry(tips,pyramid))
+    below.add(masonry(roots))
+    // Frames of light in the colour of the way
+    const frames = []
+    LANES.forEach((c,k)=>{
+      const [low,high] = MOUTH[k], foot = Math.max(low,.1), paint = {color:TONE[k],power:2.4}
+      for(const s of [-1,1]){
+        for(const a of [-1.76,1.76]) frames.push([cuboid(.16,high-foot,.12),paint,c+s*4.62,(foot+high)/2,a])
+      }
+      for(const a of [-1.76,1.76]) frames.push([cuboid(9.3,.16,.12),paint,c,high,a])
+    })
+    group.add(new T.Mesh(join(frames),lit))
+    const fields = LANES.map((c,k)=>{
+      const [low,high] = MOUTH[k], f = fieldOf(9.3,high-low)
+      f.position.set(c,(low+high)/2,0)
+      f.material.uniforms.color.value.set(TONE[k])
+      group.add(f)
+      return f
+    })
+    const title = board(26,4.4,{big:104}), names = LANES.map(()=>board(9,2.7,{big:190}))
     for(const s of [-1,1]){
       const face = (mesh,cx,y,out) => { mesh.position.set(cx,y,s*out); mesh.rotation.y = s>0?0:Math.PI; group.add(mesh) }
-      face(board(title,sub,color,20,4.2,{big:112}),0,TOP+3.5,2.4)
-      face(board('TCP',null,'#ffb03a',5.4,1.5,{big:200}),5.9,TOP-.35,2.5)
-      face(board('UDP',null,'#39d8ff',5.4,1.5,{big:200}),-5.7,8.9,1.6)
+      face(title.face(),0,TOP+3.6,2.85)
+      LANES.forEach((c,k)=>face(names[k].face(),c,MOUTH[k][1]+1.75,1.95))
     }
-    scene.add(group)
-    return {group,fields,x,z,h}
+    return {...place_,fields,title,names,blocked:[false,false,false]}
   }
-  function dropGate(gate){
-    gate.group.removeFromParent()
-    gate.group.traverse(node=>{
-      if(node.isInstancedMesh){ node.dispose(); if(node.geometry!==deckShape) node.geometry.dispose() }
-      else if(node.isMesh) node.geometry.dispose()
-      if(node.userData.own){ node.material.map?.dispose(); node.material.dispose() }
-    })
-  }
+  const gates = map.gates.map(buildGate)
 
-  /* Jumps: wooden ramps on the street, [x, z, direction] */
+  /* Jumps: wooden ramps on the street */
 
   const JUMP = {long:10,wide:2.6,high:2.3}
-  const jumps = [[-270+5,45,0],[180-5,-45,Math.PI],[45,270+5,Math.PI/2],[-45,-270-5,-Math.PI/2],[270+5,135,0],[-90-5,225,Math.PI]].map(([x,z,h])=>({x,z,h}))
   {
     const shape = new T.Shape()
     shape.moveTo(-JUMP.long/2,0); shape.lineTo(JUMP.long/2,0); shape.lineTo(JUMP.long/2,JUMP.high); shape.lineTo(-JUMP.long/2,.02)
     const wedge = new T.ExtrudeGeometry(shape,{depth:JUMP.wide*2,bevelEnabled:false}).translate(0,0,-JUMP.wide).rotateY(Math.PI/2)
     const stripes = []
     for(let i=0;i<4;i++) stripes.push([cuboid(4.6,.06,.5),{color:'#ffb03a',power:1.6},0,.36+i*.56,3.4-i*2.4,Math.atan(JUMP.high/JUMP.long)])
-    const list = jumps.map(({x,z,h})=>[x,0,z,-h])
+    const list = map.jumps.map(({x,z,h})=>[x,0,z,-h])
     scene.add(instances(join([[wedge,'#4a3a2c']]),new T.MeshStandardMaterial({vertexColors:true,roughness:.85}),list),instances(join(stripes),lit,list))
   }
-
   /* What a car needs to know */
 
-  let gates = []
-  const local = (o,x,z) => { const s = Math.sin(o.h), c = Math.cos(o.h), dx = x-o.x, dz = z-o.z; return [dx*s-dz*c,dx*c+dz*s] }
-  const nearGate = (x,z) => gates.find(g=>Math.abs(g.x-x)<46&&Math.abs(g.z-z)<46&&(Math.abs(Math.sin(g.h))>.5?Math.abs(g.z-z)<17:Math.abs(g.x-x)<17))
-  /** Height of the ground below a point. A car below a deck stays below it. */
-  function heightAt(x,z,y=0){
-    const gx = Math.abs(((x+45)%90+90)%90-45), gz = Math.abs(((z+45)%90+90)%90-45)
-    let h = gx<ROAD||gz<ROAD?0:.16
-    if(Math.max(Math.abs(x),Math.abs(z))>EDGE+ROAD) h = .16
-    const g = nearGate(x,z)
-    if(g){
-      const [a,c] = local(g,x,z), deck = profile(a)
-      if(c>INNER&&c<ROAD&&deck>0&&y>deck-1.1) h = Math.max(h,deck)
-    }
-    for(const j of jumps){
-      if(Math.abs(j.x-x)>8||Math.abs(j.z-z)>8) continue
-      const [a,c] = local(j,x,z), top = JUMP.high*(a/JUMP.long+.5)
-      if(Math.abs(a)<=JUMP.long/2&&Math.abs(c)<JUMP.wide&&y>top-.9) h = Math.max(h,top)
-    }
-    return h
-  }
   const out = {x:0,z:0,nx:0,nz:0,hit:false}
-  function pushOut(l,t,r,b,rad){
-    const px = clamp(out.x,l,r), pz = clamp(out.z,t,b)
-    let dx = out.x-px, dz = out.z-pz
-    const d = Math.hypot(dx,dz)
-    if(d>=rad) return
-    if(d>1e-4){ dx /= d; dz /= d; out.x = px+dx*rad; out.z = pz+dz*rad }
+  function pushOut(o,rad){
+    const dx = out.x-o.x, dz = out.z-o.z, lx = dx*o.c-dz*o.s, lz = dx*o.s+dz*o.c
+    const px = clamp(lx,-o.w,o.w), pz = clamp(lz,-o.d,o.d)
+    let ux = lx-px, uz = lz-pz, far = Math.hypot(ux,uz)
+    if(far>=rad) return
+    if(far>1e-4){ ux /= far; uz /= far; far = rad-far }
     else{
       // Deep inside: the shortest way out
-      const ways = [[out.x-l,-1,0],[r-out.x,1,0],[out.z-t,0,-1],[b-out.z,0,1]].sort((a,b)=>a[0]-b[0])[0]
-      ;[,dx,dz] = ways
-      out.x += dx*(ways[0]+rad); out.z += dz*(ways[0]+rad)
+      const ways = [[lx+o.w,-1,0],[o.w-lx,1,0],[lz+o.d,0,-1],[o.d-lz,0,1]].sort((a,b)=>a[0]-b[0])[0]
+      ;[far,ux,uz] = ways
+      far += rad
     }
-    out.nx += dx; out.nz += dz; out.hit = true
+    const wx = ux*o.c+uz*o.s, wz = -ux*o.s+uz*o.c
+    out.x += wx*far; out.z += wz*far; out.nx += wx; out.nz += wz; out.hit = true
   }
-  // The same in the frame of a firewall or a jump, whose sides run along the axes as well.
-  function pushLocal(o,a0,c0,a1,c1,rad){
-    const s = Math.round(Math.sin(o.h)), c = Math.round(Math.cos(o.h))
-    const p = (a,k) => [o.x+a*s+k*c,o.z-a*c+k*s], [x0,z0] = p(a0,c0), [x1,z1] = p(a1,c1)
-    pushOut(Math.min(x0,x1),Math.min(z0,z1),Math.max(x0,x1),Math.max(z0,z1),rad)
-  }
+  const bars = gates.map(g=>LANES.map(c=>{ const [x,z] = map.beside(g,0,c); return {x,z,w:5,d:.7,c:Math.cos(-g.h),s:Math.sin(-g.h)} }))
   /** Keeps a circle out of everything solid. Returns its new place and the direction of the push. */
   function collide(x,z,y,rad){
     Object.assign(out,{x,z,nx:0,nz:0,hit:false})
-    const bi = Math.floor((x+EDGE)/PITCH), bj = Math.floor((z+EDGE)/PITCH)
-    for(const s of solids){
-      if(x>s[0]-rad&&x<s[2]+rad&&z>s[1]-rad&&z<s[3]+rad&&y<s[4]) pushOut(s[0],s[1],s[2],s[3],rad)
-    }
-    const g = nearGate(x,z)
-    if(g){
-      const [a,c] = local(g,x,z), deck = profile(a)
-      for(const [a0,c0,a1,c1] of [[-3.2,11,3.2,17],[-3.2,-17,3.2,-11],[-2,-.8,2,.8]]) pushLocal(g,a0,c0,a1,c1,rad)
-      if(deck>1.1){
-        if(y<deck-1.1) pushLocal(g,-RAMP,INNER,RAMP,ROAD,rad)
-        else if(c>INNER-.5&&c<ROAD+.5){ pushLocal(g,-RAMP,INNER-3,RAMP,INNER,rad); pushLocal(g,-RAMP,ROAD,RAMP,ROAD+3,rad) }
-      }
-    }
-    for(const j of jumps){
-      if(Math.abs(j.x-x)>9||Math.abs(j.z-z)>9) continue
-      const [a,c] = local(j,x,z), top = JUMP.high*(a/JUMP.long+.5)
-      if(y<top-.9&&a<JUMP.long/2+rad&&Math.abs(c)<JUMP.wide+rad) pushLocal(j,0,-JUMP.wide,JUMP.long/2,JUMP.wide,rad)
-    }
-    if(Math.abs(out.x)>SHORE-rad){ out.nx -= Math.sign(out.x); out.x = Math.sign(out.x)*(SHORE-rad); out.hit = true }
-    if(Math.abs(out.z)>SHORE-rad){ out.nz -= Math.sign(out.z); out.z = Math.sign(out.z)*(SHORE-rad); out.hit = true }
+    const list = plots.get(plotKey(x,z))
+    if(list) for(const o of list) if(y<o.top&&y>o.low-1.2) pushOut(o,rad)
+    // A gate that has turned somebody away is walled up.
+    gates.forEach((g,i)=>g.blocked.forEach((on,k)=>{ if(on&&Math.abs(y-LIFT[k])<3) pushOut(bars[i][k],rad) }))
+    map.fence(out,y,rad)
+    if(y>-1&&y<2) map.quay(out,rad)
     return out
+  }
+  /** Free space for the camera, so it never looks out of a wall. */
+  function clear(x,z,y){
+    if((plots.get(plotKey(x,z))||[]).some(o=>y<o.top&&y>o.low&&inside(o,x,z,.6))) return false
+    if(y>.2) return true
+    // Below the ground only the tunnels are free.
+    return map.around(x,z).some(p=>{ if(p.strip.kind!=='high'&&p.strip.kind!=='lane') return false; const m = map.measure(p,x,z); return m&&m.y<y&&m.y>y-5.6&&m.d<m.w-.35 })
   }
 
   /* Things that move by themselves */
@@ -835,7 +1132,8 @@ export function createCity(scene){
     f.value = f.value<.02?0:f.value*Math.exp(-dt*(f.value>.5?9:3.4))
     if(f.value>.2&&f.value<.32&&Math.random()<.2) f.value = .7
     drift.value.set(0,0,0)
-    train.position.x = 560-((time*21)%1500)
+moveTrain(time)
+    wheel.rotation.z = time*.09
     const round = time*.018
     ship.position.set(Math.cos(round)*230,150,Math.sin(round)*230)
     ship.rotation.y = -round+Math.PI
@@ -853,12 +1151,8 @@ export function createCity(scene){
     }
   }
   return {
-    posts,lampPosts,lampHeads,iron,lampPost,
-    lights,heightAt,collide,animate,reflect,shine,rain,signal,solids,
-    fly:drift,
-    gatesAt(list){ gates.forEach(dropGate); gates = list.map(buildGate); return gates },
-    local,profile,
-    /** Free space in front of the camera, so it never looks out of a wall. */
-    clear(x,z,y){ return !solids.some(s=>y<s[4]&&x>s[0]-.6&&x<s[2]+.6&&z>s[1]-.6&&z<s[3]+.6) }
+    map,gates,posts,lampPosts,lampHeads,iron,lampPost,
+    lights,heightAt:map.heightAt,collide,animate,reflect,shine,rain,signal,solids,clear,
+    fly:drift
   }
 }

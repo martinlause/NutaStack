@@ -1841,7 +1841,7 @@ $('driveMode').onclick=()=>tour===city&&city?leaveCity():enterCity()
 function cityButton(){
   const inside=Boolean(city)&&tour===city
   $('driveMode').setAttribute('aria-pressed',String(inside))
-  $('driveMode').title=inside?t('Zurück zum Rundgang','Back to the walkthrough'):t('Autofahrt durch die nächtliche Stadt: Jeder Wagen ist ein Port, jede Firewall prüft ihn','A drive through the city at night: every car is a port, and every firewall checks it')
+  $('driveMode').title=inside?t('Zurück zum Rundgang','Back to the walkthrough'):t('Autofahrt durch die nächtliche Stadt: Jede Firewall hat drei Tore, nur der erlaubte Port öffnet eins','A drive through the city at night: every firewall has three gates, and only the allowed port opens one')
 }
 cityButton()
 async function enterCity(){

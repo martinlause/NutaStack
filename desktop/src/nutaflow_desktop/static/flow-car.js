@@ -284,7 +284,7 @@ export function drive(car,input,city,dt){
   car.x += car.vx*dt
   car.z += car.vz*dt
   let hit = 0
-  for(const k of [1,-1]){
+  for(const k of [1,-1,0]){
     const ox = s2*REACH*k, oz = -c2*REACH*k
     const p = city.collide(car.x+ox,car.z+oz,car.y,RADIUS)
     if(!p.hit) continue
@@ -303,7 +303,7 @@ export function drive(car,input,city,dt){
     const lift = (g-car.y)/dt
     if(flying&&car.vy<-5) hit = Math.max(hit,-car.vy*.35)
     // A kerb is a step, not a ramp.
-    car.vy = lift>2.4&&g-car.y<.12&&!flying?lift*.9:0
+    car.vy = lift>2.4&&lift<car.speed*.5&&!flying?lift*.9:0
     car.y = g
   }else{ car.y += car.vy*dt }
   car.speed = Math.hypot(car.vx,car.vz)

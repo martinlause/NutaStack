@@ -1,15 +1,16 @@
-// Firewall City: the rules of NutaFlow as a drive through a city at night. The car is the packet, its plate the port.
-// Every order leads to a firewall. TCP takes the upper level, UDP the lower one, and only the allowed port gets through.
+// Firewall City: the rules of NutaFlow as a drive through a city at night. The car is the packet.
+// Every order leads to a firewall with three gates on three levels. Each gate stands for a port, and only the allowed one opens.
 // flow-explorer.html loads this file when somebody presses the button for it.
 import * as T from './three.min.js'
 import { buildQuestions } from './flow-game.js'
 import { createGuide } from './flow-guide.js'
 import { createDriveSound } from './flow-drive-sound.js'
-import { createCity, seeded, PITCH, EDGE, ROAD, RAIL, RAMP, DECK, INNER } from './flow-city.js'
+import { createCity, seeded, TONE } from './flow-city.js'
+import { SPAN, LANES, LIFT } from './flow-map.js'
 import { createGarage, newCar, drive, MODELS, TOP } from './flow-car.js'
 
 const ORDERS = 6, SHIELDS = 3
-const TTL = 128, WON = 20, HINT = 5, CAUGHT = 12
+const TTL = 150, WON = 25, HINT = 5, CAUGHT = 12
 const WAGONS = [['viper','#1a2740','#39d8ff','Viper'],['bruiser','#4a1013','#ff5a3c','Bruiser'],['courier','#1d2b24','#6affc0','Courier']]
 const AMBER = '#ffb03a', RED = '#ff4d3d', GREEN = '#4ee08a', TEAL = '#39d8ff'
 const COUNT = {sedan:18,van:7,patrol:4}
@@ -17,7 +18,7 @@ const PAINTS = ['#d79a16','#d79a16','#2b3038','#5a6068','#3b1518','#16283a','#8b
 const USUAL = {'TCP 22':'SSH','TCP 25':'SMTP','UDP 53':'DNS','TCP 80':'HTTP','UDP 123':'NTP','UDP 161':'SNMP','TCP 389':'LDAP','TCP 443':'HTTPS',
   'UDP 514':'Syslog','TCP 636':'LDAPS','TCP 2049':'NFS','TCP 3260':'iSCSI','TCP 3389':'RDP','TCP 8443':'HTTPS','TCP 9440':'Prism'}
 const TALK = {
-  start:['Hier Ziggy, Zentrale. Nimm den Wagen mit dem Port, der freigegeben ist. TCP fährt oben, UDP unten.','Ziggy here, dispatch. Take the car with the port that is allowed. TCP drives on top, UDP below.'],
+  start:['Hier Ziggy, Zentrale. Die Firewall hat drei Tore, jedes mit einem Port. Nur das mit dem freigegebenen Port geht auf.','Ziggy here, dispatch. The firewall has three gates, each with a port. Only the one with the allowed port opens.'],
   chase:['Das IDS hält dich für einen Portscan! Häng die Streife ab, dann beruhigt es sich.','The IDS takes you for a port scan! Lose the patrol and it will calm down.'],
   wrong:['Die Firewall hat dich gemeldet. Streife ist unterwegs, gib Gas!','The firewall has reported you. A patrol is on its way, step on it!'],
   clear:['Streife abgehängt. Im Log steht nur noch Rauschen.','You lost the patrol. The log shows nothing but noise.'],
@@ -34,9 +35,6 @@ const ease = (from,to,rate,dt) => to+(from-to)*Math.exp(-rate*dt)
 const mix = (a,b,q) => a+(b-a)*q
 const bend = a => Math.atan2(Math.sin(a),Math.cos(a))
 const shuffle = list => { for(let i=list.length-1;i>0;i--){ const j = Math.floor(Math.random()*(i+1)); [list[i],list[j]] = [list[j],list[i]] } return list }
-const NODES = 2*EDGE/PITCH+1
-const nodeX = n => (n%NODES)*PITCH-EDGE, nodeZ = n => Math.floor(n/NODES)*PITCH-EDGE
-const segmentKey = (a,b) => a<b?a+'-'+b:b+'-'+a
 
 export function createDrive(page){
   const {t,main} = page
@@ -69,7 +67,7 @@ export function createDrive(page){
     room.traverse(node=>node.material?.dispose())
     box.dispose()
   }
-  const city = createCity(scene), {lights} = city
+  const city = createCity(scene), {lights,map:roads,gates} = city
   const garage = createGarage(scene)
   const wagons = WAGONS.map(([model,color,accent,name])=>Object.assign(garage.build(model,color,accent),{title:name}))
   const fleets = {
@@ -104,10 +102,12 @@ export function createDrive(page){
   const cans = new T.InstancedMesh(new T.OctahedronGeometry(.62),new T.MeshBasicMaterial({color:new T.Color(TEAL).multiplyScalar(2.2)}),26)
   const canAt = []
   {
-    const rand = seeded(9440)
+    // Some lie on the bridges and in the tunnel.
+    const rand = seeded(9440), free = roads.edges.filter(e=>!e.gate)
     for(let i=0;i<cans.count;i++){
-      const road = Math.floor(rand()*NODES)*PITCH-EDGE, along = (Math.floor(rand()*8)+.5)*PITCH-EDGE+(rand()<.5?-26:26), side = rand()<.5?-5:5
-      canAt.push(rand()<.5?{x:road+side,z:along,back:0}:{x:along,z:road+side,back:0})
+      const edge = i<9?free.filter(e=>e.strip.kind==='high')[Math.floor(rand()*1e3)%free.filter(e=>e.strip.kind==='high').length]:free[Math.floor(rand()*free.length)]
+      const p = roads.pointAt(edge,edge.long*(.2+rand()*.6)), side = (rand()<.5?-1:1)*p.w*.5
+      canAt.push({x:p.x-p.tz*side,y:p.y,z:p.z+p.tx*side,back:0})
     }
   }
   for(const mesh of [shadows,marks,arrows,cans]){ mesh.frustumCulled = false; scene.add(mesh) }
@@ -139,7 +139,7 @@ export function createDrive(page){
 
   const PUFFS = 420, puffs = [], puffShape = new T.BufferGeometry()
   const puffPlace = new Float32Array(PUFFS*3), puffTint = new Float32Array(PUFFS*4), puffSize = new Float32Array(PUFFS*2)
-  for(let i=0;i<PUFFS;i++) puffs.push({life:0,all:1,x:0,y:-99,z:0,vx:0,vy:0,vz:0,r:0,g:0,b:0,a:0,size:1,grow:0,hot:0,drop:0})
+  for(let i=0;i<PUFFS;i++) puffs.push({life:0,all:1,x:0,y:-99,z:0,vx:0,vy:0,vz:0,r:0,g:0,b:0,a:0,size:1,grow:0,hot:0,drop:0,floor:.05})
   puffShape.setAttribute('position',new T.BufferAttribute(puffPlace,3))
   puffShape.setAttribute('tint',new T.BufferAttribute(puffTint,4))
   puffShape.setAttribute('look',new T.BufferAttribute(puffSize,2))
@@ -159,7 +159,7 @@ export function createDrive(page){
   function puff(x,y,z,color,{life=1,size=.5,grow=1,a=.4,hot=0,vx=0,vy=0,vz=0,drop=0}={}){
     if(reduce.matches&&hot) return
     tint.set(color)
-    Object.assign(puffs[nextPuff++%PUFFS],{life,all:life,x,y,z,vx,vy,vz,r:tint.r,g:tint.g,b:tint.b,a,size,grow,hot,drop})
+    Object.assign(puffs[nextPuff++%PUFFS],{life,all:life,x,y,z,vx,vy,vz,r:tint.r,g:tint.g,b:tint.b,a,size,grow,hot,drop,floor:car.y>-1&&car.y<1?.05:car.y+.05})
   }
   function sparks(x,y,z,color,count,speed){
     for(let i=0;i<count;i++){ const a = Math.random()*6.28, v = speed*(.3+Math.random()); puff(x,y,z,color,{life:.35+Math.random()*.6,size:.16,grow:0,a:3,hot:1,vx:Math.cos(a)*v,vz:Math.sin(a)*v,vy:Math.random()*v,drop:16}) }
@@ -178,7 +178,7 @@ export function createDrive(page){
         p.life -= dt
         p.vy -= p.drop*dt
         p.x += p.vx*dt; p.y += p.vy*dt; p.z += p.vz*dt
-        if(p.drop&&p.y<.05){ p.y = .05; p.vy *= -.35 }
+        if(p.drop&&p.y<p.floor){ p.y = p.floor; p.vy *= -.35 }
       }
       const q = Math.max(0,p.life/p.all)
       puffPlace.set([p.x,p.life>0?p.y:-99,p.z],i*3)
@@ -191,12 +191,13 @@ export function createDrive(page){
   // Steam rises from some manholes.
   let steam = 0
   function vents(dt){
-    steam += dt*9
+    steam += dt*60
     while(steam>1){
       steam--
-      const i = Math.round(car.x/PITCH)+Math.floor(Math.random()*3)-1, j = Math.round(car.z/PITCH)+Math.floor(Math.random()*3)-1
-      const x = i*PITCH-11+((i+j)%2?8:-8), z = j*PITCH-37+90+((i*3+j)%2?14:-14)
-      if((i*7+j*5)%3===0||Math.abs(x)>EDGE||Math.abs(z)>EDGE) continue
+      const edge = roads.edges[Math.floor(Math.random()*roads.edges.length)]
+      if(edge.strip.kind!=='ground'||edge.gate) continue
+      const p = roads.pointAt(edge,edge.long*(.2+(edge.id*.37)%.6)), x = p.x-p.tz*4, z = p.z+p.tx*4
+      if(Math.hypot(x-car.x,z-car.z)>170) continue
       puff(x,.1,z,'#6b5a49',{life:3.6,size:.9,grow:1.3,a:.2,vx:.5+Math.random()*.6,vy:1.5+Math.random(),vz:.3})
     }
   }
@@ -205,24 +206,23 @@ export function createDrive(page){
 
   const car = newCar()
   let wagon = 0, swapped = 0, roll = 0, tumble = 0
-  const labels = ['','','']
+    let names = ['','','']   // the ports of the three gates
   const view = {yaw:0,y:0,fov:62,shake:0,near:false,back:false,orbit:0}
   const keys = new Set()
   let slow = 1, wantSlow = 1
   function choose(k,quiet){
     if(k===wagon&&!quiet) return
     wagon = k
-    wagons.forEach((w,i)=>{ w.group.visible = i===k; w.plate(labels[i]||'NUTA 1') })
+    wagons.forEach((w,i)=>{ w.group.visible = i===k; w.plate(['VIPER','BRUISER','COURIER'][i]) })
     lights.glow.value.set(wagons[k].accent)
     if(quiet) return
     swapped = 1
     sound.swap()
     sparks(car.x,car.y+.8,car.z,wagons[k].accent,26,6)
     showWagons()
-    plotRoute()
   }
-  function setCar(x,z,h,speed=0){
-    Object.assign(car,newCar(),{x,z,h,y:city.heightAt(x,z,0),vx:Math.sin(h)*speed,vz:-Math.cos(h)*speed,nitro:Math.max(car.nitro,.5)})
+  function setCar(x,z,h,speed=0,y=0){
+    Object.assign(car,newCar(),{x,z,h,y:city.heightAt(x,z,y),vx:Math.sin(h)*speed,vz:-Math.cos(h)*speed,nitro:Math.max(car.nitro,.5)})
     view.yaw = h
     view.y = car.y
     tumble = roll = 0
@@ -232,81 +232,86 @@ export function createDrive(page){
 
   /* Streets as a net: the navigation, the traffic and the patrols use it */
 
-  let closed = new Set(), gates = []
-  function endsOf(x,z){
-    const gx = Math.round(x/PITCH), gz = Math.round(z/PITCH), dx = Math.abs(x-gx*PITCH), dz = Math.abs(z-gz*PITCH)
-    const n = (i,j) => clamp(j+4,0,NODES-1)*NODES+clamp(i+4,0,NODES-1)
-    if(dx<=dz) return [...new Set([n(gx,Math.floor(z/PITCH)),n(gx,Math.ceil(z/PITCH))])]
-    return [...new Set([n(Math.floor(x/PITCH),gz),n(Math.ceil(x/PITCH),gz)])]
+  // Nobody but the player drives through a firewall.
+  const {nodes,edges} = roads, spot = {}
+  const other = (e,n) => e.a===n?e.b:e.a
+  /** A piece of a street as points [x, y, z, w], from one place along it to another. */
+  function slice(edge,from,to){
+    const list = [], n = Math.max(1,Math.ceil(Math.abs(to-from)/4))
+    for(let i=0;i<=n;i++){ const p = roads.pointAt(edge,mix(from,to,i/n),spot); list.push([p.x,p.y,p.z,p.w]) }
+    return list
   }
-  const around = n => { const i = n%NODES, j = Math.floor(n/NODES), list = []; if(i) list.push(n-1); if(i<NODES-1) list.push(n+1); if(j) list.push(n-NODES); if(j<NODES-1) list.push(n+NODES); return list }
+  // The direction in which a street leaves a junction. Nobody likes to turn around on the spot.
+  const leaves = (e,n) => { const p = e.a===n?e.strip.pts[1]:e.strip.pts.at(-2), k = e.a===n?1:-1; return [p.tx*k,p.tz*k] }
+  const hairpin = (e,f,n) => { const a = leaves(e,n), b = leaves(f,n); return a[0]*b[0]+a[1]*b[1]>.4?190:0 }
   /** The shortest way along the streets as a list of points. Turning around counts as a detour. */
-  function wayTo(x,z,h,tx,tz){
-    const from = endsOf(x,z), to = endsOf(tx,tz)
-    if(from.length===to.length&&from.every(n=>to.includes(n))) return [[x,z],[tx,tz]]
-    const cost = new Float32Array(NODES*NODES).fill(1e9), before = new Int16Array(NODES*NODES).fill(-1), open = new Set()
-    for(const n of from){
-      const dx = nodeX(n)-x, dz = nodeZ(n)-z, far = Math.hypot(dx,dz)
-      cost[n] = far+(far>14&&h!=null&&dx*Math.sin(h)-dz*Math.cos(h)<0?70:0)
-      open.add(n)
-    }
+  function wayTo(o,h,goal){
+    const from = roads.locate(o.x,o.z,o.y), to = goal.edge?goal:roads.locate(goal.x,goal.z,goal.y)
+    const p = roads.pointAt(from.edge,from.s,spot), ahead = h==null?0:p.tx*Math.sin(h)-p.tz*Math.cos(h)
+    // Between the walls of a firewall there is no turning around.
+    const back = (from.edge.gate&&Math.abs(from.s-from.edge.gate.s)<44?900:70)*Math.abs(ahead)
+    if(from.edge===to.edge&&(to.s-from.s)*ahead>-.1) return slice(from.edge,from.s,to.s)
+    const cost = new Float32Array(nodes.length).fill(1e9), before = new Array(nodes.length).fill(null), open = new Set()
+    const rate = from.edge.cost/from.edge.long
+    const start = (n,s) => { const c = Math.abs(s-from.s)*rate+((s-from.s)*ahead<0?back:0); if(c<cost[n]){ cost[n] = c; open.add(n) } }
+    start(from.edge.a,0); start(from.edge.b,from.edge.long)
     while(open.size){
       let best = -1
       for(const n of open) if(best<0||cost[n]<cost[best]) best = n
       open.delete(best)
-      for(const n of around(best)){
-        const c = cost[best]+PITCH+(closed.has(segmentKey(best,n))?120:0)
-        if(c<cost[n]){ cost[n] = c; before[n] = best; open.add(n) }
+      for(const e of nodes[best].edges){
+        const n = other(e,best), c = cost[best]+e.cost+(e.gate?160:0)+hairpin(before[best]||from.edge,e,best)
+        if(c<cost[n]){ cost[n] = c; before[n] = e; open.add(n) }
       }
     }
-    let last = to[0]
-    for(const n of to) if(cost[n]+Math.hypot(nodeX(n)-tx,nodeZ(n)-tz)<cost[last]+Math.hypot(nodeX(last)-tx,nodeZ(last)-tz)) last = n
-    const way = [[tx,tz]]
-    for(let n=last;n>=0;n=before[n]) way.unshift([nodeX(n),nodeZ(n)])
-    way.unshift([x,z])
-    return way
+    const last = cost[to.edge.a]+to.s+hairpin(before[to.edge.a]||from.edge,to.edge,to.edge.a)<cost[to.edge.b]+to.edge.long-to.s+hairpin(before[to.edge.b]||from.edge,to.edge,to.edge.b)?to.edge.a:to.edge.b
+    if(from.edge===to.edge&&Math.abs(to.s-from.s)*rate+back<cost[last]) return slice(from.edge,from.s,to.s)
+    const way = [slice(to.edge,last===to.edge.a?0:to.edge.long,to.s)]
+    let n = last
+    for(let e=before[n];e;e=before[n]){
+      way.unshift(slice(e,e.b===n?0:e.long,e.b===n?e.long:0))
+      n = other(e,n)
+    }
+    way.unshift(slice(from.edge,from.s,n===from.edge.a?0:from.edge.long))
+    return way.flat().filter((p,i,all)=>!i||Math.hypot(p[0]-all[i-1][0],p[2]-all[i-1][2])>.5)
   }
 
   let route = [], routeAge = 9
   function plotRoute(){
     routeAge = 0
     const goal = target()
-    route = goal?wayTo(car.x,car.z,car.h,goal.x,goal.z):[]
+    route = goal?wayTo(car,car.h,goal):[]
+  }
+  /** From which side the player comes to the firewall of the order: 1 or -1. The gates lie the other way round then. */
+  function sideOf(gate){
+    const [a] = roads.local(gate,car.x,car.z)
+    if(roads.locate(car.x,car.z,car.y).edge===gate.edge) return a<0?1:-1
+    const p = route.at(-4)||route[0]
+    return p&&roads.local(gate,p[0],p[2])[0]>0?-1:1
   }
   function layArrows(time){
-    let n = 0, left = 16-(car.speed*time%8), at = [car.x,car.z]
+    let n = 0, left = 14-(car.speed*time%8), at = route[0]
     const goal = target()
     for(let i=1;i<route.length&&n<ARROWS;i++){
-      const [x,z] = route[i], long = Math.hypot(x-at[0],z-at[1])
+      const p = route[i], long = Math.hypot(p[0]-at[0],p[2]-at[2])
       if(long<.1) continue
-      const dx = (x-at[0])/long, dz = (z-at[1])/long
+      const dx = (p[0]-at[0])/long, dz = (p[2]-at[2])/long
       while(left<long&&n<ARROWS){
-        let px = at[0]+dx*left, pz = at[1]+dz*left
-        // On the last stretch the arrows lead to the level of the car.
-        let side = 4.6
-        if(goal&&i===route.length-1){
-          const [a] = city.local(goal,px,pz)
-          if(Math.abs(a)<4){ left += 9; continue }
-          const up = labels[wagon].startsWith('TCP'), way = dx*Math.sin(goal.h)-dz*Math.cos(goal.h)>0?1:-1
-          if(Math.abs(a)<46) side = (up?5.9:-5.9)*way
-        }
-        // The first piece starts at the car, wherever it is on the street.
-        const line = i===1?0:side
-        const ox = i===1?0:-dz*line, oz = i===1?0:dx*line
-        if(i===1&&goal&&route.length===2){
-          const s = side, [,c] = city.local(goal,px,pz), way = dx*Math.sin(goal.h)-dz*Math.cos(goal.h)>0?1:-1, move = s*way-c
-          px += Math.cos(goal.h)*move*smooth(left/30); pz += Math.sin(goal.h)*move*smooth(left/30)
-        }
-        place.position.set(px+ox,city.heightAt(px+ox,pz+oz,9)+.14,pz+oz)
-        place.rotation.set(0,Math.atan2(-dx,-dz),0)
-        place.scale.set(mix(1,1.7,smooth(left/40)),1,mix(1.3,3.2,smooth(left/60)))
+        const q = left/long, side = Math.min(4.4,mix(at[3],p[3],q)*.42), x = at[0]+dx*left-dz*side, z = at[2]+dz*left+dx*side
+        // Which gate to take is up to the player.
+        if(goal&&Math.hypot(x-goal.x,z-goal.z)<44){ i = route.length; break }
+        place.position.set(x,mix(at[1],p[1],q)+.16,z)
+        place.rotation.set(0,Math.atan2(-dx,-dz),0,'YXZ')
+        place.rotation.x = Math.atan2(p[1]-at[1],long)
+        place.scale.set(1+n*.05,1,1.3+n*.14)
         place.updateMatrix()
         arrows.setMatrixAt(n++,place.matrix)
         left += 9
       }
       left -= long
-      at = [x,z]
+      at = p
     }
+    place.rotation.set(0,0,0,'XYZ')
     arrows.count = n
     arrows.instanceMatrix.needsUpdate = true
   }
@@ -318,29 +323,31 @@ export function createDrive(page){
     fleets[kind].color(i,kind==='van'?['#646b73','#2c3a44','#4c3a2a'][i%3]:PAINTS[i%PAINTS.length])
     others.push({kind,i,x:0,z:0,y:0,h:0,v:0,free:false,vx:0,vz:0,spin:0,rest:0,roll:0,wait:0})
   }
-  const lane = (a,b,side,far) => {
-    const dx = Math.sign(nodeX(b)-nodeX(a)), dz = Math.sign(nodeZ(b)-nodeZ(a))
-    return [nodeX(a)+dx*far-dz*side,nodeZ(a)+dz*far+dx*side,dx,dz]
+  const TRIM = 15
+  /** A place on a street for somebody who comes from the node `from` and keeps to the right. */
+  function lane(edge,from,share,far){
+    const forth = edge.a===from, p = roads.pointAt(edge,forth?far:edge.long-far,spot), k = forth?1:-1, side = Math.min(p.w,12)*share
+    return [p.x-p.tz*k*side,p.z+p.tx*k*side,p.tx*k,p.tz*k,p.y]
   }
   function nextStreet(o){
-    const [a,b] = o.edge
-    const ways = around(b).filter(n=>n!==a&&!closed.has(segmentKey(b,n)))
-    const n = ways.length?ways[Math.floor(Math.random()*ways.length)]:a
-    const p = lane(a,b,o.side,PITCH-15), q = lane(b,n,o.side,15), straight = p[2]===q[2]&&p[3]===q[3]
-    const along = (q[0]-p[0])*p[2]+(q[1]-p[1])*p[3]
-    o.curve = [p,straight?[(p[0]+q[0])/2,(p[1]+q[1])/2]:[p[0]+p[2]*along,p[1]+p[3]*along],q]
-    o.long = straight?30:Math.max(12,(Math.abs(along)+Math.hypot(q[0]-p[0]-p[2]*along,q[1]-p[1]-p[3]*along))*.82)
-    o.next = [b,n]
+    const [edge,from] = o.edge, node = other(edge,from), p = lane(edge,from,o.side,edge.long-TRIM)
+    const ways = nodes[node].edges.filter(e=>e!==edge&&!e.gate).map(e=>[e,lane(e,node,o.side,TRIM)]).filter(([,q])=>q[2]*p[2]+q[3]*p[3]>-.55)
+    const [next,q] = ways.length?ways[Math.floor(Math.random()*ways.length)]:[edge,lane(edge,node,o.side,TRIM)]
+    // A bend that leaves and arrives in the direction of the two streets
+    const far = Math.hypot(q[0]-p[0],q[1]-p[1]), k = far*.38
+    o.curve = [p,[p[0]+p[2]*k,p[1]+p[3]*k],[q[0]-q[2]*k,q[1]-q[3]*k],q]
+    o.long = Math.max(8,far*1.12)
+    o.next = [next,node]
     o.at = 0
     o.turning = true
   }
   function settle(o,near,far){
     for(let tries=0;tries<40;tries++){
-      const a = Math.floor(Math.random()*NODES*NODES), list = around(a), b = list[Math.floor(Math.random()*list.length)]
-      if(closed.has(segmentKey(a,b))) continue
-      const side = Math.random()<.65?3.1:8, at = 16+Math.random()*55, [x,z,dx,dz] = lane(a,b,side,at), away = Math.hypot(x-car.x,z-car.z)
+      const edge = edges[Math.floor(Math.random()*edges.length)], from = Math.random()<.5?edge.a:edge.b
+      if(edge.gate||edge.long<45) continue
+      const side = Math.random()<.65||edge.strip.w<9?.3:.72, at = TRIM+1+Math.random()*(edge.long-2*TRIM-2), [x,z,dx,dz,y] = lane(edge,from,side,at), away = Math.hypot(x-car.x,z-car.z)
       if(away<near||away>far||others.some(p=>p!==o&&Math.hypot(p.x-x,p.z-z)<11)) continue
-      Object.assign(o,{edge:[a,b],side,at,turning:false,free:false,x,z,h:Math.atan2(dx,-dz),v:9,roll:0,spin:0,wait:0,pace:9+Math.random()*4})
+      Object.assign(o,{edge:[edge,from],side,at,turning:false,free:false,x,y,z,h:Math.atan2(dx,-dz),v:9,roll:0,spin:0,wait:0,pace:9+Math.random()*4})
       return
     }
   }
@@ -352,34 +359,35 @@ export function createDrive(page){
         o.x += o.vx*dt; o.z += o.vz*dt; o.h += o.spin*dt
         const calm = Math.exp(-1.5*dt)
         o.vx *= calm; o.vz *= calm; o.spin *= calm
-        const p = city.collide(o.x,o.z,0,1.3)
+        o.y = city.heightAt(o.x,o.z,o.y)
+        const p = city.collide(o.x,o.z,o.y,1.3)
         if(p.hit){ o.x = p.x; o.z = p.z; const l = Math.hypot(p.nx,p.nz)||1, into = -(o.vx*p.nx+o.vz*p.nz)/l; if(into>0){ o.vx += p.nx/l*into*1.4; o.vz += p.nz/l*into*1.4 } }
         continue
       }
       // Look ahead and keep the distance.
       const s = Math.sin(o.h), c = Math.cos(o.h)
       let want = o.turning?7:o.pace
-      const look = (x,z,room) => {
+      const look = (x,z,y,room) => {
+        if(Math.abs(y-o.y)>3) return
         const dx = x-o.x, dz = z-o.z, ahead = dx*s-dz*c, side = Math.abs(dx*c+dz*s)
         if(ahead>0&&ahead<room&&side<2.1) want = Math.min(want,Math.max(0,(ahead-6)*1.3))
       }
-      look(car.x,car.z,16)
-      if(o.wait<3) for(const p of others) if(p!==o) look(p.x,p.z,13)
+      look(car.x,car.z,car.y,16)
+      if(o.wait<3) for(const p of others) if(p!==o) look(p.x,p.z,p.y,13)
       o.wait = want<.6?o.wait+dt:Math.max(0,o.wait-dt*.6)
       if(o.wait>5) o.wait = 0
       o.v = ease(o.v,want,want<o.v?5:1.6,dt)
       o.at += o.v*dt
       if(!o.turning){
-        const [x,z,dx,dz] = lane(...o.edge,o.side,o.at)
-        o.x = x; o.z = z; o.h = Math.atan2(dx,-dz)
-        if(o.at>PITCH-15) nextStreet(o)
+        const [x,z,dx,dz,y] = lane(...o.edge,o.side,o.at)
+        o.x = x; o.y = y; o.z = z; o.h = Math.atan2(dx,-dz)
+        if(o.at>o.edge[0].long-TRIM) nextStreet(o)
       }else{
-        const q = clamp(o.at/o.long,0,1), [a,b,d] = o.curve
-        o.x = (1-q)**2*a[0]+2*q*(1-q)*b[0]+q*q*d[0]
-        o.z = (1-q)**2*a[1]+2*q*(1-q)*b[1]+q*q*d[1]
-        const dx = 2*(1-q)*(b[0]-a[0])+2*q*(d[0]-b[0]), dz = 2*(1-q)*(b[1]-a[1])+2*q*(d[1]-b[1])
-        o.h = Math.atan2(dx,-dz)
-        if(q>=1){ o.edge = o.next; o.at = 15; o.turning = false }
+        const q = clamp(o.at/o.long,0,1), r = 1-q, [a,b,c_,d] = o.curve
+        const at = k => r*r*r*a[k]+3*q*r*r*b[k]+3*q*q*r*c_[k]+q*q*q*d[k], to = k => r*r*(b[k]-a[k])+2*q*r*(c_[k]-b[k])+q*q*(d[k]-c_[k])
+        o.x = at(0); o.z = at(1); o.y = mix(a[4],d[4],q)
+        o.h = Math.atan2(to(0),-to(1))
+        if(q>=1){ o.edge = o.next; o.at = TRIM; o.turning = false }
       }
     }
   }
@@ -431,19 +439,19 @@ export function createDrive(page){
       if(wanted&&(!p.on||away>240)){
         // They come out of a side street behind the player.
         let best = null, score = 1e9
-        for(let n=0;n<NODES*NODES;n++){
-          const dx = nodeX(n)-car.x, dz = nodeZ(n)-car.z, d = Math.hypot(dx,dz), ahead = dx*Math.sin(car.h)-dz*Math.cos(car.h)
-          if(d<95||d>210) continue
-          const s = Math.abs(d-115)+(ahead>0?60:0)+Math.random()*40
+        for(const n of nodes){
+          const dx = n.x-car.x, dz = n.z-car.z, d = Math.hypot(dx,dz), ahead = dx*Math.sin(car.h)-dz*Math.cos(car.h)
+          if(d<75||d>230) continue
+          const s = Math.abs(d-115)+Math.abs(n.y-car.y)*3+(ahead>0?60:0)+Math.random()*40
           if(s<score){ score = s; best = n }
         }
         if(best==null) return
-        Object.assign(p,newCar(),{x:nodeX(best)+3,z:nodeZ(best)+3,on:true,stuck:0,back:0,age:9})
+        Object.assign(p,newCar(),{x:best.x,y:best.y,z:best.z,on:true,stuck:0,back:0,age:9})
         p.h = Math.atan2(car.x-p.x,-(car.z-p.z))
       }
-      if((p.age += dt)>.45){ p.age = 0; p.way = wayTo(p.x,p.z,null,car.x,car.z) }
-      while(p.way.length>2&&Math.hypot(p.way[1][0]-p.x,p.way[1][1]-p.z)<15) p.way.splice(1,1)
-      const [tx,tz] = away<26?[car.x+car.vx*.25,car.z+car.vz*.25]:p.way[1]||[car.x,car.z]
+      if((p.age += dt)>.45){ p.age = 0; p.way = wayTo(p,null,car) }
+      while(p.way.length>2&&Math.hypot(p.way[1][0]-p.x,p.way[1][2]-p.z)<9+p.speed*.35) p.way.splice(1,1)
+      const level = Math.abs(p.y-car.y)<3, [tx,,tz] = away<26&&level?[car.x+car.vx*.25,0,car.z+car.vz*.25]:p.way[1]||[car.x,0,car.z]
       const turn = bend(Math.atan2(tx-p.x,-(tz-p.z))-p.h), sharp = Math.abs(turn)
       const input = {steer:clamp(turn*1.9,-1,1),gas:p.speed>16&&sharp>.6?-.6:1,hand:p.speed>12&&sharp>1.1,top:34}
       if(p.back>0){ p.back -= dt; input.gas = -1; input.steer *= -1 }
@@ -451,16 +459,16 @@ export function createDrive(page){
       else p.stuck = 0
       if(p.air>0) input.hand = false
       // Next to a car that has stopped the patrol stops too, instead of pushing it along the street.
-      if(away<8&&car.speed<6&&p.back<=0){ input.gas = p.speed>1.5?-1:0; input.hand = true; p.stuck = 0 }
+      if(away<8&&level&&car.speed<6&&p.back<=0){ input.gas = p.speed>1.5?-1:0; input.hand = true; p.stuck = 0 }
       if(car.dead||mission?.phase!=='drive') input.gas = p.speed>2?-.7:0
       drive(p,input,city,dt)
       for(const o of others) bump(p,o,2)
-      if(away<near){ near = away; nearest = p }
+      if(level&&away<near||!nearest){ near = level?away:Math.max(away,30); nearest = p }
     })
     for(let i=0;i<patrols.length;i++) for(let j=i+1;j<patrols.length;j++) if(patrols[i].on&&patrols[j].on) bump(patrols[i],patrols[j])
     const blink = lights.time.value*5%1<.5
     siren = nearest?clamp(1.1-near/130,0,1):0
-    lights.siren.value.set(nearest?.x??0,1.7,nearest?.z??0,nearest?1:0)
+    lights.siren.value.set(nearest?.x??0,(nearest?.y??0)+1.7,nearest?.z??0,nearest?1:0)
     lights.sirenColor.value.set(blink?'#ff1410':'#1c50ff')
     if(!stars||mission?.phase!=='drive') return
     // Only a patrol that has been close can be lost. If none gets through, the search ends after a while.
@@ -477,21 +485,20 @@ export function createDrive(page){
       dismiss()
       mission.ttl -= CAUGHT
       flash()
-      const [x,z] = closestStreet()
-      setCar(x,z,Math.round(car.h/(Math.PI/2))*Math.PI/2)
+      backOnRoad()
       toast(t('Quarantäne','Quarantine'),RED,`TTL −${CAUGHT}`)
       radio(say('caught'))
       sound.lose()
       plotRoute()
     }
   }
-  function closestStreet(){
-    const [a,b] = endsOf(car.x,car.z)
-    if(b==null) return [nodeX(a),nodeZ(a)]
-    const q = clamp(((car.x-nodeX(a))*(nodeX(b)-nodeX(a))+(car.z-nodeZ(a))*(nodeZ(b)-nodeZ(a)))/PITCH**2,0,1)
+  /** Puts the car on the nearest street, in the direction it had. */
+  function backOnRoad(){
+    const at = roads.locate(car.x,car.z,car.y), {edge} = at, gate = edge.gate
     // Never on top of a firewall
-    const safe = closed.has(segmentKey(a,b))?(q<.5?.05:.95):q
-    return [mix(nodeX(a),nodeX(b),safe),mix(nodeZ(a),nodeZ(b),safe)]
+    const s = gate&&Math.abs(at.s-gate.s)<50?gate.s+(at.s<gate.s?-50:50):at.s, p = roads.pointAt(edge,s,spot)
+    const k = p.tx*Math.sin(car.h)-p.tz*Math.cos(car.h)<0?-1:1, side = p.w*.3*k
+    setCar(p.x-p.tz*side,p.z+p.tx*side,Math.atan2(p.tx*k,-p.tz*k),0,p.y)
   }
 
   /* Orders. A wrong port wrecks the car, and Ziggy explains the rule. */
@@ -517,33 +524,33 @@ export function createDrive(page){
     const service = row?.Service||USUAL[port]||''
     return {service:row?.ServiceText||service,about:guide.service(service)||guide.service(USUAL[port])}
   }
-  // Firewalls stand in the middle of a street, away from the railway, the jumps and the start.
-  const spots = []
-  for(let i=1;i<NODES-1;i++) for(let j=0;j<NODES-1;j++) for(const h of [0,Math.PI/2]){
-    const road = i*PITCH-EDGE, along = (j+.5)*PITCH-EDGE
-    const x = h?along:road, z = h?road:along, a = h?i*NODES+j:j*NODES+i, b = h?a+1:a+NODES
-    if(h&&z===RAIL||Math.hypot(x,z-135)<70) continue
-    spots.push({x,z,h,key:segmentKey(a,b)})
-  }
-  const rough = [[-270,45],[180,-45],[45,270],[-45,-270],[270,135],[-90,225]]
-  const usable = spots.filter(s=>!rough.some(([x,z])=>Math.hypot(s.x-x,s.z-z)<20))
+  gates.forEach(g=>Object.assign(g,{open:[0,0,0],wanted:[0,0,0],before:0}))
+  // The firewalls that take part, and what each of them protects
+  let stops = []
   function layGates(links){
-    const chosen = [], from = {x:0,z:150}
-    let last = from
+    stops = []
+    let last = START
     for(const link of links){
-      const free = usable.filter(s=>chosen.every(c=>Math.hypot(c.x-s.x,c.z-s.z)>110))
-      if(!free.length) break
-      const cost = s => Math.abs(Math.abs(s.x-last.x)+Math.abs(s.z-last.z)-250)+Math.random()*70
-      last = free.map(s=>[cost(s),s]).sort((a,b)=>a[0]-b[0])[0][1]
-      chosen.push({...last,link,title:link.b.name,sub:`${link.a.name} → ${link.b.name}`,color:page.colorOf(page.rows()[link.indices[0]])})
+      const left = gates.filter(g=>!stops.some(s=>s.gate===g))
+      if(!left.length) break
+      const cost = g => Math.abs(Math.hypot(g.x-last.x,g.z-last.z)-240)+Math.random()*90
+      const gate = left.map(g=>[cost(g),g]).sort((a,b)=>a[0]-b[0])[0][1]
+      last = gate
+      stops.push({gate,link,color:page.colorOf(page.rows()[link.indices[0]])})
     }
-    const built = city.gatesAt(chosen)
-    gates = chosen.map((g,i)=>({...g,fields:built[i].fields,open:[0,0],wanted:[0,0],before:0}))
-    closed = new Set([...gates.map(g=>g.key),...rough.map(([x,z])=>spots.find(s=>Math.hypot(s.x-x,s.z-z)<20)?.key).filter(Boolean)])
-    // The jumps on the outer streets are not in the list of spots.
-    for(const [x,z] of rough){ const [a,b] = endsOf(x+.01,z); if(b!=null) closed.add(segmentKey(a,b)) }
+    for(const g of gates){
+      const stop = stops.find(s=>s.gate===g)
+      Object.assign(g,{link:stop?.link||null,color:stop?.color||'#6b7680',before:0})
+      g.open.fill(1); g.wanted.fill(1); g.blocked.fill(false)
+      g.title.draw(stop?stop.link.b.name:'Firewall',stop?`${stop.link.a.name} → ${stop.link.b.name}`:null,g.color)
+      const ports = stop?[...stop.link.ports]:[]
+      g.names.forEach((board,k)=>board.draw(ports[k]||'·  ·  ·',null,TONE[k]))
+      g.fields.forEach((f,k)=>f.material.uniforms.color.value.set(TONE[k]))
+    }
   }
-  const target = () => mission&&mission.phase!=='over'&&mission.phase!=='finale'?gates[mission.at]:null
+  const START = roads.pointAt(roads.edgeOf('R0','A'),22)
+  function toStart(){ setCar(START.x-START.tz*3.6,START.z+START.tx*3.6,Math.atan2(START.tx,-START.tz)) }
+  const target = () => mission&&mission.phase!=='over'&&mission.phase!=='finale'?stops[mission.at].gate:null
   const add = points => { if(mission) mission.score += points; showScore() }
 
   function startMission(){
@@ -552,13 +559,13 @@ export function createDrive(page){
     sound.wake()
     keys.clear()
     layGates(questions.map(q=>q.link))
-    const orders = questions.slice(0,gates.length).map(q=>({...q,row:rowOf(q.link,q.answer),denied:new Set(),tries:0,solved:false}))
+    const orders = questions.slice(0,stops.length).map(q=>({...q,row:rowOf(q.link,q.answer),denied:new Set(),tries:0,solved:false}))
     mission = {phase:told?'drive':'intro',clock:0,at:0,orders,ttl:TTL,shields:SHIELDS,score:0,first:0,streak:0,bestStreak:0,elapsed:0,paused:false,warned:false,chase:0,reason:''}
     told = true
     dismiss()
     lights.power.value = 0
     car.nitro = 1
-    setCar(4.6,158,0)
+    toStart()
     for(const o of others) settle(o,30,240)
     repairLamps()
     document.body.classList.add('mission')
@@ -579,16 +586,17 @@ export function createDrive(page){
     radio(say('start'),7)
   }
   function showOrder(fresh){
-    const o = mission.orders[mission.at], goal = gates[mission.at]
+    const o = mission.orders[mission.at], goal = target()
     // The firewalls of later orders stand open until it is their turn.
     goal.wanted.fill(0)
     goal.open.fill(0)
-    if(fresh) o.options.forEach((name,i)=>{ labels[i] = name })
-    choose(fresh&&mission.at===0?0:wagon,true)
-    showWagons()
-    showCard()
+    names = o.options
+    names.forEach((name,k)=>goal.names[k].draw(name,null,TONE[k]))
+    choose(wagon,true)
     city.shine(goal.x,goal.z)
     plotRoute()
+    showWagons()
+    showCard()
     showScore()
   }
   function hint(){
@@ -599,27 +607,14 @@ export function createDrive(page){
     }else if(!mission) radio(talked||say('free'),9)
   }
   // The car reaches the field of a firewall.
-  function arrive(gate,i,c,way){
-    const level = c>0?0:1
-    if(gate.wanted[level]) return
-    if(!mission){ gate.wanted.fill(1); return }
-    if(i!==mission.at||mission.phase!=='drive') return
-    const order = mission.orders[mission.at], port = labels[wagon], right = port===order.answer
-    if((port.startsWith('TCP')?0:1)!==level){
-      // The wrong level only costs a little time. The car starts again in front of the right one.
-      gate.fields[level].material.uniforms.hit.value = 1
-      lineUp(gate,wagon,-way)
-      swapped = 1
-      mission.ttl -= 3
-      flash()
-      sound.level()
-      toast(port.startsWith('TCP')?t('TCP fährt oben','TCP drives on top'):t('UDP fährt unten','UDP drives below'),AMBER,t(`${port} muss auf die andere Ebene`,`${port} has to take the other level`))
-      return
-    }
+  function arrive(gate,k,way){
+    if(gate.wanted[k]||gate.blocked[k]) return
+    if(gate!==target()||mission.phase!=='drive') return
+    const order = mission.orders[mission.at], port = names[k], right = port===order.answer
     order.tries++
-    if(!right){ crash(gate,order,port,way); return }
-    gate.wanted[level] = 1
-    gate.open[level] = .25
+    if(!right){ crash(gate,order,k,way); return }
+    gate.wanted[k] = 1
+    gate.open[k] = .25
     order.solved = true
     const clean = order.tries===1
     if(clean){ mission.first++; mission.streak++; mission.bestStreak = Math.max(mission.bestStreak,mission.streak) }
@@ -642,13 +637,17 @@ export function createDrive(page){
     // Now and then the intrusion detection gets nervous without a reason.
     else if(mission.at===2||mission.at===4) mission.chase = 4
   }
-  function crash(gate,order,port,way){
+  function crash(gate,order,k,way){
     mission.phase = 'wreck'
     mission.clock = 0
     mission.shields--
     mission.streak = 0
-    order.denied.add(port)
-    gate.fields[car.y>2?0:1].material.uniforms.hit.value = 1.6
+    order.denied.add(names[k])
+    // This gate stays shut from now on.
+    gate.blocked[k] = true
+    gate.names[k].draw(names[k],null,RED,true)
+    gate.fields[k].material.uniforms.color.value.set(RED)
+    gate.fields[k].material.uniforms.hit.value = 1.6
     const s = Math.sin(gate.h), c = Math.cos(gate.h)
     const hard = clamp(car.speed,14,34)
     Object.assign(car,{dead:true,vx:-s*way*hard*.4+(Math.random()-.5)*5,vz:c*way*hard*.4+(Math.random()-.5)*5,vy:8.5,spin:4.5*(Math.random()<.5?-1:1)})
@@ -661,6 +660,7 @@ export function createDrive(page){
     banner('DENY',RED)
     keys.clear()
     showScore()
+    showWagons()
   }
   function explain(){
     const order = mission.orders[mission.at], port = [...order.denied].at(-1), {service,about} = meaning(port)
@@ -672,24 +672,18 @@ export function createDrive(page){
     line(text,'p',t(`Zwischen ${a.name} und ${b.name} steht dafür keine Regel in der Matrix. Was nicht erlaubt ist, verwirft die Firewall.`,
       `The matrix has no rule for it between ${a.name} and ${b.name}. The firewall drops what is not allowed.`),'drive-rule')
     line(text,'p',guide.hint(order.row).join(' '),'drive-hint')
-    line(text,'p',t('Mit welchem Wagen fährst du weiter?','Which car do you take next?'))
-    panel(text,order.options.map((name,i)=>order.denied.has(name)?null:[`${i+1} · ${name}`,()=>restart(i)]).filter(Boolean))
+    line(text,'p',t(`Noch offen: ${names.filter(n=>!order.denied.has(n)).join(' und ')}.`,`Still possible: ${names.filter(n=>!order.denied.has(n)).join(' and ')}.`))
+    panel(text,[[t('Mit einem neuen Wagen weiter','Go on with a new car'),restart]])
   }
-  /** Puts the car in front of a firewall, on the lane that leads to the level of its port. */
-  function lineUp(gate,k,side){
-    const c = Math.cos(gate.h), s = Math.sin(gate.h), over = labels[k].startsWith('TCP')?5.9:-5.9
-    setCar(gate.x+s*side*43+c*over,gate.z-c*side*43+s*over,gate.h+(side>0?Math.PI:0),8)
-    plotRoute()
-  }
-  function restart(k){
+  function restart(){
     if(mission?.phase!=='card') return
-    const gate = gates[mission.at]
-    // Back to the side the player came from
-    const side = city.local(gate,car.x,car.z)[0]>0?1:-1
+    // Back to the side the player came from, with room to choose a gate
+    const gate = target(), side = roads.local(gate,car.x,car.z)[0]>0?1:-1, [x,z] = roads.beside(gate,side*66,-side*3)
     panel(null)
     mission.phase = 'drive'
-    lineUp(gate,k,side)
-    choose(k,true)
+    setCar(x,z,gate.h+(side>0?Math.PI:0),8)
+    choose((wagon+1)%3,true)
+    plotRoute()
     showWagons()
     swapped = 1
     sound.swap()
@@ -701,7 +695,7 @@ export function createDrive(page){
   function finale(){
     mission.phase = 'finale'
     mission.clock = 0
-    city.shine(0,0,'#8dffc0')
+    city.shine(10,-20,'#8dffc0')
     radio(say('done'),7)
     sound.win()
     document.body.classList.add('cinema')
@@ -753,10 +747,10 @@ export function createDrive(page){
     for(const b of shuffle([...page.bundles()])) if(links.length<8) links.push(b)
     if(active&&!links.includes(active)) links[0] = active
     layGates(links)
-    labels.fill('')
+    names = ['','','']
     car.nitro = 1
     choose(wagon,true)
-    setCar(4.6,158,0)
+    toStart()
     for(const o of others) settle(o,30,240)
     repairLamps()
     city.shine(null)
@@ -780,13 +774,12 @@ export function createDrive(page){
     panel(text,[[t('Weiter','Resume'),()=>pause(false)],[t('Neu starten','Restart'),startMission],[t('Frei fahren','Free ride'),()=>leave()]])
   }
   function crossings(){
-    gates.forEach((g,i)=>{
-      const [a,c] = city.local(g,car.x,car.z)
-      if(Math.abs(a)<60&&Math.abs(c)<ROAD+1){
-        const way = Math.sign(car.vx*Math.sin(g.h)-car.vz*Math.cos(g.h))||1
-        if(!mission&&Math.abs(a)<40) g.wanted.fill(1)
-        if(Math.abs(a)<4.4&&a*way<0) arrive(g,i,c,way)
-        if(!mission&&g.before*a<0){
+    for(const g of gates){
+      const [a,c] = roads.local(g,car.x,car.z)
+      if(Math.abs(a)<60&&Math.abs(c)<17){
+        const way = Math.sign(car.vx*Math.sin(g.h)-car.vz*Math.cos(g.h))||1, k = c<-5.5?0:c>5.5?2:1
+        if(mission&&Math.abs(a)<4.4&&a*way<0) arrive(g,k,way)
+        if(!mission&&g.link&&g.before*a<0){
           seen.add(pathKey(g.link))
           talked = guide.route(g.link,page.rows()).join(' ')
           toast(`${g.link.a.name} → ${g.link.b.name}`,g.color,[...g.link.ports].slice(0,6).join(' · '))
@@ -795,7 +788,7 @@ export function createDrive(page){
         }
         g.before = a
       }else g.before = 0
-    })
+    }
   }
 
   /* Lanterns fall when a car hits them. */
@@ -811,17 +804,17 @@ export function createDrive(page){
     for(const m of [city.lampPosts,city.lampHeads]) m.instanceMatrix.needsUpdate = true
   }
   function hitLamps(){
-    if(car.speed<5||car.y>1) return
+    if(car.speed<5||Math.abs(car.y)>1) return
     for(let i=0;i<city.posts.length;i++){
-      const [x,,z,turn] = city.posts[i]
-      if(Math.abs(x-car.x)>3||Math.abs(z-car.z)>3) continue
+      const [x,y,z,turn] = city.posts[i]
+      if(y||Math.abs(x-car.x)>3||Math.abs(z-car.z)>3) continue
       const dx = x-car.x, dz = z-car.z, a = dx*Math.sin(car.h)-dz*Math.cos(car.h), c = dx*Math.cos(car.h)+dz*Math.sin(car.h)
       if(Math.abs(a)>2.5||Math.abs(c)>1.2||fallen.some(f=>f.i===i)) continue
       const matrix = new T.Matrix4(), mesh = new T.Mesh(city.lampPost,lampMesh[0])
       city.lampPosts.getMatrixAt(i,matrix)
       place.scale.setScalar(0); place.updateMatrix()
       for(const m of [city.lampPosts,city.lampHeads]){ m.setMatrixAt(i,place.matrix); m.instanceMatrix.needsUpdate = true }
-      mesh.position.set(x,.2,z); mesh.rotation.order = 'YXZ'; mesh.rotation.y = turn
+      mesh.position.set(x,.1,z); mesh.rotation.order = 'YXZ'; mesh.rotation.y = turn
       scene.add(mesh)
       fallen.push({i,matrix,mesh,vx:car.vx*.55,vz:car.vz*.55,tip:0,vt:1.5+car.speed*.09,axis:new T.Vector3(-car.vz,0,car.vx).normalize().negate(),turn})
       sparks(x,1,z,'#ffd27a',24,8)
@@ -865,8 +858,10 @@ export function createDrive(page){
     const p = car, controls_ = phase==='wreck'||phase==='finale'?{steer:0,gas:0,hand:phase==='finale',nitro:false}:input()
     // Without a hand on the wheel the car follows the street.
     if(!controls_.steer&&p.speed>8&&!p.dead&&p.air===0){
-      const off = bend(Math.round(p.h/(Math.PI/2))*Math.PI/2-p.h)
-      if(Math.abs(off)<.3) controls_.steer = clamp(off*2.4,-.35,.35)
+      const at = roads.locate(p.x,p.z,p.y), q = roads.pointAt(at.edge,clamp(at.s+Math.sign(Math.sin(p.h)*roads.pointAt(at.edge,at.s,spot).tx-Math.cos(p.h)*spot.tz)*p.speed*.18,0,at.edge.long),spot)
+      let off = bend(Math.atan2(q.tx,-q.tz)-p.h)
+      if(Math.abs(off)>Math.PI/2) off = bend(off+Math.PI)
+      if(Math.abs(off)<.4) controls_.steer = clamp(off*2.6,-.45,.45)
     }
     const boosted = p.boost
     p.hand = controls_.hand
@@ -881,12 +876,12 @@ export function createDrive(page){
     moveTraffic(dt)
     for(const o of others){
       const force = bump(p,o)
-      if(force>3&&!p.dead){ sound.bump(clamp(force/25,0,1)); view.shake = Math.max(view.shake,force*.05); sparks((p.x+o.x)/2,.7,(p.z+o.z)/2,'#ffc46a',Math.round(force),6); drift = 0 }
+      if(force>3&&!p.dead){ sound.bump(clamp(force/25,0,1)); view.shake = Math.max(view.shake,force*.05); sparks((p.x+o.x)/2,p.y+.7,(p.z+o.z)/2,'#ffc46a',Math.round(force),6); drift = 0 }
     }
     movePatrols(dt)
     for(const o of patrols) if(o.on){
       const force = bump(p,o)
-      if(force>4){ sound.bump(clamp(force/25,0,1)); view.shake = Math.max(view.shake,force*.05); sparks((p.x+o.x)/2,.7,(p.z+o.z)/2,'#ffc46a',Math.round(force),6) }
+      if(force>4){ sound.bump(clamp(force/25,0,1)); view.shake = Math.max(view.shake,force*.05); sparks((p.x+o.x)/2,p.y+.7,(p.z+o.z)/2,'#ffc46a',Math.round(force),6) }
     }
     if(!p.dead){ hitLamps(); crossings() }
     // Drifting and flying fill the nitro.
@@ -903,7 +898,7 @@ export function createDrive(page){
     }
     canAt.forEach(c=>{
       c.back = Math.max(0,c.back-dt)
-      if(!c.back&&p.y<1.5&&Math.hypot(c.x-p.x,c.z-p.z)<2.6){ c.back = 25; p.nitro = 1; sound.pick(); sparks(c.x,1,c.z,TEAL,18,6); add(20) }
+      if(!c.back&&Math.abs(p.y-c.y)<1.6&&Math.hypot(c.x-p.x,c.z-p.z)<2.6){ c.back = 25; p.nitro = 1; sound.pick(); sparks(c.x,c.y+1,c.z,TEAL,18,6); add(20) }
     })
     if(p.air===0&&(Math.abs(p.slip)>5||p.hand&&p.speed>9)&&Math.random()<dt*46)
       puff(p.x-Math.sin(p.h)*1.5+(Math.random()-.5)*1.8,p.y+.25,p.z+Math.cos(p.h)*1.5+(Math.random()-.5)*1.8,'#7d8590',{life:.9,size:.7,grow:2.6,a:.2,vx:p.vx*.25,vz:p.vz*.25,vy:.9})
@@ -934,7 +929,7 @@ export function createDrive(page){
   // The opening: over the roofs, along a wet street, around the car
   const OPENING = 11
   function opening(dt){
-    const m = mission, q = m.clock += dt, goal = gates[m.at]
+    const m = mission, q = m.clock += dt, goal = target()
     const title = $('driveTitle')
     title.dataset.part = q<3.8?1:q<7.4?2:3
     if(q<3.8){
@@ -942,10 +937,12 @@ export function createDrive(page){
       film([Math.sin(a+Math.PI+.35-k*.25)*(400-k*70),150-k*22,-Math.cos(a+Math.PI+.35-k*.25)*(400-k*70)],[goal.x*.4,86,goal.z*.4],52)
     }else if(q<7.4){
       const k = (q-3.8)/3.6
-      film([-6.2+k*2,.75+k*.9,245-k*52],[3,5.4-k*2.4,110],46)
+      // Over the wet road of the elevated ring, with the towers around
+      const edge = edges.find(e=>e.strip.road==='elevated ring'), p = roads.pointAt(edge,8+k*44,{}), a = roads.pointAt(edge,70+k*40,{})
+      film([p.x-p.tz*4,p.y+1.3+k*1.6,p.z+p.tx*4],[a.x,a.y+4-k*2,a.z],50)
     }else{
       const k = smooth((q-7.4)/3.4), a = mix(2.5,0,k), r = mix(5.4,7,k)
-      film([car.x-Math.sin(a)*r,mix(.8,2.5,k),car.z+Math.cos(a)*r],[car.x,mix(.7,1.4,k),car.z-k*3],mix(42,62,k))
+      film([car.x-Math.sin(a+car.h)*r,mix(.8,2.5,k),car.z+Math.cos(a+car.h)*r],[car.x+Math.sin(car.h)*k*3,mix(.7,1.4,k),car.z-Math.cos(car.h)*k*3],mix(42,62,k))
     }
     if(q>OPENING-.2) begin()
   }
@@ -959,7 +956,7 @@ export function createDrive(page){
         for(let i=0;i<34;i++){ const b = Math.random()*6.28, u = Math.random()*2-1, v = 26, w = Math.sqrt(1-u*u); puff(x,y,z,color,{life:1.6+Math.random()*.7,size:3.4,grow:0,a:2,hot:1,vx:Math.cos(b)*w*v,vy:u*v,vz:Math.sin(b)*w*v,drop:7}) }
       }
       const k = q-1.6, a = .6+k*.11, r = 330-k*9
-      film([Math.sin(a)*r,130+k*7,Math.cos(a)*r],[0,105+k*3,0],56)
+      film([Math.sin(a)*r,130+k*7,Math.cos(a)*r],[10,105+k*3,-20],56)
     }
     if(q>9.5) finish('delivered')
     return q>1.6
@@ -1031,13 +1028,15 @@ export function createDrive(page){
     lights.carDir.value.set(s,-.055+p.pitch,-c).normalize()
     lights.beam.value = p.dead?.15:1
     // Lanterns sweep over the paint as the car passes them.
-    const gx = Math.abs(((p.x+45)%90+90)%90-45), gz = Math.abs(((p.z+45)%90+90)%90-45), mod = v => Math.abs(((v%45)+45)%45-22.5)
-    const by = gx<gz?mod(p.z):mod(p.x)
-    lamp.intensity = .35+2.2/(1+by*by*.03)
+    let by = 40, bx = 0, bz = 0
+    for(const [x,y,z] of city.posts){ const dx = x-p.x, dz = z-p.z, d = Math.hypot(dx,dz); if(d<by&&Math.abs(y-p.y)<4){ by = d; bx = dx; bz = dz } }
+    if(p.y<-5){ by = Math.abs((p.x+p.z)%9-4.5)*2; bx = 0; bz = 1 }
+    lamp.intensity = .35+2.2/(1+by*by*.012)
     lamp.target.position.set(p.x,p.y,p.z)
-    lamp.position.set(p.x+(gx<gz?6:by),p.y+8,p.z+(gx<gz?by:6))
+    lamp.position.set(p.x+bx,p.y+8,p.z+bz)
     moon.target.position.copy(lamp.target.position)
     moon.position.copy(lamp.target.position).addScaledVector(lights.moon.value,30)
+    const slope = o => { const s = Math.sin(o.h)*2, c = Math.cos(o.h)*2; return Math.atan2(city.heightAt(o.x+s,o.z-c,o.y+.4)-city.heightAt(o.x-s,o.z+c,o.y+.4),4) }
     let n = 0
     const shade = (x,y,z,h,size=1) => {
       place.position.set(x,y+.03,z); place.rotation.set(0,-h,0); place.scale.setScalar(size); place.updateMatrix()
@@ -1045,9 +1044,8 @@ export function createDrive(page){
     }
     shade(p.x,city.heightAt(p.x,p.z,p.y+.3),p.z,p.h,clamp(1-(p.air>0?.25:0),.5,1))
     for(const o of others){
-      const y = city.heightAt(o.x,o.z,0)
-      fleets[o.kind].put(o.i,o.x,y,o.z,o.h)
-      shade(o.x,y,o.z,o.h)
+      fleets[o.kind].put(o.i,o.x,o.y,o.z,o.h,o.turning||o.free?0:slope(o))
+      shade(o.x,o.y,o.z,o.h)
     }
     for(const o of patrols){
       fleets.patrol.put(o.i,o.x,o.on?o.y:-9,o.z,o.h,o.pitch,clamp(o.spin*o.speed*.003,-.08,.08),o.on?1:0)
@@ -1056,13 +1054,14 @@ export function createDrive(page){
     for(const fleet of Object.values(fleets)) fleet.done()
     shadows.instanceMatrix.needsUpdate = true
     canAt.forEach((can,i)=>{
-      place.position.set(can.x,1.1+Math.sin(time*2+i)*.15,can.z); place.rotation.set(0,time*2+i,0); place.scale.set(can.back?0:1,can.back?0:1.35,can.back?0:1); place.updateMatrix()
+      place.position.set(can.x,can.y+1.1+Math.sin(time*2+i)*.15,can.z); place.rotation.set(0,time*2+i,0); place.scale.set(can.back?0:1,can.back?0:1.35,can.back?0:1); place.updateMatrix()
       cans.setMatrixAt(i,place.matrix)
     })
     cans.instanceMatrix.needsUpdate = true
     for(const g of gates) g.fields.forEach((field,k)=>{
       // Only the firewall of the order is closed.
-      if(mission&&g!==target()) g.wanted[k] = 1
+      if(!mission||g!==target()) g.wanted[k] = 1
+      if(!mission||g!==target()) g.blocked[k] = false
       g.open[k] = clamp(g.open[k]+(g.wanted[k]?real*2.4:0),0,1)
       const u = field.material.uniforms
       u.open.value = g.open[k]
@@ -1073,7 +1072,7 @@ export function createDrive(page){
     moveLamps(dt)
     vents(dt)
     movePuffs(dt)
-    if((routeAge += real)>.35) plotRoute()
+    if((routeAge += real)>.35){ plotRoute(); if(mission?.phase==='drive'&&sideOf(target())!==seenFrom) showWagons() }
     arrows.visible = mission?.phase==='drive'
     if(arrows.visible) layArrows(time)
     look(dt,real)
@@ -1193,28 +1192,43 @@ export function createDrive(page){
     const o = mission?.orders[mission.at]
     part('.drive-count').textContent = o?t(`Auftrag ${mission.at+1} von ${mission.orders.length}`,`Order ${mission.at+1} of ${mission.orders.length}`):t('Freie Fahrt','Free ride')
     part('#driveCard strong').textContent = o?`${o.link.a.name} → ${o.link.b.name}`:'Firewall City'
-    part('.drive-ask').textContent = o?t('Welcher Port ist freigegeben?','Which port is allowed?'):
-      t(`${seen.size} von ${gates.length} Firewalls besucht`,`${seen.size} of ${gates.length} firewalls visited`)
+    part('.drive-ask').textContent = o?t('Durch welches Tor darfst du?','Which gate may you take?'):
+      t(`${seen.size} von ${stops.length} Firewalls besucht`,`${seen.size} of ${stops.length} firewalls visited`)
   }
+  // During an order the three gates, in the order in which the player sees them. Otherwise the cars.
+  let seenFrom = 0
+  const WAYS = [['M6 26C16 26 20 12 34 8M25 6l10 2-5 9','Rampe','ramp'],['M20 28V6M12 14l8-9 8 9','geradeaus','straight on'],['M6 8c10 0 14 14 28 18M25 28l10-2-5-9','Unterführung','underpass']]
   function showWagons(){
-    const o = mission?.orders[mission.at]
-    $('driveWagons').replaceChildren(...wagons.map((w,i)=>{
+    const o = mission?.orders[mission.at], box = $('driveWagons')
+    box.classList.toggle('gates',Boolean(o))
+    if(o){
+      seenFrom = sideOf(target())
+      const list = [0,1,2]
+      if(seenFrom<0) list.reverse()
+      box.replaceChildren(...list.map(k=>{
+        const card = document.createElement('div'), no = o.denied.has(names[k])
+        card.innerHTML = `<svg viewBox="0 0 40 34" aria-hidden="true"><path d="${WAYS[k][0]}" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+        card.style.setProperty('--tone',TONE[k])
+        card.classList.toggle('no',no)
+        line(card,'b',names[k])
+        line(card,'small',no?'DENY':t(WAYS[k][1],WAYS[k][2]))
+        return card
+      }))
+      return
+    }
+    box.replaceChildren(...wagons.map((w,i)=>{
       const button = document.createElement('button')
       button.innerHTML = shape(w.name)
       button.style.setProperty('--tone',w.accent)
       line(button,'kbd',String(i+1))
-      line(button,'b',labels[i]||w.title)
-      const no = o?.denied.has(labels[i])
-      if(o) line(button,'small',no?'DENY':labels[i].startsWith('TCP')?t('obere Ebene','upper level'):t('untere Ebene','lower level'))
-      button.disabled = Boolean(no)
+      line(button,'b',w.title)
       button.setAttribute('aria-pressed',String(i===wagon))
       button.onclick = () => { pickWagon(i); $('scene').focus({preventScroll:true}) }
       return button
     }))
   }
   function pickWagon(i){
-    if(mission?.phase==='card'){ if(!mission.orders[mission.at].denied.has(labels[i])) restart(i); return }
-    if(car.dead||mission&&(mission.phase!=='drive'||mission.paused||mission.orders[mission.at].denied.has(labels[i]))) return
+    if(car.dead||mission&&(mission.phase!=='drive'||mission.paused)) return
     choose(i)
   }
   function showScore(){
@@ -1240,8 +1254,6 @@ export function createDrive(page){
   }
   $('drivePanel').onkeydown = e => {
     if(e.key==='Escape'&&mission?.paused){ e.preventDefault(); pause(false) }
-    const k = '123'.indexOf(e.key)
-    if(mission?.phase==='card'&&k>=0&&e.key){ e.preventDefault(); pickWagon(k) }
   }
   function again(node){ node.classList.remove('on'); void node.offsetWidth; node.classList.add('on') }
   let toastTimer, radioTime = 0
@@ -1268,13 +1280,23 @@ export function createDrive(page){
   const map = part('#driveMap canvas'), pen = map.getContext('2d')
   const plan = document.createElement('canvas')
   {
-    const size = 2*EDGE+120, g = plan.getContext('2d')
-    plan.width = plan.height = size
-    g.translate(size/2,size/2)
-    g.fillStyle = '#0d1a26'; g.fillRect(-size/2,-size/2,size,size)
-    g.fillStyle = '#1d232b'; g.fillRect(-EDGE-15,-EDGE-15,2*EDGE+30,2*EDGE+30)
-    g.fillStyle = '#5d6874'
-    for(let i=-EDGE;i<=EDGE;i+=PITCH){ g.fillRect(i-10,-EDGE-10,20,2*EDGE+20); g.fillRect(-EDGE-10,i-10,2*EDGE+20,20) }
+    // Water, land and streets come from the same numbers as the city, bridges lie on top.
+    const {SIZE,fields} = roads, g = plan.getContext('2d')
+    plan.width = plan.height = SIZE
+    const picture = g.createImageData(SIZE,SIZE)
+    for(let i=0;i<SIZE*SIZE;i++) picture.data.set(fields.land[i]<0?[13,30,46,255]:fields.road[i]>0?[93,104,116,255]:[29,35,43,255],i*4)
+    g.putImageData(picture,0,0)
+    g.scale(SIZE/(2*SPAN),SIZE/(2*SPAN)); g.translate(SPAN,SPAN)
+    g.lineCap = 'round'
+    for(const {strip} of edges){
+      if(strip.kind!=='high') continue
+      const below = strip.road==='tunnel'
+      g.setLineDash(below?[10,12]:[])
+      for(const [wide,colour] of below?[[8,'#3f7f97']]:[[19,'#0f1318'],[14,'#b08a4e']]){
+        g.lineWidth = wide; g.strokeStyle = colour
+        g.beginPath(); strip.pts.forEach((p,i)=>i?g.lineTo(p.x,p.z):g.moveTo(p.x,p.z)); g.stroke()
+      }
+    }
   }
   let shown = ''
   function dash(){
@@ -1299,18 +1321,18 @@ export function createDrive(page){
     pen.scale(size,size)
     pen.rotate(-view.yaw)
     pen.translate(-p.x,-p.z)
-    pen.drawImage(plan,-plan.width/2,-plan.height/2)
+    pen.drawImage(plan,-SPAN,-SPAN,2*SPAN,2*SPAN)
     if(route.length>1&&m?.phase==='drive'){
       pen.strokeStyle = AMBER; pen.lineWidth = 9; pen.lineJoin = pen.lineCap = 'round'
       pen.beginPath()
-      route.forEach(([x,z],i)=>i?pen.lineTo(x,z):pen.moveTo(x,z))
+      route.forEach(([x,,z],i)=>i?pen.lineTo(x,z):pen.moveTo(x,z))
       pen.stroke()
     }
     const dot = (x,z,r,color,edge) => {
       pen.beginPath(); pen.arc(x,z,r/size,0,7); pen.fillStyle = color; pen.fill()
       if(edge){ pen.strokeStyle = edge; pen.lineWidth = 3/size; pen.stroke() }
     }
-    for(const g of gates) if(!m) dot(g.x,g.z,8,g.color,'#0b0d10')
+    for(const g of gates) if(!m&&g.link) dot(g.x,g.z,8,g.color,'#0b0d10')
     const goal = target()
     if(goal){
       // At the edge of the map when it is farther away
@@ -1333,12 +1355,12 @@ export function createDrive(page){
     keys,angle:0,horizon:.44,current:null,lift:null,visited:()=>false,
     get mission(){return mission},get gates(){return gates},get stars(){return stars},get wagon(){return wagon},
     get info(){return renderer.info},
-    car,labels,others,patrols,arrows,lights,view,startMission,pause,leave,choose:pickWagon,alarm,
+    car,city,roads,others,get names(){return names},get stops(){return stops},patrols,arrows,lights,view,startMission,pause,leave,choose:pickWagon,alarm,
     get route(){return route},
     stop(){ keys.clear(); last = 0; sound.quiet() },
     // The rules or the filter have changed.
     prepareRoute(){ page.classic.prepareRoute(); leave(); ready = true },
-    reset(){ if(mission) return; const [x,z] = closestStreet(); setCar(x,z,Math.round(car.h/(Math.PI/2))*Math.PI/2) },
+    reset(){ if(!mission) backOnRoad() },
     select(b){ this.current = b; if(b) page.classic.assign(b) },
     zoom(f){ zoom = clamp(zoom*f,.6,1.7) },
     pick(){ return mission?.phase==='intro'?{text:t('Überspringen','Skip'),run:begin}:null },

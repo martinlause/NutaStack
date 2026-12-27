@@ -515,6 +515,7 @@ def create_app(
     @app.get("/nutaflow/3d/flow-game.css")
     @app.get("/nutaflow/3d/flow-drive.js")
     @app.get("/nutaflow/3d/flow-city.js")
+    @app.get("/nutaflow/3d/flow-map.js")
     @app.get("/nutaflow/3d/flow-car.js")
     @app.get("/nutaflow/3d/flow-drive-sound.js")
     @app.get("/nutaflow/3d/flow-drive.css")

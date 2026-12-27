@@ -35,6 +35,7 @@ with TemporaryDirectory() as state:
             "/nutaflow/3d/flow-flight.js": "createFlight",
             "/nutaflow/3d/flow-drive.js": "createDrive",
             "/nutaflow/3d/flow-city.js": "createCity",
+            "/nutaflow/3d/flow-map.js": "createMap",
             "/nutaflow/3d/flow-car.js": "createGarage",
             "/nutaflow/3d/flow-drive-sound.js": "createDriveSound",
             "/nutaflow/3d/flow-drive.css": "#driveCard",

@@ -7,8 +7,8 @@
 //     --outfile=<repo>/desktop/src/nutaflow_desktop/static/three.min.js
 export {
   AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color,
-  ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, ExtrudeGeometry, Fog, Group, HalfFloatType, HemisphereLight,
-  IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, LineBasicMaterial, LineSegments, MathUtils, Matrix4, Mesh,
+  ConeGeometry, CylinderGeometry, DataTexture, DataUtils, DirectionalLight, DoubleSide, ExtrudeGeometry, Fog, Group, HalfFloatType, HemisphereLight,
+  IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, LinearFilter, LineBasicMaterial, LineSegments, MathUtils, Matrix4, Mesh,
   MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, NeutralToneMapping, Object3D, OctahedronGeometry, PerspectiveCamera,
   PlaneGeometry, PMREMGenerator, PointLight, Points, Quaternion, RingGeometry, Scene, ShaderMaterial, Shape, SphereGeometry, Sprite, SpriteMaterial,
   SRGBColorSpace, TorusGeometry, Vector2, Vector3, Vector4, WebGLRenderer, WebGLRenderTarget, WireframeGeometry
