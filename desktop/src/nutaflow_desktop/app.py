@@ -513,6 +513,13 @@ def create_app(
     @app.get("/nutaflow/3d/flow-trench.js")
     @app.get("/nutaflow/3d/flow-flight.js")
     @app.get("/nutaflow/3d/flow-game.css")
+    @app.get("/nutaflow/3d/flow-drive.js")
+    @app.get("/nutaflow/3d/flow-city.js")
+    @app.get("/nutaflow/3d/flow-threats.js")
+    @app.get("/nutaflow/3d/flow-map.js")
+    @app.get("/nutaflow/3d/flow-car.js")
+    @app.get("/nutaflow/3d/flow-drive-sound.js")
+    @app.get("/nutaflow/3d/flow-drive.css")
     @app.get("/nutaflow/3d/three.min.js")
     async def flow_game(request: Request) -> Response:
         path = request.app.state.assets_path / request.url.path.rpartition("/")[2]

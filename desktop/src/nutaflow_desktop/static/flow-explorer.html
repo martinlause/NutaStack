@@ -168,6 +168,7 @@ body.walk footer,body.walk #detail{display:block}
 </style>
 <link rel="stylesheet" href="/stack-shell.css">
 <link rel="stylesheet" href="flow-game.css">
+<link rel="stylesheet" href="flow-drive.css">
 </head>
 <body>
 <div id="products" role="group"></div>
@@ -182,6 +183,7 @@ body.walk footer,body.walk #detail{display:block}
 <main>
   <canvas id="scene" tabindex="0"></canvas>
   <canvas id="world" aria-hidden="true"></canvas>
+  <canvas id="city" aria-hidden="true"></canvas>
   <div class="controls">
     <span id="simulation"></span>
     <div class="tools">
@@ -190,6 +192,7 @@ body.walk footer,body.walk #detail{display:block}
       <button id="speed">1×</button>
       <button id="motion"></button>
       <button id="realMode" class="play"></button>
+      <button id="driveMode" class="play"></button>
       <button id="firstPerson" class="play"></button>
       <button id="sound" class="play"></button>
       <button id="full" class="play"></button>
@@ -206,6 +209,7 @@ body.walk footer,body.walk #detail{display:block}
     <button id="fitAll">⛶</button>
   </div>
   <div id="game"></div>
+  <div id="drive"></div>
   <div id="tour" hidden>
     <div id="heightKey"><span></span><strong></strong><canvas id="profile" width="344" height="84" aria-hidden="true"></canvas></div>
     <div id="stops"><button id="backStop">‹</button><button id="aisleMap" aria-haspopup="dialog"><span id="mapCaption"></span> <span id="position"></span></button><button id="nextStop">›</button></div>
@@ -1821,18 +1825,86 @@ function showGame(state){
   document.body.classList.toggle('loading',state==='loading')
   document.body.classList.toggle('game',state==='ready')
 }
+const world={
+  t,main:document.querySelector('main'),classic,endpoint,channels,show,
+  rows:()=>rows,bundles:()=>bundles,active:()=>activeBundle,dragging:()=>Boolean(drag),
+  colorOf:r=>catalog.get(productId(r)).color,
+  openRule:()=>$('open').click(),direction:classic.direction,go:classic.go,openMap:classic.openMap,close:()=>switchView('overview'),
+  lost(){tour=classic;showGame('failed');if(mode==='walk')filter(rows.indexOf(selected))},
+  leaveCity:order=>leaveCity(order),
+  cityLost(){leaveCity();city=null;$('driveMode').hidden=true}
+}
+// Firewall City takes the place of the walkthrough until the player leaves it. Its files load on the first visit.
+let walkGame=null,city=null
+$('driveMode').textContent='Firewall City'
+$('driveMode').onclick=()=>tour===city&&city?leaveCity():enterCity()
+function cityButton(){
+  const inside=Boolean(city)&&tour===city
+  $('driveMode').setAttribute('aria-pressed',String(inside))
+  $('driveMode').title=inside?t('Zurück zum Rundgang','Back to the walkthrough'):t('Autofahrt durch die nächtliche Stadt: Jede Firewall hat drei Tore, nur der erlaubte Port öffnet eins','A drive through the city at night: every firewall has three gates, and only the allowed port opens one')
+}
+cityButton()
+async function enterCity(){
+  if(gameState!=='ready'||tour.mission||!activeBundle)return
+  tour.stop()
+  walkGame.quiet()
+  $('gameLoading').textContent=t('Die Stadt wird gebaut …','Building the city …')
+  document.body.classList.add('loading')
+  try{
+    if(!city){
+      const {createDrive}=await import('./flow-drive.js')
+      // Let the browser show the message before the work begins.
+      await new Promise(done=>setTimeout(done,30))
+      city=createDrive(world)
+    }
+    if(mode!=='walk'||tour!==walkGame)return
+    tour=city
+    document.body.classList.add('drive')
+    if(city.soundOn!==walkGame.soundOn)city.toggleSound()
+    city.prepareRoute()
+    city.enter()
+    invalidate()
+  }catch(error){
+    console.warn('NutaFlow 3D: Firewall City is not available.',error)
+    $('driveMode').hidden=true
+  }finally{
+    document.body.classList.remove('loading')
+    cityButton()
+    drawSoundButton()
+    canvas.focus({preventScroll:true})
+  }
+}
+/** Back to the walkthrough. An order from the result opens its rule there. */
+function leaveCity(order){
+  if(!city||tour!==city)return
+  if(city.mission)city.leave()
+  city.stop()
+  tour=walkGame
+  if(city.soundOn!==walkGame.soundOn)walkGame.toggleSound()
+  document.body.classList.remove('drive')
+  cityButton()
+  drawSoundButton()
+  tour.prepareRoute()
+  tour.current=null
+  if(order?.row)show(rows.indexOf(order.row),order.answer)
+  else if(selected)show(rows.indexOf(selected),$('port').textContent)
+  canvas.focus({preventScroll:true})
+  invalidate()
+}
+function drawSoundButton(){
+  if(!city||tour!==city){walkGame?.drawSound();return}
+  $('sound').textContent=city.soundOn?t('Ton an','Sound on'):t('Ton aus','Sound off')
+  $('sound').setAttribute('aria-pressed',String(city.soundOn))
+}
 async function loadGame(){
   if(gameState!=='idle')return
   showGame('loading')
   try{
     const {createGame}=await import('./flow-game.js')
-    tour=createGame({
-      t,main:document.querySelector('main'),classic,endpoint,channels,show,
-      rows:()=>rows,bundles:()=>bundles,active:()=>activeBundle,dragging:()=>Boolean(drag),
-      colorOf:r=>catalog.get(productId(r)).color,
-      openRule:()=>$('open').click(),direction:classic.direction,go:classic.go,openMap:classic.openMap,close:()=>switchView('overview'),
-      lost(){tour=classic;showGame('failed');if(mode==='walk')filter(rows.indexOf(selected))}
-    })
+    tour=walkGame=createGame(world)
+    const walkSound=$('sound').onclick,walkView=$('firstPerson').onclick
+    $('sound').onclick=()=>{if(tour!==city||!city){walkSound();return}city.toggleSound();drawSoundButton()}
+    $('firstPerson').onclick=()=>{if(tour!==city||!city){walkView();return}city.view.near=!city.view.near;canvas.focus({preventScroll:true})}
     showGame('ready')
   }catch(error){
     console.warn('NutaFlow 3D: canvas walkthrough in use.',error)

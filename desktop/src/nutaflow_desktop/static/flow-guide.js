@@ -130,6 +130,7 @@ export function createGuide(t){
   const noteText = row => String(row.NotesText??row.Notes??'')
   const both = / *\[Gegenrichtung, bidirektional\]/
   return {
+    service:name=>pick(SERVICES[name])||'',
     radio:key=>t(...RADIO[key]),
     story:()=>STORY.map(([tag,...text])=>[tag,t(...text)]),
     // Who talks to whom, in one or two sentences.
