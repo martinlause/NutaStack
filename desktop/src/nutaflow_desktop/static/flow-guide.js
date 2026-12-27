@@ -94,7 +94,8 @@ const ROLES = {
 
 // What Ziggy says over the radio in the trench
 const RADIO = {
-  board:['Anschnallen! Leertaste schießt, Umschalt gibt Schub, Q und E rollen.','Buckle up! Space shoots, Shift gives thrust, Q and E roll.'],
+  board:['Anschnallen! Leertaste schießt, Umschalt gibt Gas, Q und E rollen.','Buckle up! Space shoots, Shift gives thrust, Q and E roll.'],
+  slow:['Firewall voraus, ich gehe vom Gas. Lies in Ruhe die Ports. Umschalt, wenn du es eilig hast.','Firewall ahead, I am easing off. Take your time to read the ports. Shift if you are in a hurry.'],
   start:['Ab in den Kanal. Flieg durch den Port, der freigegeben ist.','Into the trench. Fly through the port that is allowed.'],
   udp:['UDP hier. Ich flieg schon mal vor, auf Antwort warte ich nie.','UDP here. I will go ahead, I never wait for an answer.'],
   icmp:['ICMP an alle: Ping?','ICMP to everyone: ping?'],

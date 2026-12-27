@@ -5,8 +5,12 @@ import * as T from './three.min.js'
 import { NOISE } from './flow-trench.js'
 
 const CLEAR = 15, DEPTH = 24            // half width and depth of the trench in a mission
-const CRUISE = 43, THRUST = 76, TOUR = 25, TOUR_THRUST = 44
-const SLOW = 26, APPROACH = 30          // speed in front of a firewall and on the way to the core
+// Speeds in three gears: calm, with thrust, and with the thrust of a pro. The pro speed begins one gear higher.
+const OPEN = [20,43,76], TUNNEL = [5,16,16], TOUR = [14,25,44]
+const GATE = [7.5,26,43], CORE = [13,30,30]   // at a firewall and on the way to the core
+const READ = 125                        // the last part before a firewall is free, so there is time to read the ports
+const CRUISE = OPEN[1]
+const SIGHT = 52                        // how far ahead the second frame of the sight is
 const DOOR_W = 7.6, DOOR_H = 6.4
 const BODY_U = 1.25, BODY_H = .5        // half size of the glider
 const LOCK = .55                        // seconds until the target computer has a port
@@ -30,7 +34,7 @@ const ease = (from,to,rate,dt) => to+(from-to)*Math.exp(-rate*dt)
 const mix = (a,b,q) => a+(b-a)*q
 
 export function createFlight(kit){
-  const {scene,lens,time,track,trench,metal,lamp,box,plate,glow,makeField,makeBug,brickMaterial,brickColors,
+  const {scene,lens,time,track,trench,metal,lamp,box,plate,portSign,glow,makeField,makeBug,brickMaterial,brickColors,
     burst,sound,reduce,t,player:p,keys,events} = kit
   const {centre,height} = track
   const root = new T.Group()
@@ -43,7 +47,8 @@ export function createFlight(kit){
   const slope = s => Math.atan((height(s+1.5)-height(s-1.5))/3)
   const state = {
     vh:0,roll:0,spin:0,spinWay:1,cool:0,burstFire:0,side:1,board:0,parked:null,shake:0,tail:0,
-    lock:null,lockTick:0,cine:null,wave:4,leave:0,kick:0
+    lock:null,lockTick:0,cine:null,wave:4,leave:0,kick:0,pro:false,taught:false,
+    reach:SIGHT,ahead:-1
   }
   let clock = 0
 
@@ -238,15 +243,15 @@ export function createFlight(kit){
     return {side,mesh,points:[]}
   })
   // Two frames ahead of the nose show where the shots go.
-  const sights = [22,52].map((far,k)=>{
-    const frame = new T.Group(), size = k?1.9:1.05, tone = new T.MeshBasicMaterial({color:'#7ff5e2',transparent:true,opacity:.8,depthTest:false,fog:false})
+  const sights = [1.05,1.9].map(size=>{
+    const frame = new T.Group(), tone = new T.MeshBasicMaterial({color:'#7ff5e2',transparent:true,opacity:.8,depthTest:false,fog:false})
     for(const x of [-1,1]) for(const y of [-1,1]){
       box(frame,tone,x*(size-.24),y*size,0,.56,.11,.02)
       box(frame,tone,x*size,y*(size-.24),0,.11,.56,.02)
     }
     frame.traverse(node=>{ node.renderOrder = 6 })
     root.add(frame)
-    return {far,frame,tone}
+    return {frame,tone}
   })
   const DUST = 64
   const dust = new T.InstancedMesh(unit,new T.MeshBasicMaterial({color:'#9fc4d6',transparent:true,opacity:.32,depthWrite:false}),DUST)
@@ -310,26 +315,29 @@ export function createFlight(kit){
       const bug = bugs.find(b=>!b.on)
       if(!bug) return
       const row = Math.ceil(k/2)*(k%2?1:-1)
-      Object.assign(bug,{on:true,age:0,face:0,form:wave.form,slot:row,middle,base:h,far:wave.form==='vee'?170+Math.abs(row)*9:150+k*16,
+      Object.assign(bug,{on:true,age:0,out:0,face:0,form:wave.form,slot:row,middle,base:h,far:wave.form==='vee'?170+Math.abs(row)*9:150+k*16,
         s:p.s+170,u:middle,h:30,vs:0,vu:0,shot:1.2+k*.5,mile:p.s})
     }
   }
-  function moveBugs(dt,fighting){
+  function moveBugs(dt,fighting,pace=1,leave=false){
     for(const bug of bugs){
       if(!bug.on) continue
       bug.age += dt
       const before = bug.u
-      // A swarm lets the glider come close, stays ahead for a while and climbs away.
-      const stay = bug.form==='vee'?34+Math.abs(bug.slot)*4:30+(bug.slot+3)*7, gone = bug.age>8.5
+      // A swarm lets the glider come close, stays ahead for a while and climbs away. Nobody disturbs the reading in
+      // front of a firewall.
+      const drop = smooth(bug.age/1.4), stay = bug.form==='vee'?34+Math.abs(bug.slot)*4:30+(bug.slot+3)*7
+      if(bug.age>8.5||leave&&drop===1) bug.out += dt
+      const gone = bug.out>0
       bug.far = gone?bug.far+dt*60:ease(bug.far,stay,.95,dt)
-      const drop = smooth(bug.age/1.4), sway = Math.sin(bug.age*1.5+(bug.form==='line'?bug.slot*.8:0))
+      const sway = Math.sin(bug.age*1.5+(bug.form==='line'?bug.slot*.8:0))
       bug.u = clamp(bug.middle+sway*6.5+bug.slot*(bug.form==='vee'?2.9:.4),-11.5,11.5)
-      bug.h = mix(34,clamp(bug.base+Math.sin(bug.age*2.1+bug.slot)*2.6+(bug.form==='vee'?Math.abs(bug.slot)*.8:0),2.5,20),drop)+(gone?(bug.age-8.5)*16:0)
+      bug.h = mix(34,clamp(bug.base+Math.sin(bug.age*2.1+bug.slot)*2.6+(bug.form==='vee'?Math.abs(bug.slot)*.8:0),2.5,20),drop)+bug.out*16
       bug.s = p.s+bug.far
       bug.vs = p.vs
       bug.vu = (bug.u-before)/dt
-      if(bug.age>10.5){ bug.on = false; continue }
-      bug.shot -= dt
+      if(bug.out>2){ bug.on = false; continue }
+      bug.shot -= dt*pace
       if(fighting&&!gone&&drop===1&&bug.shot<0&&bug.far>18){ bug.shot = 1.7+Math.random()*1.3; spit(bug.s,bug.u,bug.h) }
       if(Math.abs(bug.far)<2&&Math.hypot(bug.u-p.u,bug.h-p.h)<2.1){ squash(bug); hurt('crash') }
     }
@@ -501,15 +509,22 @@ export function createFlight(kit){
     place.scale.setScalar(1)
     group.add(wall)
   }
+  // Who wants to talk to whom, in two lines
+  function addRoute(group,stop,y){
+    [`→ ${stop.link.b.name}`,stop.link.a.name].forEach((text,k)=>{
+      const line = plate(text,3.4,38,{size:64,maxWidth:1500})
+      line.position.set(0,y+k*3.5,1.1)
+      group.add(line)
+    })
+  }
   function buildGate(stop){
     const group = new T.Group()
     group.position.set(stop.x,stop.level,-stop.at)
     rows(group,stop.doors,CLEAR+2.4,DEPTH)
     box(group,metal('#3a4246'),0,DEPTH+.4,0,CLEAR*2+6,.8,2.2)
     box(group,lamp('#ffbb58',1.6),0,DEPTH+.4,1.12,CLEAR*2+6,.14,.05)
-    const route = plate(`${stop.link.a.name} → ${stop.link.b.name}`,1.9,30,{size:56,maxWidth:1900})
-    route.position.set(0,DEPTH+2.1,1.1)
-    group.add(route)
+    addRoute(group,stop,DEPTH+2.8)
+    const signs = []
     const fields = stop.doors.map(door=>{
       const {u,h,w,t:tall} = door
       for(const side of [-1,1]){
@@ -521,12 +536,13 @@ export function createFlight(kit){
       const field = new T.Mesh(new T.PlaneGeometry(w,tall),makeField('#8fb4c4'))
       field.position.set(u,h,.2)
       field.userData.own = true
-      const label = plate(door.label,1.7,w+1.6,{size:80})
-      label.position.set(u,h+tall/2+1.25,1.05)
+      const label = portSign(door.label,w,tall)
+      label.position.set(u,h,.3)
+      signs.push(label)
       group.add(field,label)
       return field
     })
-    return {group,fields}
+    return {group,fields,signs}
   }
 
   const eyeMaterial = new T.ShaderMaterial({
@@ -571,6 +587,8 @@ export function createFlight(kit){
       group.add(ring)
       return ring
     })
+    addRoute(group,stop,43)
+    const signs = []
     const sockets = stop.doors.map(door=>{
       const socket = new T.Group()
       socket.position.set(door.u,door.h,0)
@@ -583,8 +601,9 @@ export function createFlight(kit){
       for(const side of [-1,1]) box(socket,frame,side*2.75,-2.6,.2,2.1,1.4,2)
       for(let i=0;i<8;i++) box(socket,metal('#e8b84a',.3,.8),-2.45+i*.7,2.65,.1,.3,1.1,1.9)
       const leds = [-1,1].map(side=>box(socket,lamp('#ff4d3d',2),side*4.1,3.95,1.25,1.3,.65,.1))
-      const label = plate(door.label,2.1,11,{size:84})
-      label.position.set(0,6.1,1.2)
+      const label = portSign(door.label,11,6.8)
+      label.position.set(0,8.4,1.2)
+      signs.push(label)
       const field = new T.Mesh(new T.PlaneGeometry(7.4,6.4),makeField('#8fb4c4'))
       field.position.z = .9
       field.userData.own = true
@@ -592,7 +611,7 @@ export function createFlight(kit){
       group.add(socket)
       return {socket,leds,field}
     })
-    return {group,fields:sockets.map(s=>s.field),eye,rings,sockets}
+    return {group,fields:sockets.map(s=>s.field),signs,eye,rings,sockets}
   }
 
   const hot = lamp('#ff4636',2.8)
@@ -740,18 +759,25 @@ export function createFlight(kit){
       return
     }
     const free = !m||m.phase==='run'
+    // A slow glider is no easier prey: everybody shoots as often per metre as at the usual speed.
+    const pace = clamp(p.vs/CRUISE,.4,1)
     const right = free?keys.has('d')-keys.has('a'):0, up = free?keys.has('w')-keys.has('s'):0, thrust = keys.has('shift')
     const goal = m&&stops.find(stop=>!stop.solved), left = goal?goal.at-p.s:Infinity
-    let speed = m?thrust?THRUST:CRUISE:thrust?TOUR_THRUST:TOUR
-    if(track.inside(p.s)>.5) speed += 16
-    if(goal?.kind==='core'&&left<CORE_START+20) speed = APPROACH
-    else if(left<125) speed = thrust?CRUISE:SLOW
-    if(p.boost>0) speed = m?98:58
+    const gear = (state.pro?1:0)+(thrust?1:0)
+    // The first time Ziggy says why it gets slower.
+    if(!state.taught&&!gear&&goal?.kind==='fly'&&left<READ){ state.taught = true; events.radio('slow') }
+    let speed = (m?OPEN:TOUR)[gear]
+    if(track.inside(p.s)>.5) speed += TUNNEL[gear]
+    if(goal?.kind==='core'&&left<CORE_START+20) speed = CORE[gear]
+    // Without thrust the glider rolls out more and more on the way to a firewall.
+    else if(left<READ) speed = gear?GATE[gear]:clamp(left*.14,GATE[0],speed)
+    if(p.boost>0) speed = gear?m?98:58:speed+p.boost*(m?50:30)
     p.vs = ease(p.vs,speed,p.vs<speed?p.vs<0?1.45:p.boost>0?5:1.7:1.9,dt)
     // Bends push the glider outwards.
     const bend = (lane(p.s+6)-2*lane(p.s)+lane(p.s-6))/36
-    p.vu = ease(p.vu,right*25-bend*p.vs*p.vs*.35+(state.spin>0?state.spinWay*16:0),7,dt)
-    state.vh = ease(state.vh,up*21,7,dt)
+    const agile = gear?1:.62+clamp((p.vs-8)/70,0,.2)
+    p.vu = ease(p.vu,right*25*agile-bend*p.vs*p.vs*.35+(state.spin>0?state.spinWay*16:0),7,dt)
+    state.vh = ease(state.vh,up*21*agile,7,dt)
     // An opened port pulls the glider through, so nobody misses it by a hair.
     const open = m&&stops.find(stop=>stop.kind==='fly'&&stop.solved&&!stop.passed&&stop.at-p.s<16)
     if(open){
@@ -777,7 +803,7 @@ export function createFlight(kit){
     else p.s = s
     if(m&&free) dodge(stops)
 
-    if(goal?.kind==='core'&&free){ hunt(goal,left,dt); aimAtCore(goal,left,dt) }
+    if(goal?.kind==='core'&&free){ hunt(goal,left,dt*pace); aimAtCore(goal,left,dt) }
     else state.lock = null
     if((keys.has(' ')||state.burstFire>0)&&state.cool<=0&&free){ state.cool = .14; fire() }
     for(const stop of near()){
@@ -786,7 +812,7 @@ export function createFlight(kit){
       for(const gun of stop.guns){
         const far = gun.s-p.s
         if(!gun.alive||far<20||far>165||!free) continue
-        gun.cool -= dt
+        gun.cool -= dt*pace
         if(gun.cool<0){ gun.cool = 1.25; spit(gun.s-2,gun.u-gun.side*1.4,gun.h) }
       }
     }
@@ -795,7 +821,7 @@ export function createFlight(kit){
       if(state.wave<0){ state.wave = 13; release({size:3,form:Math.random()<.5?'vee':'line'}) }
     }
     if(m) moveWings(dt,stops)
-    moveBugs(dt,free)
+    moveBugs(dt,free,pace,goal?.kind==='fly'&&left<READ)
     moveShots(dt)
     p.y = height(p.s)+p.h
     p.stride = 0
@@ -807,6 +833,11 @@ export function createFlight(kit){
     p.s = -40
     state.fresh = true
     events.flash()
+  }
+  // The last part before the next ports, where there is time to read them
+  function reading(){
+    const goal = mission()&&events.stops().find(stop=>!stop.solved), left = goal?goal.at-p.s:Infinity
+    return left<(goal?.kind==='core'?CORE_START:READ)?{goal,left}:null
   }
   const inDoor = (stop,u,h,room) => stop.doors.findIndex(d=>Math.abs(u-d.u)<d.w/2-room&&Math.abs(h-d.h)<d.t/2-room*.4)
   function passGate(stops,s){
@@ -957,7 +988,7 @@ export function createFlight(kit){
   }
   function again(stop){
     if(mission().phase!=='run') return
-    Object.assign(p,{s:stop.at-CORE_START-26,u:0,h:13,vs:APPROACH,vu:0,hurt:.5})
+    Object.assign(p,{s:stop.at-CORE_START-26,u:0,h:13,vs:CORE[state.pro?1:0],vu:0,hurt:.5})
     Object.assign(state,{vh:0,lock:null,fresh:true})
     for(const set of [pings,spam]) for(const shot of set.items) shot.life = 0
     events.flash()
@@ -1098,22 +1129,28 @@ export function createFlight(kit){
     drawThreads()
     posePlug()
     const aiming = flying&&!state.cine&&!state.board&&!space
-    for(const {far,frame,tone} of sights){
+    // On the way to the ports the far frame lies on the wall and shows where the glider will meet it.
+    const wall = aiming?reading():null
+    state.reach = ease(state.reach,wall?Math.max(4,wall.left-2.5):SIGHT,6,dt)
+    state.ahead = wall?.goal.kind==='fly'?inDoor(wall.goal,p.u,p.h,.7):-1
+    const locked = wall&&state.lock, door = wall?.goal.doors[locked?.k??state.ahead]
+    const tint = locked?.q===1?'#4ee08a':door?.denied?'#ff6a5c':door?'#ffbb58':'#7ff5e2'
+    sights.forEach(({frame,tone},k)=>{
       frame.visible = aiming
-      if(!aiming) continue
-      const locked = state.lock
-      if(locked&&far>30){
-        const stop = events.stops().find(q=>!q.solved), door = stop.doors[locked.k]
+      if(!aiming) return
+      const far = k?state.reach:Math.min(22,state.reach*.45)
+      if(locked&&k){
         // The far frame jumps onto the port as the target computer gets hold of it.
-        at(mix(p.s+far,stop.at-3,locked.q),mix(p.u,door.u,locked.q),mix(p.h,door.h,locked.q),frame.position)
+        at(mix(p.s+far,wall.goal.at-3,locked.q),mix(p.u,door.u,locked.q),mix(p.h,door.h,locked.q),frame.position)
         frame.scale.setScalar(mix(1,3.4+Math.sin(time.value*12)*.12,locked.q))
       }else{
-        at(p.s+far,p.u+p.vu*far*.004,p.h+state.vh*far*.004,frame.position)
-        frame.scale.setScalar(1)
+        const lead = wall?0:far*.004
+        at(p.s+far,p.u+p.vu*lead,p.h+state.vh*lead,frame.position)
+        frame.scale.setScalar(k&&wall?clamp(far/SIGHT,.8,2.2):1)
       }
-      tone.color.set(locked?.q===1?'#4ee08a':locked?'#ffbb58':'#7ff5e2')
+      tone.color.set(tint)
       frame.rotation.set(0,heading(p.s),clamp(-p.vu*.012,-.3,.3)+(locked?.q===1?time.value:0))
-    }
+    })
     sound.engine(flying&&!m?.paused&&!space&&m?.phase!=='over'?clamp(p.vs/CRUISE,.35,2)*(state.board?.6:1):0)
   }
   function poseShip(dt,flying,space){
@@ -1182,7 +1219,7 @@ export function createFlight(kit){
   /* Camera */
 
   const eye = new T.Vector3(), look = new T.Vector3()
-  const seat = {u:0,h:0,roll:0,fresh:true}
+  const seat = {u:0,h:0,roll:0,rise:0,fresh:true}
   /** Puts the camera behind the glider. Returns the wanted angle of view. */
   function camera(dt,first,tilt,swing){
     const c = state.cine, m = mission()
@@ -1226,11 +1263,14 @@ export function createFlight(kit){
     seat.u = ease(seat.u,p.u*.8,6.5,dt)
     seat.h = ease(seat.h,p.h,6.5,dt)
     seat.roll = ease(seat.roll,quietly()?0:clamp(-p.vu*.0062,-.17,.17),5,dt)
-    const back = 8.4+speed*1.6-(boarding?1.4:0)
+    // On the slow way to the ports the camera rises, so the glider does not hide them.
+    const wall = reading()
+    seat.rise = ease(seat.rise,wall?smooth((wall.left-9)/14)*clamp((32-p.vs)/12,0,1):0,1.8,dt)
+    const back = 8.4+speed*1.6-(boarding?1.4:0)+seat.rise*2.8
     const sweep = boarding?Math.sin(clamp(state.boardAt/1.7,0,1)*Math.PI)*3.6:0
-    at(p.s-back*Math.cos(swing),clamp(seat.u+sweep+Math.sin(swing)*-back,-side-1,side+1),clamp(seat.h*.86+3.1-tilt,1.2,high+3.5),lens.position)
+    at(p.s-back*Math.cos(swing),clamp(seat.u+sweep+Math.sin(swing)*-back,-side-1,side+1),clamp(seat.h*.86+3.1+seat.rise*3.2-tilt,1.2,high+3.5),lens.position)
     lens.up.set(Math.sin(-seat.roll),Math.cos(seat.roll),0)
-    at(p.s+22,mix(p.u,seat.u,.45)+p.vu*.05,mix(p.h,seat.h,.5)*.92+.9+tilt*2,look)
+    at(p.s+22+seat.rise*18,mix(p.u,seat.u,.45)+p.vu*.05,mix(p.h,seat.h,.5)*.92+.9+tilt*2,look)
     lens.lookAt(look)
     jolt(1)
     // The view narrows on the port that the target computer holds.
@@ -1265,11 +1305,11 @@ export function createFlight(kit){
     const q = clamp(1-left/(stop.at-stop.from),0,1)
     g.fillRect(12,28,(w-24)*q,3)
     stop.doors.forEach((door,k)=>{
-      const locked = state.lock?.k===k, tone = door.denied?'#ff6a5c':locked?'#4ee08a':'#ffbb58'
+      const locked = state.lock?.k===k, ahead = locked||state.ahead===k, tone = door.denied?'#ff6a5c':locked?'#4ee08a':'#ffbb58'
       const dw = (core?11.4:door.w)*scale, dh = (core?8:door.t)*scale
       g.strokeStyle = tone
-      g.fillStyle = locked?`rgba(78,224,138,${.15+.45*state.lock.q})`:'#ffbb5814'
-      g.lineWidth = locked?4:2
+      g.fillStyle = locked?`rgba(78,224,138,${.15+.45*state.lock.q})`:ahead?'#ffbb5855':'#ffbb5814'
+      g.lineWidth = ahead?4:2
       g.fillRect(x(door.u)-dw/2,y(door.h)-dh/2,dw,dh)
       g.strokeRect(x(door.u)-dw/2,y(door.h)-dh/2,dw,dh)
       const [kind,...rest] = door.label.split(' ')
