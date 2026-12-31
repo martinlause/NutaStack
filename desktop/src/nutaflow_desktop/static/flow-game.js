@@ -1206,7 +1206,7 @@ export function createGame(page){
     const last = stops[foot-1]
     pad = foot===count?null:{s:foot*PITCH,x:bendAt(foot),y:clamp(last.level+(kinds[(foot-1)%kinds.length]==='gap'?-1:1),1,12)}
     layWay(pad?flight.plan(stops,foot,pad):[])
-    if(real) trench.zone('steel',true)
+    if(real) trench.zone('start',true)
     stops.slice(0,foot).forEach((stop,i)=>{
       const from = stop.at+FLAT
       const kind = i===stops.length-1?'none':kinds[i%kinds.length]
@@ -1565,7 +1565,7 @@ export function createGame(page){
     flight.clear()
     flight.state.parked = null
     trench.space(false)
-    trench.zone('steel',true)
+    trench.zone('start',true)
     radio('')
     $('gameStory').hidden = true
     document.body.classList.remove('mission')
@@ -1653,7 +1653,7 @@ export function createGame(page){
   function showWorld(){
     for(const mesh of calm) mesh.visible = !real
     trench.show(real)
-    if(real){ trench.zone('steel',true); return }
+    if(real){ trench.zone('start',true); return }
     fogUniforms.fogColor.value.set('#0b0e10')
     fogUniforms.fogNear.value = 38
     fogUniforms.fogFar.value = 190
@@ -1718,7 +1718,7 @@ export function createGame(page){
     mission.phase = 'count'
     $('gameStory').hidden = true
     trench.space(false)
-    trench.zone('steel',true)
+    trench.zone('start',true)
     flash()
     sound.tick(false)
     $('scene').focus({preventScroll:true})
@@ -2358,7 +2358,7 @@ export function createGame(page){
     get stops(){return stops},
     player,
     pace:pace_,dash,slam,
-    startMission,pause,leave,flight,drawSound,toggleSound,
+    startMission,pause,leave,flight,trench,drawSound,toggleSound,
     get soundOn(){return sound.on},
     quiet(){ sound.engine(0) },
     stop(){ keys.clear(); last = 0 },
@@ -2371,7 +2371,7 @@ export function createGame(page){
         panel(null)
         $('gameStory').hidden = true
         trench.space(false)
-        trench.zone('steel',true)
+        trench.zone('start',true)
         radio('')
       }
       player.fly = false

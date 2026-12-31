@@ -25,7 +25,8 @@ export const SHIFTS = [
     talk:['Die ganze Stadt ist dunkel. Jede Firewall, die du schaffst, bringt ein Viertel zurück. Irgendwo da draußen wartet der Zero-Day.','The whole city is dark. Every firewall you pass brings a quarter back. The zero-day is waiting out there somewhere.']}
 ]
 
-const read = key => { try { return JSON.parse(localStorage.getItem(key))||{} } catch { return {} } }
+const kept = {}   // where storage is disabled the stars last as long as the page
+const read = key => { try { return JSON.parse(localStorage.getItem(key))||kept[key]||{} } catch { return kept[key]||{} } }
 /** What somebody has reached in the levels of a game: {key: {score, stars, rank}}. It stays in this browser. */
 export function createProgress(key){
   return {
@@ -34,6 +35,7 @@ export function createProgress(key){
     note(name,{score,stars=0,rank=''}){
       const all = read(key), old = all[name]||{score:0,stars:0,rank:''}, record = score>old.score
       all[name] = {score:Math.max(score,old.score),stars:Math.max(stars,old.stars),rank:record?rank:old.rank}
+      kept[key] = all
       try { localStorage.setItem(key,JSON.stringify(all)) } catch { /* Storage can be disabled. */ }
       return record
     },

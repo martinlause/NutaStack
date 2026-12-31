@@ -26,7 +26,6 @@ const SOCKETS = [[-13.5,11],[0,27],[13.5,11]]
 const PLANS = [[],['start'],['start','tunnel'],['start','guns','tunnel'],['start','beams','bugs','tunnel'],
   ['start','beams','guns','tunnel','rush'],['start','beams','guns','bugs','tunnel','rush']]
 const LENGTHS = {start:330,beams:390,guns:360,bugs:380,tunnel:470,rush:420,core:760}
-const ZONE = {start:'steel',beams:'ice',guns:'amber',bugs:'steel',tunnel:'tunnel',rush:'toxic',core:'core'}
 
 const clamp = (v,lo,hi) => Math.max(lo,Math.min(v,hi))
 const smooth = v => { v = clamp(v,0,1); return v*v*(3-2*v) }
@@ -79,7 +78,7 @@ export function createFlight(kit){
       let pattern = Math.floor(Math.random()*PATTERNS.length)
       if(pattern===last) pattern = (pattern+1)%PATTERNS.length
       last = pattern
-      Object.assign(stop,{at:goal,x,level:y,kind:core?'core':'fly',leg:kind,from:s,zone:ZONE[kind],things:[],guns:[],waves:[],bits:[],bugs:[],told:false,hunt:0})
+      Object.assign(stop,{at:goal,x,level:y,kind:core?'core':'fly',leg:kind,from:s,zone:kind,things:[],guns:[],waves:[],bits:[],bugs:[],told:false,hunt:0})
       stop.doors.forEach((door,k)=>{
         const [u,h] = (core?SOCKETS:PATTERNS[pattern])[k]
         Object.assign(door,{u,h,w:DOOR_W,t:DOOR_H})
