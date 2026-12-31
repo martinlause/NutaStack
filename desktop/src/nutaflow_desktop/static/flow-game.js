@@ -1200,6 +1200,7 @@ export function createGame(page){
     chooser.hide()
     episode = EPISODES.find(e=>e.key===key)||episode
     if(real) trench.settle(episode.world)
+    hud.style.setProperty('--tone',real?episode.tone:'#ffbb58')
     const questions = questionsOf()
     if(!questions.length){
       toast(t('Für diese Auswahl gibt es keine Ports zum Abfragen.','This selection has no ports to ask for.'),RED)
@@ -1630,6 +1631,7 @@ export function createGame(page){
     </div>
     <div id="gameRadio" aria-live="polite"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#ziggy"/></svg><p></p></div>
     <svg hidden><g id="packet"><path d="M16 9V4" stroke="#8b979d" stroke-width="2"/><circle cx="16" cy="4" r="2.4" fill="#4ee08a"/><rect x="4" y="9" width="24" height="20" rx="5" fill="#e9edee"/><rect x="7.5" y="13" width="17" height="10" rx="3" fill="#14181a"/><path d="M12.5 16v4M19.5 16v4" stroke="#7ff5e2" stroke-width="2.6"/></g></svg>
+    <div id="gameDuel" hidden><b></b><span aria-hidden="true"></span></div>
     <div id="gameToast" aria-live="polite"><b></b><span></span></div>
     <section id="gameGuide" hidden>
       <header><svg viewBox="0 0 32 32" aria-hidden="true"><g id="ziggy"><rect x="5" y="12" width="22" height="17" rx="4" fill="#c25a41"/><path d="M5 21h22M12 25v4M20 25v4" stroke="#8f3627"/><path d="M4 13a12 9 0 0 1 24 0z" fill="#ffbb58"/><circle cx="12" cy="17" r="2.4" fill="#fff"/><circle cx="20" cy="17" r="2.4" fill="#fff"/><circle cx="12.5" cy="17.3" r="1.1"/><circle cx="19.5" cy="17.3" r="1.1"/></g></svg>
@@ -1721,7 +1723,7 @@ export function createGame(page){
   }
   // The story before the first run. Any key skips it.
   const told = new Set(), STORY = 21
-  const chooser = createChooser({host:hud,t,levels:EPISODES,progress,pictures:'levels',run:key=>play(key),closed(){ $('scene').focus({preventScroll:true}) }})
+  const chooser = createChooser({host:hud,t,levels:EPISODES,progress,pictures:'levels',run:key=>play(key),closed(){ document.body.classList.remove('choosing'); $('scene').focus({preventScroll:true}) }})
   const begin = () => real?choose():startMission()
   /** Shows all episodes. */
   function choose(){
@@ -1729,6 +1731,7 @@ export function createGame(page){
     sound.wake()
     keys.clear()
     hush()
+    document.body.classList.add('choosing')
     chooser.show('Real Game Mode',t('Fünf Episoden, fünf Welten. Erst zu Fuß über die Firewalls, dann mit dem Gleiter durch den Kanal bis zum Core.','Five episodes, five worlds. First across the firewalls on foot, then through the trench to the core in the glider.'),
       [[t('Frei erkunden','Explore freely'),()=>{}]])
   }
@@ -1852,6 +1855,7 @@ export function createGame(page){
     }))
     shownTtl = null
   }
+  let shownDuel = ''
   function tickDisplay(){
     // Nothing covers the finale.
     document.body.classList.toggle('finale',flight.showing)
@@ -1860,9 +1864,19 @@ export function createGame(page){
     if(ttl!==shownTtl){
       shownTtl = ttl
       part('#gameTtl b').textContent = ttl
+      $('gameTtl').style.setProperty('--left',clamp(ttl/(player.fly?255:rules().ttl),0,1))
       $('gameTtl').classList.toggle('low',ttl<=10)
     }
     if(player.fly&&!flight.showing) flight.drawComputer($('gameComputer'))
+    const duel = player.fly&&mission.phase==='run'?flight.duel:null, line = duel?duel.name+duel.pips.map(Number).join(''):''
+    if(line!==shownDuel){
+      shownDuel = line
+      $('gameDuel').hidden = !duel
+      if(duel){
+        part('#gameDuel b').textContent = duel.name
+        part('#gameDuel span').replaceChildren(...duel.pips.map(on=>{ const pip = document.createElement('i'); pip.classList.toggle('off',!on); return pip }))
+      }
+    }
     const count = mission.phase==='count'?String(Math.ceil(mission.count/.8)):mission.elapsed<.7?t('Los!','Go!'):''
     if($('gameCount').textContent!==count) $('gameCount').textContent = count
   }

@@ -90,7 +90,7 @@ export function createFlight(kit){
   }
   // A walker stands with its legs in the trench and steps from side to side. Its front and hind legs are two obstacles.
   const walker = (s,phase) => {
-    const shift = now => Math.sin(now*.62+phase)*3.4, legs = q => ({s:s+q,moving:true,legs:true,boxes:now=>[-1,1].map(k=>[shift(now)+k*7.4,15,3.6,32])})
+    const shift = now => Math.sin(now*.62+phase)*3.4, legs = q => ({s:s+q,moving:true,legs:true,boxes:now=>[-1,1].map(k=>[shift(now)+k*6.8,15,3.2,32])})
     return [{...legs(-8.4),way:[0,8],walker:{shift,phase}},legs(8.4)]
   }
   // Obstacles as boxes [u, h, width, height]. Coins mark a safe way past them.
@@ -144,7 +144,7 @@ export function createFlight(kit){
       add(pillar(spot(.31),side),pillar(spot(.7),-side))
       stop.race = true
     }
-    if(kind==='clones'){ for(let k=0;k<5;k++) wave(k*.2,5,'grid'); add(pillar(spot(.5),0)) }
+    if(kind==='clones'){ for(let k=0;k<4;k++) wave(k*.25,8,'grid'); add(pillar(spot(.5),0)) }
     if(kind==='worm'){ stop.worm = {s:spot(.02),done:false}; for(let k=0;k<9;k++) line.push([spot(.05+k*.11),Math.sin(k*1.2)*8*side,11+Math.sin(k*.9)*5]) }
     if(kind==='core'){
       // First the cannons. When they fall silent, a bug is on the glider's tail.
@@ -326,9 +326,12 @@ export function createFlight(kit){
     mesh.scale.setScalar(1.55)
     // A clone: a white box with a dark visor. All of them are the same, that is the problem.
     const shapes = [...mesh.children], clone = new T.Group()
-    box(clone,metal('#e6ebef',.35,.15),0,.6,0,1.15,1.05,1); box(clone,metal('#11151a',.3,.4),0,.72,.5,.86,.2,.08); box(clone,metal('#11151a',.3,.4),0,.46,.5,.2,.44,.08)
-    box(clone,lamp('#ff4fa0',2),0,.72,.555,.5,.05,.02); box(clone,metal('#8b97a3',.4,.5),0,1.22,0,.28,.24,1.04)
+    box(clone,metal('#e6ebef',.35,.15),0,.6,0,1.15,1.05,1); box(clone,metal('#11151a',.3,.4),0,.58,.5,.98,.82,.06); box(clone,lamp('#ff4fa0',2.2),0,.76,.55,.8,.15,.05); box(clone,lamp('#ff4fa0',2.2),0,.46,.55,.15,.46,.05)
+    const shine = new T.Sprite(new T.SpriteMaterial({map:glow,color:'#ff4fa0',transparent:true,opacity:.42,depthWrite:false,blending:T.AdditiveBlending}))
+    shine.position.y = .5; shine.scale.setScalar(4.2); clone.add(shine)
+    box(clone,metal('#8b97a3',.4,.5),0,1.22,0,.28,.24,1.04)
     for(const side of [-1,1]){ box(clone,metal('#aeb8c2',.4,.3),side*.72,.5,-.1,.26,.5,1.1); box(clone,lamp('#39d8ff',2.2),side*.72,.5,-.68,.18,.18,.06) }
+    clone.scale.setScalar(1.35)
     clone.visible = false
     mesh.add(clone)
     mesh.visible = false
@@ -337,14 +340,15 @@ export function createFlight(kit){
   })
   function release(wave){
     const middle = (Math.random()-.5)*8, h = 8+Math.random()*6
+    const free = bugs.filter(b=>!b.on)
     for(let k=0;k<wave.size;k++){
-      const bug = bugs.find(b=>!b.on)
+      const bug = free[k]
       if(!bug) return
-      const row = Math.ceil(k/2)*(k%2?1:-1), grid = wave.form==='grid'
+      const grid = wave.form==='grid', row = grid?k%4-1.5:Math.ceil(k/2)*(k%2?1:-1)
       bug.clone.visible = grid
       for(const part of bug.shapes) part.visible = !grid
-      Object.assign(bug,{on:true,age:0,out:0,face:0,form:wave.form,slot:row,middle,base:h,far:wave.form==='vee'?170+Math.abs(row)*9:150+k*16,
-        s:p.s+170,u:middle,h:30,vs:0,vu:0,shot:1.2+k*.5,mile:p.s})
+      Object.assign(bug,{on:true,age:0,out:0,face:0,form:wave.form,slot:row,middle,base:grid?5+(k>>2)*4.6:h,far:wave.form==='vee'?170+Math.abs(row)*9:150+k*16,
+        s:p.s+170,u:middle,h:30,vs:0,vu:0,shot:1.2+(grid?k*7%8:k)*.5,mile:p.s})
     }
   }
   function moveBugs(dt,fighting,pace=1,leave=false){
@@ -354,19 +358,19 @@ export function createFlight(kit){
       const before = bug.u
       // A swarm lets the glider come close, stays ahead for a while and climbs away. Nobody disturbs the reading in
       // front of a firewall.
-      const grid = bug.form==='grid', drop = smooth(bug.age/1.4), stay = grid?36:bug.form==='vee'?34+Math.abs(bug.slot)*4:30+(bug.slot+3)*7
+      const grid = bug.form==='grid', drop = smooth(bug.age/1.4), stay = grid?31:bug.form==='vee'?34+Math.abs(bug.slot)*4:30+(bug.slot+3)*7
       if(bug.age>8.5||leave&&drop===1) bug.out += dt
       const gone = bug.out>0
       bug.far = gone?bug.far+dt*60:ease(bug.far,stay,.95,dt)
       const sway = Math.sin(bug.age*1.5+(bug.form==='line'?bug.slot*.8:0))
-      bug.u = clamp(bug.middle*(grid?.4:1)+sway*(grid?3:6.5)+bug.slot*(bug.form==='vee'?2.9:grid?3.6:.4),-11.5,11.5)
-      bug.h = mix(34,clamp(bug.base+Math.sin(bug.age*2.1+bug.slot)*2.6+(bug.form==='vee'?Math.abs(bug.slot)*.8:0),2.5,20),drop)+bug.out*16
+      bug.u = clamp(bug.middle*(grid?.4:1)+sway*(grid?2.4:6.5)+bug.slot*(bug.form==='vee'?2.9:grid?4.7:.4),-11.5,11.5)
+      bug.h = mix(34,clamp(bug.base+Math.sin(bug.age*2.1+(grid?0:bug.slot))*(grid?1.6:2.6)+(bug.form==='vee'?Math.abs(bug.slot)*.8:0),2.5,20),drop)+bug.out*16
       bug.s = p.s+bug.far
       bug.vs = p.vs
       bug.vu = (bug.u-before)/dt
       if(bug.out>2){ bug.on = false; continue }
       bug.shot -= dt*pace
-      if(fighting&&!gone&&drop===1&&bug.shot<0&&bug.far>18){ bug.shot = 1.7+Math.random()*1.3; spit(bug.s,bug.u,bug.h) }
+      if(fighting&&!gone&&drop===1&&bug.shot<0&&bug.far>18){ bug.shot = (grid?3.6:1.7)+Math.random()*1.3; spit(bug.s,bug.u,bug.h) }
       if(Math.abs(bug.far)<2&&Math.hypot(bug.u-p.u,bug.h-p.h)<2.1){ squash(bug); hurt('crash') }
     }
   }
@@ -408,7 +412,7 @@ export function createFlight(kit){
     worm.node.visible = false
   }
   function wake(){
-    Object.assign(worm,{on:true,t:0,out:0,shot:2.4,far:150,left:SEGMENTS})
+    Object.assign(worm,{on:true,t:0,out:0,shot:2.4,far:85,left:SEGMENTS})
     for(const part of worm.parts) part.on = true
     sound.blast(.8)
     state.shake = 1.1
@@ -418,14 +422,14 @@ export function createFlight(kit){
     if(!worm.on) return
     worm.t += dt
     if(leave||worm.t>26) worm.out += dt
-    worm.far = worm.out?worm.far+dt*70*worm.out:ease(worm.far,30+Math.sin(worm.t*.7)*6,1.1,dt)
+    worm.far = worm.out?worm.far+dt*70*worm.out:ease(worm.far,23+Math.sin(worm.t*.7)*5,2,dt)
     const wild = 1+(SEGMENTS-worm.left)/SEGMENTS*.7, rise = smooth(worm.t/1.6)
     let n = 0
     for(const part of worm.parts){
       if(!part.on) continue
       // Every segment follows the head a moment later. The curve leads out of the floor and back into it.
       const q = worm.t*1.05*wild-n*.215, before = part.u
-      part.s = p.s+worm.far+n*3.5
+      part.s = p.s+worm.far+n*4.3
       part.u = Math.sin(q*1.13)*9.5+Math.sin(q*2.3)*1.8
       part.h = mix(-9,10.5+Math.sin(q*1.7+1)*9,rise)-Math.max(0,worm.out)**2*22
       part.vu = clamp((part.u-before)/Math.max(dt,.001),-30,30)
@@ -464,7 +468,7 @@ export function createFlight(kit){
       part.node.lookAt(front||at(p.s,p.u,p.h,spot))
       part.node.rotateZ(worm.t*.8+part.i*.5)
       const beat = 1+Math.sin(time.value*9-part.i*.7)*.07
-      part.node.scale.setScalar(beat)
+      part.node.scale.setScalar(beat*1.25)
       front = part.node.position
     }
   }
@@ -486,13 +490,14 @@ export function createFlight(kit){
     box(node,coat,0,0,1.6,1.5,.7,2.6); box(node,dark,0,.5,1.2,.9,.4,1); box(node,lamp('#7fd8ff',1.6),0,.62,.7,.7,.2,.06)
     node.visible = false
     root.add(node)
+    node.scale.setScalar(1.35)
     return {node,i,on:false,s:0,u:0,h:0,v:0,roll:0,passed:false}
   })
   let raced = null
   function startRace(stop){
     raced = stop
     stop.beaten = 0
-    rivals.forEach((r,i)=>Object.assign(r,{on:true,passed:false,s:p.s+26+i*17,u:(i-1)*6,h:7+i*4,v:p.vs+14,age:i}))
+    rivals.forEach((r,i)=>Object.assign(r,{on:true,passed:false,s:p.s+15+i*9,u:(i-1)*7,h:8+i*3.5,v:p.vs+4,age:i}))
     sound.boost()
   }
   function moveRace(dt,stop){
@@ -503,7 +508,7 @@ export function createFlight(kit){
       r.age += dt
       const gap = r.s-p.s
       // They keep close, so the race stays open until the glider has thrust.
-      const wish = over?120:clamp(OPEN[0]+18+r.i*3-gap*.16,24,OPEN[1]+20)
+      const wish = over?120:clamp(OPEN[0]+3+r.i*2-(gap-20)*.3,15,OPEN[1]+12)
       r.v = ease(r.v,wish,1.4,dt)
       r.s += r.v*dt
       const before = r.u
@@ -816,7 +821,7 @@ export function createFlight(kit){
       if(thing.legs){
         // The legs belong to a machine that stands above the trench.
         if(!thing.walker) return {hidden:true}
-        const beast = trench.makeWalker(43)
+        const beast = trench.makeWalker(38)
         beast.node.position.z = -8.4
         beast.node.rotation.y = 0
         holder.add(beast.node)
@@ -1087,7 +1092,7 @@ export function createFlight(kit){
     for(const shot of pings.items){
       if(shot.life<=0) continue
       for(const bug of bugs) if(bug.on&&Math.abs(bug.s-shot.s)<2.6&&Math.hypot(bug.u-shot.u,bug.h+.4-shot.h)<2.1){ shot.life = 0; squash(bug); break }
-      if(worm.on) for(const part of worm.parts) if(shot.life>0&&part.on&&Math.abs(part.s-shot.s)<3&&Math.hypot(part.u-shot.u,part.h-shot.h)<part.size+.9){ shot.life = 0; hitWorm(part) }
+      if(worm.on) for(const part of worm.parts) if(shot.life>0&&part.on&&Math.abs(part.s-shot.s)<3&&Math.hypot(part.u-shot.u,part.h-shot.h)<part.size*1.25+.9){ shot.life = 0; hitWorm(part) }
       if(shot.life<=0) continue
       for(const stop of close){
         for(const gun of stop.guns) if(gun.alive&&Math.abs(gun.s-shot.s)<2.8&&Math.hypot(gun.u-shot.u,gun.h-shot.h)<2.7){
@@ -1215,11 +1220,37 @@ export function createFlight(kit){
   const FLY = 1.25, HOLD = 1.35, FINALE = 6.4, ESCAPE = 3.8
   // The unfinished station burns from the inside, so the glider has to get out before the camera sees it from space.
   const away = () => FLY+HOLD+(state.escape?ESCAPE:0)
-  const blaze = Array.from({length:26},(_,i)=>{
-    const ball = new T.Sprite(new T.SpriteMaterial({map:glow,color:new T.Color(i%3?'#ff7a24':i%2?'#ffd27a':'#ff3a14').multiplyScalar(i%3?1.5:2.1),transparent:true,depthWrite:false,blending:T.AdditiveBlending}))
-    ball.visible = false
-    root.add(ball)
-    return {ball,u:Math.sin(i*2.4)*15,h:3+(i*7.3)%31,back:(i%7)*4.5,size:17+(i*5)%15,phase:i*1.7}
+  // Four sheets of fire, one behind the other. Together they look like one deep wall.
+  const blaze = Array.from({length:4},(_,i)=>{
+    const sheet = new T.Mesh(new T.PlaneGeometry(74,66),new T.ShaderMaterial({
+      uniforms:{time,grow:{value:0},layer:{value:i*7.3},deep:{value:i/3}},transparent:true,depthWrite:false,
+      vertexShader:'varying vec2 vP;void main(){vP=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader:`uniform float time,grow,layer,deep;varying vec2 vP;${NOISE}
+        void main(){
+          vec2 q=vP/33.;float r=length(q*vec2(1.,1.12));
+          // The clouds roll outwards from the middle. Two of them take turns, so nobody sees them start over.
+          float a=0.,b=0.;
+          for(int k=0;k<2;k++){
+            float turn=time*.55+layer*.31+float(k)*.5,f=fract(turn);
+            vec3 at=vec3(q*(3.4-f*2.),layer+floor(turn)*3.7+time*.35);
+            float one=clouds(at);
+            a+=one*(1.-abs(f*2.-1.));
+            b+=clouds(at*2.7+one*2.2)*(1.-abs(f*2.-1.));
+          }
+          float heat=a*.6+b*.6;
+          float body=smoothstep(.0,.16,heat+.45-r*(1.15-grow*.3));
+          float hot=smoothstep(.34,.98,heat+.22-r*.34);
+          vec3 c=mix(vec3(.02,.006,.003),vec3(.42,.045,.004),smoothstep(.0,.38,hot));
+          c=mix(c,vec3(1.1,.30,.025),smoothstep(.34,.72,hot));
+          c=mix(c,vec3(1.7,.95,.28),smoothstep(.76,1.,hot));
+          gl_FragColor=vec4(c,body*mix(.82,1.,deep));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`}))
+    sheet.visible = false
+    sheet.renderOrder = 5-i
+    root.add(sheet)
+    return {sheet,back:i*6.5,turn:i*1.3}
   })
   const lineAt = (stop,s) => {
     const k = stop.line.findIndex(q=>q[0]>s), next = stop.line[k<0?stop.line.length-1:k], last = stop.line[k<0?stop.line.length-1:Math.max(0,k-1)]
@@ -1254,13 +1285,13 @@ export function createFlight(kit){
   }
   function drawFire(){
     const c = state.cine, on = Boolean(c?.out&&!c.space), q = on?clamp((c.t-FLY-HOLD)/ESCAPE,0,1):0
-    for(const {ball,u,h,back,size,phase} of blaze){
-      ball.visible = on
+    for(const {sheet,back,turn} of blaze){
+      sheet.visible = on
       if(!on) continue
-      const beat = Math.sin(c.t*7+phase)
-      at(p.s+mix(46,15,smooth(q))+back+beat*2,u*(1+beat*.06),h+Math.cos(c.t*5+phase)*2,ball.position)
-      ball.scale.setScalar(size*(1+beat*.16)*(.8+q*.5))
-      ball.material.rotation = c.t*.6+phase
+      at(p.s+mix(42,13,smooth(q))+back,0,13,sheet.position)
+      sheet.rotation.set(0,heading(p.s),turn+c.t*.12*(back%2?1:-1))
+      sheet.scale.setScalar(.55+q*.6+back*.012)
+      sheet.material.uniforms.grow.value = q
     }
   }
   function cinema(dt){
@@ -1501,7 +1532,10 @@ export function createFlight(kit){
       const far = 206+smooth((f-1.4)/2.6)*26
       lens.position.set(Math.sin(turn)*far,40+c.t*2,Math.cos(turn)*far)
       lens.up.set(0,1,0)
-      lens.lookAt(0,4,0)
+      // The result stands on the right, so what has become of the Monolith moves to the left.
+      const aside = m?.phase==='over'&&lens.aspect>1.35?c.aside = ease(c.aside||0,1,2.2,dt):0
+      look.set(Math.cos(turn)*aside*52*lens.aspect/1.78,4,-Math.sin(turn)*aside*52*lens.aspect/1.78)
+      lens.lookAt(look)
       jolt(1.4)
       trench.burstMonolith(f)
       return 56
@@ -1617,6 +1651,14 @@ export function createFlight(kit){
     get clock(){return clock},
     get boarding(){return state.board>0},
     get showing(){return Boolean(state.cine)},
+    /** Who is in the way right now: {name, pips: [still there or not]}, or null */
+    get duel(){
+      if(state.cine) return null
+      if(worm.on) return {name:t('Wurm','Worm'),pips:worm.parts.map(part=>part.on)}
+      if(raced&&rivals.some(r=>r.on)) return {name:t(`Platz ${4-raced.beaten} von 4`,`Place ${4-raced.beaten} of 4`),pips:rivals.map(r=>!r.passed)}
+      const clones = bugs.filter(b=>b.on&&b.form==='grid').length
+      return clones?{name:t('Klone','Clones'),pips:Array.from({length:Math.max(8,clones)},(_,i)=>i<clones)}:null
+    },
     park(s){ state.parked = {s} },
     // Space, a click or the jump button
     trigger(){ if(!firePlug()) state.burstFire = .16 },

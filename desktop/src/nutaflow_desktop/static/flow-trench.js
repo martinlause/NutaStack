@@ -123,13 +123,14 @@ export function createTrench(kit){
             float layer=noise(vW*vec3(.10,.46,.10)),fine=noise(vW*vec3(.7,1.5,.7)),grit=noise(vW*3.1)*(1.-away);
             tone=.38+.75*layer+.35*fine+.22*grit;
             tone*=.72+.28*smoothstep(0.,.05,abs(noise(vW*vec3(.16,.42,.16)+9.)-.5));
-            n=normalize(vN+(vec3(noise(vW*vec3(.5,1.1,.5)),noise(vW*.55+7.),noise(vW*vec3(.5,1.1,.5)+13.))-.5)*.95);
+            vec3 w=vW*vec3(.62,1.3,.62),v=vW*2.7;
+            n=normalize(vN+(vec3(noise(w),noise(w+7.),noise(w+13.))-.5)*.5+(vec3(noise(v),noise(v+7.),noise(v+13.))-.5)*.62*(1.-away));
           }else if(kind>.82&&city<.5){
             float s=abs(fract(p.y*2.4)-.5)*2.;
             tone*=mix(mix(.4,1.,smoothstep(.3,.6,s)),.7,smoothstep(.04,.16,px));
           }else if(kind<.15+city*.62){
             vec2 w=p*mix(vec2(1.5,1.9),vec2(1.1,1.25),city), f=abs(fract(w)-.5);
-            float on=step(.5+city*.14,hash(floor(w)+seed))*step(.2,edge);
+            float on=step(.5+city*(.2+.14*step(.6,vN.y)),hash(floor(w)+seed))*step(.2,edge);
             float shape=mix(smoothstep(.36,.3,f.x)*smoothstep(.26,.2,f.y),.26,smoothstep(.1,.36,px));
             on=mix(on,.5,smoothstep(.16,.45,px));
             vec3 tint=hash(id+9.)>.45?vec3(1.,.8,.52):city>.5&&hash(id+4.)>.5?second:accent;
@@ -141,7 +142,7 @@ export function createTrench(kit){
           base=mix(base,vec3(.46,.155,.07)*(.6+.5*tone),raw);
           if(rock>.5){
             base=mix(albedo,albedo2,smoothstep(.35,.72,noise(vec3(vW.x*.02,vW.y*.33+noise(vW*.05)*3.,vW.z*.02))))*tone;
-            base=mix(base,capCol*(.8+.3*noise(vW*1.4)),cap*smoothstep(.34,.62,n.y));
+            base=mix(base,capCol*(.8+.3*noise(vW*1.4)),cap*smoothstep(.47,.57,vN.y+(n.y-vN.y)*.55+(noise(vW*.8)-.5)*.3));
           }
           #ifdef HAZARD
             float bar=smoothstep(.5-px,.5+px,abs(fract((p.x+p.y)*.42)-.5)*2.);
@@ -186,6 +187,7 @@ export function createTrench(kit){
     })
   }
   const plain = panelMaterial('PLAIN'), hazard = panelMaterial('HAZARD'), steel = panelMaterial('PLAIN',hull), plates = panelMaterial('CRATE',hull)
+  const armour = panelMaterial('PLAIN',{...hull,albedo:{value:new T.Color(.30,.33,.37)},albedo2:{value:new T.Color(.30,.33,.37)}})
   let world = WORLDS.monolith
 
   /* Walls, floor and roof */
@@ -841,7 +843,7 @@ export function createTrench(kit){
 
   /** A carrier of backups on four legs, `tall` metres to its back. Returns the group and its legs. */
   function makeWalker(tall){
-    const node = new T.Group(), k = tall/24, coat = metal('#aab4bc',.62,.25), dark = metal('#3a434b',.6,.4), legs = []
+    const node = new T.Group(), k = tall/24, coat = armour, dark = metal('#3a434b',.6,.4), legs = []
     const add = (into,material,...at) => box(into,material,...at.map(v=>v*k))
     const body = new T.Group()
     node.add(body)

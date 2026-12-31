@@ -9,7 +9,7 @@ body.loading #gameLoading{display:grid;place-content:center;position:absolute;in
 .tools .play{display:none}
 body.walk.game .tools .play:not([hidden]){display:block}
 body.walk.game #speed,body.walk.game #simulation{visibility:hidden;width:0;padding:0;border:0;margin:0;min-width:0}
-#gameCard{position:absolute;left:14px;top:12px;display:grid;gap:6px;max-width:min(400px,46%);padding:10px 13px;background:var(--glass);border:1px solid var(--line);border-radius:6px}
+#gameCard{position:absolute;left:14px;top:12px;display:grid;gap:6px;max-width:min(400px,46%);padding:11px 14px;background:linear-gradient(180deg,#141a1fee,#0a0e12ee);border:1px solid #ffffff1c;border-top:2px solid var(--tone,#ffbb58);border-radius:9px;box-shadow:0 10px 30px #0007}
 .game-route{font-weight:650;font-size:15px;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .game-ask{color:#a4acb0;font-size:13px}
 .game-ports{display:flex;flex-wrap:wrap;gap:4px;font:600 12px "Red Hat Mono",ui-monospace,monospace}
@@ -19,26 +19,39 @@ body.walk.game #speed,body.walk.game #simulation{visibility:hidden;width:0;paddi
 .game-ports .denied{color:#ff8478;border-color:#7c332c;text-decoration:line-through}
 #missionStart{justify-self:start;margin-top:3px;padding:8px 14px;font-weight:650;color:#101314;background:#ffbb58;border:0;border-radius:6px}
 #missionStart:hover{background:#ffcb7c}
-#gameStats{display:none;position:absolute;left:14px;bottom:14px;align-items:center;gap:18px;padding:8px 16px;background:var(--glass);border:1px solid var(--line);border-radius:6px;font-variant-numeric:tabular-nums}
+#gameStats{display:none;position:absolute;left:14px;bottom:14px;align-items:stretch;overflow:hidden;background:linear-gradient(180deg,#141a1fee,#0a0e12ee);border:1px solid #ffffff1c;border-left:3px solid var(--tone,#ffbb58);border-radius:9px;box-shadow:0 10px 30px #0007;font-variant-numeric:tabular-nums}
+#gameStats>span{position:relative;display:flex;align-items:center;padding:11px 16px}
+#gameStats>span+span{border-left:1px solid #ffffff14}
 #gameStats b{font:700 22px/1 "Red Hat Mono",ui-monospace,monospace}
 #gameStats i{font-style:normal}
 #gameTtl i{font-size:12px;color:#a4acb0;margin-right:6px}
 #gameTtl.low b{color:#ff6a5c}
 #gameScore i{color:#ffbb58;font-weight:700;margin-left:6px}
-#gameShields,#gameDots{display:flex;gap:4px}
+#gameTtl{min-width:92px}
+#gameTtl::after{content:"";position:absolute;left:0;bottom:0;width:100%;height:3px;background:var(--tone,#ffbb58);transform-origin:0 50%;transform:scaleX(var(--left,1));transition:transform .4s}
+#gameTtl.low::after{background:#ff6a5c}
+#gameShields,#gameDots{gap:4px}
+#gameDuel{position:absolute;left:50%;top:14px;transform:translateX(-50%);display:flex;align-items:center;gap:13px;padding:8px 15px;background:linear-gradient(180deg,#141a1fee,#0a0e12ee);border:1px solid #ffffff1c;border-bottom:2px solid var(--tone);border-radius:9px;box-shadow:0 10px 30px #0007}
+#gameDuel[hidden]{display:none}
+#gameDuel b{font:700 15px "Red Hat Mono",ui-monospace,monospace;white-space:nowrap}
+#gameDuel span{display:flex;gap:4px}
+#gameDuel i{width:13px;height:9px;background:var(--tone);transform:skewX(-18deg);transition:background .2s}
+#gameDuel .off{background:#3a4246}
+@media(max-width:900px){#gameDuel{top:auto;bottom:112px}}
 #gameShields i{width:15px;height:18px;background:#7fd8ff;clip-path:polygon(50% 0,100% 16%,94% 66%,50% 100%,6% 66%,0 16%)}
 #gameShields .off{background:#3a4246}
 #gameDots i{width:9px;height:9px;border-radius:2px;background:#3a4246}
 #gameDots .now{background:#eef1f1}
 #gameDots .right{background:#4ee08a}
 #gameDots .late{background:#ffbb58}
-#gameToast{position:absolute;left:50%;bottom:12px;z-index:2;transform:translate(-50%,8px);display:grid;justify-items:center;gap:3px;max-width:80%;text-align:center;padding:9px 18px;background:#0f1214;border:1px solid var(--tone,#fff);border-radius:6px;opacity:0;transition:opacity .2s,transform .2s}
+#gameToast{position:absolute;left:50%;bottom:12px;z-index:2;transform:translate(-50%,8px);display:grid;justify-items:center;gap:3px;max-width:80%;text-align:center;padding:9px 18px;background:linear-gradient(180deg,#141a1ff5,#0a0e12f5);border:1px solid #ffffff1c;border-bottom:2px solid var(--tone,#fff);border-radius:9px;box-shadow:0 10px 30px #0007;opacity:0;transition:opacity .2s,transform .2s}
 #gameToast.on{opacity:1;transform:translate(-50%,0)}
 #gameToast b{color:var(--tone);font:700 17px "Red Hat Mono",ui-monospace,monospace}
 #gameToast span{font-size:13px;color:#c6ced1}
 #gameToast span:empty{display:none}
 #gameCount{position:absolute;inset:0;display:grid;place-content:center;font:700 min(20vh,120px)/1 "Red Hat Mono",ui-monospace,monospace;text-shadow:0 2px 20px #000}
 #gamePanel{position:absolute;inset:0;margin:auto;width:min(560px,94%);height:fit-content;max-height:94%;display:flex;flex-direction:column;background:#15191b;border:1px solid var(--line);border-radius:8px;pointer-events:auto;overflow:hidden}
+@media(min-aspect-ratio:27/20){body.finale #gamePanel{width:min(500px,44%);margin:auto 5% auto auto;background:#10151af0;box-shadow:0 30px 80px #000a}body.finale #gameToast{display:none}}
 #gamePanel>div{padding:18px 20px 4px;overflow:auto;overscroll-behavior:contain}
 #gamePanel h2{margin:0 0 4px;font-size:22px}
 #gamePanel div p{margin:0 0 10px;color:#a4acb0}
@@ -62,8 +75,8 @@ body.mission #tour{justify-content:end}
 body.full :is(#products,.toolbar,.portline,footer,#panel){display:none!important}
 #mapStops .seen::before{color:#4ee08a;content:"✓"}
 @media(max-width:900px){
- #gameStats{gap:12px;padding:7px 11px}
- #gameDots{display:none}
+ #gameStats>span{padding:8px 11px}
+ #gameStats>#gameDots{display:none}
  #gameCard{top:52px}
 }
 @media(max-width:540px){
@@ -116,10 +129,10 @@ main:has(#gameToast.on) #instructions{visibility:hidden}
 body.mission.flying #gameComputer{display:block}
 body.mission.flying #gameCard{width:270px;max-width:none;box-sizing:content-box}
 body.mission.flying .game-ask{display:none}
-body.flying #gameToast{top:58px;bottom:auto}
-body.finale :is(#gameCard,#gameStats,#tour){opacity:0;transition:opacity .3s}
+body.flying #gameToast{top:66px;bottom:auto}
+body.finale :is(#gameDuel,#gameCard,#gameStats,#tour){opacity:0;transition:opacity .3s}
 body.finale #gameRadio{bottom:14px}
-#gameRadio{position:absolute;left:14px;bottom:68px;display:flex;align-items:center;gap:11px;max-width:min(430px,60%);padding:7px 14px 7px 9px;background:var(--glass);border:1px solid #c25a41;border-radius:8px;opacity:0;transform:translateX(-12px);transition:opacity .2s,transform .2s}
+#gameRadio{position:absolute;left:14px;bottom:68px;display:flex;align-items:center;gap:11px;max-width:min(430px,60%);padding:7px 14px 7px 9px;background:linear-gradient(180deg,#141a1fee,#0a0e12ee);border:1px solid #ffffff1c;border-left:3px solid #c25a41;border-radius:9px;box-shadow:0 10px 30px #0007;opacity:0;transform:translateX(-12px);transition:opacity .2s,transform .2s}
 #gameRadio.on{opacity:1;transform:none}
 #gameRadio svg{width:38px;height:38px;flex:none}
 #gameRadio p{margin:0;font-size:14px;line-height:1.35}
