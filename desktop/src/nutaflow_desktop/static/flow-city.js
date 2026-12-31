@@ -26,7 +26,7 @@ const NOISE = `
   float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
     return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
   float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*noise(p);p=p*2.03+17.;a*=.5;}return s;}`
-const LIGHTS = `${NOISE}
+export const LIGHTS = `${NOISE}
   uniform float time,flash,power,beam,wet; uniform vec3 carPos,carDir,glow,sirenColor,moon; uniform vec4 siren;
   uniform sampler2D plan,soil;
   vec2 spot(vec3 w){return w.xz/920.+.5;}
@@ -50,7 +50,7 @@ const LIGHTS = `${NOISE}
     vec3 h=mix(vec3(.022,.036,.062),vec3(.092,.064,.048),low*.75)*(1.+flash*2.5);
     return mix(c,h,f);
   }`
-const END = `
+export const END = `
   #include <tonemapping_fragment>
   #include <colorspace_fragment>`
 
@@ -606,7 +606,65 @@ export function createCity(scene){
       }
     })
   }
-  scene.add(masonry(boxes),masonry(roofs,pyramid))
+  /* The city in blocks. What the camera does not see, and small parts far away, cost nothing. */
+
+  const BLOCK = 130, blocks = new Map()
+  {
+    const blockOf = (x,z) => { const key = Math.floor(x/BLOCK)*100+Math.floor(z/BLOCK); if(!blocks.has(key)) blocks.set(key,{lists:[[],[],[],[]],meshes:[],x:0,z:0,far:0}); return blocks.get(key) }
+    // Posts, pinnacles and ledges only count from close by.
+    boxes.forEach(p=>blockOf(p[0],p[2]).lists[Math.min(p[3],p[5])<1.8||p[4]<1.4?1:0].push(p))
+    roofs.forEach(p=>blockOf(p[0],p[2]).lists[p[3]<3?3:2].push(p))
+    for(const block of blocks.values()){
+      const all = block.lists.flat()
+      block.x = all.reduce((sum,p)=>sum+p[0],0)/all.length; block.z = all.reduce((sum,p)=>sum+p[2],0)/all.length
+      block.far = Math.max(...all.map(p=>Math.hypot(p[0]-block.x,p[2]-block.z)))
+      block.meshes = block.lists.map((list,k)=>{
+        if(!list.length) return null
+        const mesh = masonry(list,k>1?pyramid:unit)
+        mesh.computeBoundingSphere()
+        mesh.frustumCulled = true
+        scene.add(mesh)
+        return mesh
+      })
+      delete block.lists
+    }
+  }
+  /** Copies of a shape, spread over the blocks as small parts. They keep their numbers for whoever wants to move one. */
+  function spread(shape,material,list){
+    const sets = new Map(), at = []
+    list.forEach((p,i)=>{
+      let near = null, far = 1e9
+      for(const block of blocks.values()){ const d = Math.hypot(block.x-p[0],block.z-p[2]); if(d<far){ far = d; near = block } }
+      near.far = Math.max(near.far,far)
+      if(!sets.has(near)) sets.set(near,[])
+      at[i] = [near,sets.get(near).length]
+      sets.get(near).push(p)
+    })
+    for(const [block,own] of sets){
+      const mesh = instances(shape,material,own)
+      mesh.computeBoundingSphere()
+      mesh.frustumCulled = true
+      // Odd places hold small parts.
+      if(block.meshes.length%2===0) block.meshes.push(null)
+      block.meshes.push(mesh)
+      sets.set(block,mesh)
+      scene.add(mesh)
+    }
+    return {
+      getMatrixAt:(i,matrix)=>sets.get(at[i][0]).getMatrixAt(at[i][1],matrix),
+      setMatrixAt(i,matrix){ const mesh = sets.get(at[i][0]); mesh.setMatrixAt(at[i][1],matrix); mesh.instanceMatrix.needsUpdate = true },
+      instanceMatrix:{}
+    }
+  }
+  let sight = 330
+  /** Hides the small parts of blocks that are farther away than `sight`, and for the mirror whole blocks as well. */
+  function thinOut(x,z,mirrored){
+    for(const {meshes,x:bx,z:bz,far} of blocks.values()){
+      const away = Math.hypot(bx-x,bz-z)-far
+      // From the front to the back, so what is hidden does not get painted first.
+      meshes.forEach((mesh,k)=>{ if(!mesh) return; mesh.renderOrder = -1000+away; mesh.visible = k%2?away<(mirrored?60:sight):!mirrored||away<300 })
+    }
+  }
 
   /* Bridges, ramps, tunnels and the ways through the firewalls */
 
@@ -710,7 +768,7 @@ export function createCity(scene){
     [new T.ConeGeometry(.42,.6,6),'#1b1f24',-2.5,7.45],[new T.ConeGeometry(.12,.7,4),'#1b1f24',0,7.5]
   ])
   const lampHead = join([[new T.CylinderGeometry(.3,.19,.62,6),{color:'#ffb055',power:5},-2.5,6.85]])
-  const lampPosts = instances(lampPost,iron,posts), lampHeads = instances(lampHead,lit,posts)
+  const lampPosts = spread(lampPost,iron,posts), lampHeads = instances(lampHead,lit,posts)
   // A winged beast that looks down into the street
   const beast = join([
     [new T.SphereGeometry(.5,8,6),'#23272e',0,.55,-.1],[new T.SphereGeometry(.3,8,6),'#23272e',0,.95,-.75],
@@ -719,7 +777,8 @@ export function createCity(scene){
     [cuboid(.22,.7,.3),'#23272e',-.28,.25,-.55],[cuboid(.22,.7,.3),'#23272e',.28,.25,-.55]
   ])
   const beacon = instances(new T.SphereGeometry(.45,8,6),new T.MeshBasicMaterial({color:new T.Color('#ff2b1c').multiplyScalar(3)}),beacons)
-  scene.add(lampPosts,lampHeads,instances(beast,iron,beasts),beacon)
+  spread(beast,iron,beasts)
+  scene.add(lampHeads,beacon)
 
   const NAMES = ['HOTEL PING','CAFÉ CACHE','TTL PFANDHAUS','404 MOTEL','DNS DINER','ROOT BAR','PROXY CLUB','RAID & SÖHNE'], TALL = ['HOTEL','KABEL','RADIO','PORT 80','KINO','LAN BAR','OPER','SWITCH']
   const TONES = ['#ff5a3c','#39d8ff','#ffb03a','#ff4f9a','#6affc0','#ffd76a','#b18cff','#ff7a3a']
@@ -811,7 +870,7 @@ export function createCity(scene){
   const double = new T.PerspectiveCamera(), normal = new T.Vector3(0,1,0), look = new T.Vector3(), forward = new T.Vector3()
   /** Draws the city upside down into the mirror. `hide` names what the street does not show. */
   function reflect(renderer,camera,hide,width,height){
-    if(!width){ ground.uniforms.mirrored.value = 0; return }
+    if(!width){ ground.uniforms.mirrored.value = 0; thinOut(camera.position.x,camera.position.z); return }
     ground.uniforms.mirrored.value = 1
     if(mirror.width!==width||mirror.height!==height) mirror.setSize(width,height)
     camera.updateMatrixWorld()
@@ -828,17 +887,20 @@ export function createCity(scene){
     mirrorMatrix.set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1).multiply(double.projectionMatrix).multiply(double.matrixWorldInverse)
     const hidden = [plain,...sunk,...hide].filter(mesh=>mesh.visible)
     for(const mesh of hidden) mesh.visible = false
+    thinOut(double.position.x,double.position.z,true)
     renderer.setRenderTarget(mirror)
     renderer.clear()
     renderer.render(scene,double)
     renderer.setRenderTarget(null)
+    thinOut(double.position.x,double.position.z)
     for(const mesh of hidden) mesh.visible = true
   }
   /* Sky, rain, signal */
 
   const sky = new T.Mesh(new T.SphereGeometry(1000,32,20),skyMaterial())
   sky.frustumCulled = false
-  sky.renderOrder = -1
+  // Behind everything and painted last, so only the open sky costs anything
+  sky.renderOrder = 1
   const RAIN = 2600, BOX = 46
   const rainShape = new T.BufferGeometry()
   {
@@ -1153,6 +1215,7 @@ moveTrain(time)
   return {
     map,gates,posts,lampPosts,lampHeads,iron,lampPost,
     lights,heightAt:map.heightAt,collide,animate,reflect,shine,rain,signal,solids,clear,
-    fly:drift
+    fly:drift,fronts,
+    get sight(){return sight},set sight(v){sight = v}
   }
 }

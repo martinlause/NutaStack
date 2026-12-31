@@ -6,6 +6,7 @@ import { createGuide } from './flow-guide.js'
 import { createSound } from './flow-sound.js'
 import { createTrench } from './flow-trench.js'
 import { createFlight } from './flow-flight.js'
+import { createPace } from './flow-quality.js'
 
 const PITCH = 44            // distance between two gates
 const FLAT = 12             // level ground before and after a gate
@@ -33,6 +34,9 @@ const GAME = {
   beam:5,low:.42,thick:.3,
   ttl:64,gate:10,hit:2,fall:3
 }
+const DASH = {speed:27,time:.2,rest:1}, SLAM = 27, QUAKE = 4.6   // a short burst forward, a dive to the ground and how far that shakes
+const SPRING = 12.5, FLOAT = 17   // speed of a spring upwards and the gentle pull on the way
+const BAR = 2.4                   // half length of the turning bar
 const TWICE = 7.6           // speed of the second jump in the air
 // In the glider the packet travels in a new frame with the highest TTL there is. On foot it was that of Linux.
 const BOARDING = 255
@@ -98,11 +102,11 @@ function rackMaterial(time){
   return new T.ShaderMaterial({
     uniforms:{...fogUniforms,time},
     vertexShader:`
-      varying vec3 vPos; varying vec3 vN; varying float vDepth; varying float vSeed;
+      varying vec3 vPos; varying vec3 vN; varying float vDepth; varying float vSeed; varying float vWorldY;
       void main(){
         vec4 world=modelMatrix*instanceMatrix*vec4(position,1.);
         vec3 size=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
-        vPos=position*size; vN=normal;
+        vPos=position*size; vN=normal; vWorldY=world.y;
         // World position survives the wrap-around, so a rack keeps its lights.
         vSeed=fract(sin(dot(instanceMatrix[3].xz,vec2(12.99,78.23)))*4375.5);
         vec4 view=viewMatrix*world; vDepth=-view.z;
@@ -110,7 +114,7 @@ function rackMaterial(time){
       }`,
     fragmentShader:`
       uniform float time; uniform vec3 fogColor; uniform float fogNear; uniform float fogFar;
-      varying vec3 vPos; varying vec3 vN; varying float vDepth; varying float vSeed;
+      varying vec3 vPos; varying vec3 vN; varying float vDepth; varying float vSeed; varying float vWorldY;
       float hash(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1))+vSeed*91.7)*43758.5);}
       void main(){
         vec2 p=abs(vN.x)>.5?vec2(vPos.z,vPos.y):vec2(vPos.x,vPos.y);
@@ -125,12 +129,17 @@ function rackMaterial(time){
           if(kind<.55) c*=mix(1.,.55+.45*step(.3,slot),near);
           vec2 cell=vec2(floor(p.x*3.2),row);
           vec2 q=vec2(slot-.5,(y-.5)*1.9);
+          // Every rack has one or two busy storage units whose whole row glows.
+          float busy=step(.9,hash(vec2(row,8.)))*near;
+          c+=mix(vec3(.05,.42,.36),vec3(.1,.28,.55),hash(vec2(row,9.)))*busy*smoothstep(.5,.2,abs(y-.5))*step(.18,slot)*(.35+.3*sin(time*1.6+row*2.+floor(p.x*3.2)));
           float led=smoothstep(.2,.09,length(q));
           float live=step(.8,hash(cell))*(.35+.65*step(.45,fract(time*(.25+hash(cell+7.)*1.4)+hash(cell+3.))));
           vec3 tint=mix(vec3(.18,.95,.62),vec3(1.,.62,.2),step(.8,hash(cell+11.)));
           tint=mix(tint,vec3(.35,.68,1.),step(.86,hash(cell+17.)));
           c+=tint*led*live*1.5;
         }
+        // The edges catch the light from the ceiling.
+        c+=vec3(.05,.075,.09)*smoothstep(-6.,26.,vWorldY)*(abs(vN.y)<.5?.55:1.6);
         gl_FragColor=vec4(c,1.);${shaderEnd}
       }`
   })
@@ -144,7 +153,13 @@ function floorMaterial(){
       void main(){
         vec2 g=abs(fract(vPos/6.)-.5)/fwidth(vPos/6.);
         float l=1.-min(min(g.x,g.y),1.);
-        gl_FragColor=vec4(vec3(.012,.015,.017)+l*vec3(.05,.065,.07),1.);${shaderEnd}
+        // The polished floor mirrors the rows of racks as long streaks.
+        float side=abs(vPos.x),line=floor(vPos.y/.7);
+        float streak=fract(sin(line*127.1+floor(side/9.)*31.)*43758.5);
+        vec3 tint=mix(vec3(.1,.75,.6),vec3(.95,.55,.2),step(.82,fract(streak*7.3)));
+        vec3 shine=tint*step(.62,streak)*(smoothstep(23.,3.,side)*.5+smoothstep(12.,0.,abs(side-34.))*.6)*.16*smoothstep(.5,.1,abs(fract(vPos.y/.7)-.5));
+        shine+=vec3(.16,.22,.26)*smoothstep(3.4,.4,abs(fract(vPos.y/24.+.5)-.5)*24.)*smoothstep(26.,4.,side)*.22;
+        gl_FragColor=vec4(vec3(.014,.018,.021)+shine+l*vec3(.05,.065,.07),1.);${shaderEnd}
       }`
   })
 }
@@ -223,9 +238,38 @@ export function createGame(page){
   scene.background = fogUniforms.fogColor.value
   scene.fog = new T.Fog(fogUniforms.fogColor.value,fogUniforms.fogNear.value,fogUniforms.fogFar.value)
   const lens = new T.PerspectiveCamera(62,1,.12,1200)
-  scene.add(new T.HemisphereLight('#dfe9ee','#1a2024',1.5))
+  scene.add(new T.HemisphereLight('#dfe9ee','#1a2024',1.05))
   const sun = new T.DirectionalLight('#fff3e2',2.1)
   scene.add(sun,sun.target)
+  // Real shadows fall on the part of the path around the player.
+  renderer.shadowMap.enabled = true
+  sun.castShadow = true
+  sun.shadow.mapSize.set(1024,1024)
+  sun.shadow.bias = -.0006
+  sun.shadow.normalBias = .035
+  sun.shadow.radius = 2.5
+  Object.assign(sun.shadow.camera,{left:-19,right:19,top:23,bottom:-19,near:1,far:62})
+  const grounded = group => {
+    group.traverse(node=>{ if(node.isMesh&&node.material.isMeshStandardMaterial) node.castShadow = node.receiveShadow = true })
+    return group
+  }
+  // What metal and paint mirror: long lamps on a dark ceiling
+  {
+    const room = new T.Scene(), box = new T.BoxGeometry(1,1,1)
+    const add = (x,y,z,w,h,d,color,power,side) => {
+      const mesh = new T.Mesh(box,new T.MeshBasicMaterial({color:new T.Color(color).multiplyScalar(power),...side!=null&&{side}}))
+      mesh.position.set(x,y,z); mesh.scale.set(w,h,d); room.add(mesh)
+    }
+    add(0,0,0,60,40,60,'#1a242c',1,T.BackSide)
+    for(let i=-2;i<=2;i++) add(i*9,17,0,1.4,.5,44,'#e6f3ff',9)
+    for(const s of [-1,1]) add(s*26,0,0,1,10,40,s<0?'#3fe0cf':'#ffb468',1.7)
+    const maker = new T.PMREMGenerator(renderer)
+    scene.environment = maker.fromScene(room,.03).texture
+    scene.environmentIntensity = .55
+    maker.dispose()
+    room.traverse(node=>node.material?.dispose())
+    box.dispose()
+  }
   const time = {value:0}
 
   /* Shared shapes and materials */
@@ -338,9 +382,37 @@ export function createGame(page){
   ground.position.y = -16
   const streaks = new T.InstancedMesh(unit,lamp('#8fd8ff',1.3),46)
   streaks.frustumCulled = false
-  scene.add(hall,ground,streaks)
+  // Lamps and cable trays under the ceiling, and the light that falls from them
+  const LAMPS = 9, LAMP_GAP = 24
+  const lamps = new T.InstancedMesh(unit,lamp('#dff1ff',1.25),LAMPS*2), trays = new T.InstancedMesh(unit,metal('#2b343a',.6,.5),LAMPS*3)
+  const falls = new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.ShaderMaterial({
+    transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,uniforms:{time},
+    vertexShader:`varying vec2 vUv;varying float vNear;void main(){vUv=uv;vec4 v=viewMatrix*modelMatrix*instanceMatrix*vec4(position,1.);vNear=smoothstep(6.,24.,-v.z)*smoothstep(190.,90.,-v.z);gl_Position=projectionMatrix*v;}`,
+    fragmentShader:`uniform float time;varying vec2 vUv;varying float vNear;void main(){
+      float spread=mix(.5,.2,vUv.y),x=abs(vUv.x-.5);
+      float a=smoothstep(spread,spread*.2,x)*pow(vUv.y,1.4)*(.85+.15*sin(vUv.x*40.+time*.6));
+      gl_FragColor=vec4(vec3(.55,.75,.9)*a*.1*vNear,1.);}`
+  }),LAMPS*2)
+  for(const mesh of [lamps,trays,falls]) mesh.frustumCulled = false
+  const MOTES = 260, motes = (()=>{
+    const at = new Float32Array(MOTES*3), shape = new T.BufferGeometry()
+    for(let i=0;i<at.length;i++) at[i] = Math.random()*44
+    shape.setAttribute('position',new T.BufferAttribute(at,3))
+    const mesh = new T.Points(shape,new T.ShaderMaterial({
+      transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{time,high:{value:700}},
+      vertexShader:`uniform float time,high;varying float vA;void main(){
+        vec3 p=position+vec3(sin(time*.21+position.y),time*.32,cos(time*.17+position.x));
+        p=mod(p-cameraPosition,44.)-22.+cameraPosition;vec4 v=viewMatrix*vec4(p,1.);
+        vA=smoothstep(22.,8.,-v.z)*smoothstep(1.,4.,-v.z)*(.5+.5*sin(time*.9+position.z*3.));
+        gl_Position=projectionMatrix*v;gl_PointSize=min(7.,.055*high/max(-v.z,1.));}`,
+      fragmentShader:`varying float vA;void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(vec3(.6,.82,.9)*smoothstep(1.,0.,d)*vA*.5,1.);}`
+    }))
+    mesh.frustumCulled = false
+    return mesh
+  })()
+  scene.add(hall,ground,streaks,lamps,trays,falls,motes)
   const random = n => { const v = Math.sin(n*127.1)*43758.5453; return v-Math.floor(v) }
-  const calm = [hall,ground,streaks]
+  const calm = [hall,ground,streaks,lamps,trays,falls,motes]
   let hallAt = null
   function layHall(s){
     const at = Math.floor(s/STEP)
@@ -359,6 +431,19 @@ export function createGame(page){
       }
     }
     hall.instanceMatrix.needsUpdate = true
+    const first = Math.floor(s/LAMP_GAP)-1
+    for(let i=0;i<LAMPS;i++){
+      const z = -(first+i)*LAMP_GAP
+      const put = (mesh,k,x,y,w,h,d) => { place.position.set(x,y,z); place.scale.set(w,h,d); place.updateMatrix(); mesh.setMatrixAt(k,place.matrix) }
+      for(const side of [-1,1]){
+        const k = i*2+(side>0?1:0)
+        put(lamps,k,side*11,25.6,13,.22,.7)
+        put(falls,k,side*11,8,21,35,1)
+      }
+      put(trays,i*3,0,27,64,.5,1.6)
+      for(const side of [-1,1]) put(trays,i*3+(side>0?2:1),side*19,26.3,2.4,.35,LAMP_GAP+.2)
+    }
+    for(const mesh of [lamps,falls,trays]) mesh.instanceMatrix.needsUpdate = true
   }
   function layStreaks(s){
     for(let i=0;i<streaks.count;i++){
@@ -419,6 +504,59 @@ export function createGame(page){
     const h = Math.min(.5,.86/aspect)
     badge.scale.set(h*aspect,h,1)
   }
+
+  // Gloves, headphones and a scarf that flies behind
+  const hands = [-1,1].map(side=>{
+    const hand = new T.Group()
+    const glove = new T.Mesh(new T.SphereGeometry(.15,14,10),metal('#ffbb58',.55,.05))
+    const cuff = new T.Mesh(new T.CylinderGeometry(.09,.11,.1,12),metal('#2a3034'))
+    cuff.position.y = .15
+    hand.add(glove,cuff)
+    hero.add(hand)
+    const muff = new T.Mesh(new T.CylinderGeometry(.19,.19,.12,18).rotateZ(Math.PI/2),metal('#ffbb58',.45,.1))
+    muff.position.set(side*.53,.92,0)
+    body.add(muff)
+    return hand
+  })
+  {
+    const bow = new T.Mesh(new T.TorusGeometry(.53,.045,8,24,Math.PI),metal('#2a3034',.4,.4))
+    bow.position.y = .92
+    body.add(bow)
+  }
+  const KNOTS = 9, scarf = Array.from({length:KNOTS},()=>new T.Vector3()), clothShape = new T.BufferGeometry(), clothAt = new Float32Array(KNOTS*6)
+  clothShape.setAttribute('position',new T.BufferAttribute(clothAt,3))
+  clothShape.setAttribute('normal',new T.BufferAttribute(new Float32Array(KNOTS*6).map((_,i)=>i%3===1?1:0),3))
+  clothShape.setIndex(Array.from({length:KNOTS-1},(_,i)=>[i*2,i*2+1,i*2+2,i*2+1,i*2+3,i*2+2]).flat())
+  const cloth = new T.Mesh(clothShape,new T.MeshStandardMaterial({color:'#e2503a',roughness:.8,side:T.DoubleSide,emissive:'#a02a14',emissiveIntensity:.75}))
+  cloth.frustumCulled = false
+  cloth.castShadow = true
+  scene.add(cloth)
+  let tied = false
+  function moveScarf(dt){
+    const s = Math.sin(-player.heading), c = Math.cos(-player.heading)
+    // The knot sits at the back of the neck.
+    scarf[0].set(hero.position.x+s*.4,hero.position.y+body.position.y+.52,hero.position.z+c*.4)
+    if(!tied||scarf[1].distanceTo(scarf[0])>4) for(let i=1;i<KNOTS;i++) scarf[i].set(scarf[0].x+s*i*.13,scarf[0].y-i*.05,scarf[0].z+c*i*.13)
+    tied = true
+    const t_ = time.value
+    for(let i=1;i<KNOTS;i++){
+      const p = scarf[i], q = scarf[i-1]
+      p.y -= dt*1.5; p.x += Math.sin(t_*7+i*.8)*dt*.35+s*dt*.5; p.z += c*dt*.5; p.y += Math.cos(t_*8.3+i)*dt*.5
+      const dx = p.x-q.x, dy = p.y-q.y, dz = p.z-q.z, l = Math.hypot(dx,dy,dz)||1
+      p.set(q.x+dx/l*.15,Math.max(q.y+dy/l*.15,hero.position.y+.1),q.z+dz/l*.15)
+    }
+    for(let i=0;i<KNOTS;i++) for(const k of [0,1]){
+      const w = (k?1:-1)*(.13-.004*i), n = (i*2+k)*3
+      clothAt[n] = scarf[i].x+c*w; clothAt[n+1] = scarf[i].y+(k?.03:-.03); clothAt[n+2] = scarf[i].z-s*w
+    }
+    clothShape.attributes.position.needsUpdate = true
+  }
+  grounded(hero)
+  // A wave that runs over the deck when the packet dives to the ground
+  const quake = new T.Mesh(new T.RingGeometry(.86,1,56).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:new T.Color('#7ff5e2').multiplyScalar(1.6),transparent:true,depthWrite:false,blending:T.AdditiveBlending}))
+  quake.visible = false
+  scene.add(quake)
+  let quaking = 0
 
   /* Sparks */
 
@@ -636,7 +774,27 @@ export function createGame(page){
       }
       if(final&&pad) buildPad(group)
     }
-    course.add(group)
+    if(ramp?.kind==='spin'){
+      const y = height(ramp.at), x = centre(ramp.at)
+      moving.spin = new T.Group()
+      moving.spin.position.set(x,y,-ramp.at)
+      box(moving.spin,lamp(RED,1.9),0,.42,0,BAR*2,.16,.16)
+      for(const side of [-1,1]) box(moving.spin,metal('#3a4246'),side*(BAR-.1),.42,0,.3,.34,.34)
+      box(moving.spin,metal('#3a4246'),0,.42,0,.56,.84,.56)
+      box(moving.spin,lamp('#ffbb58',1.4),0,.87,0,.3,.08,.3)
+      group.add(moving.spin)
+    }
+    if(ramp?.kind==='spring'){
+      moving.spring = new T.Group()
+      moving.spring.position.set(centre(ramp.at),height(ramp.at),-ramp.at)
+      moving.spring.rotation.x = Math.atan2(height(ramp.at+1)-height(ramp.at-1),2)
+      const plateau = box(moving.spring,lamp('#4ee08a',1.1),0,.2,0,2.6,.1,1.7)
+      plateau.name = 'top'
+      box(moving.spring,metal('#3a4246'),0,.06,0,2.9,.12,2)
+      for(const side of [-1,1]) for(const k of [-1,1]) box(moving.spring,metal('#8b979d',.3,.7),side*1.05,.13,k*.6,.14,.16,.14)
+      group.add(moving.spring)
+    }
+    course.add(grounded(group))
     return {group,...moving}
   }
   const bitShape = new T.OctahedronGeometry(.24)
@@ -902,7 +1060,7 @@ export function createGame(page){
       }
     }
     batch(group)
-    course.add(group)
+    course.add(grounded(group))
     const globes = []
     group.traverse(node=>{ if(node.name==='globe') globes.push(node) })
     return {group,fields,parcels,globes,guard,blocks,shield}
@@ -930,7 +1088,7 @@ export function createGame(page){
   function warmUp(){
     const early = [stops.findIndex(stop=>stop.kind==='fly'),stops.findIndex(stop=>stop.kind==='core')].filter(i=>i>=0)
       .flatMap(i=>[buildStation(i).group,buildWay(i).group])
-    renderer.setRenderTarget(LEVELS[quality][1]?target:null)
+    renderer.setRenderTarget(LEVELS[pace_.level][1]?target:null)
     renderer.compile(scene,lens)
     renderer.compile(new T.Mesh(new T.PlaneGeometry().deleteAttribute('normal'),rush.material),lens)
     renderer.setRenderTarget(null)
@@ -951,7 +1109,7 @@ export function createGame(page){
   /* State of the player */
 
   const keys = new Set()
-  const player = {fly:false,h:0,s:-14,u:0,y:0,vs:0,vu:0,vy:0,grounded:true,heading:0,stride:0,boost:0,hurt:0,squash:0,coyote:0,air:0,twice:false,twirl:0}
+  const player = {fly:false,h:0,s:-14,u:0,y:0,vs:0,vu:0,vy:0,grounded:true,heading:0,stride:0,boost:0,hurt:0,squash:0,coyote:0,air:0,twice:false,twirl:0,dash:0,rest:0,slam:false,float:false}
   const view = {yaw:0,y:0,fov:62,shake:0,first:false}
   // A soft spot of light for flames, flashes and steam
   const glow = (()=>{
@@ -988,7 +1146,7 @@ export function createGame(page){
   let zoom = 1, acc = 0, last = 0, idle = 0, stale = true, jumpAsked = 0, tangentYaw = 0
   function placeAt(s){
     flight.clear()
-    Object.assign(player,{fly:false,s,u:0,y:height(s),vs:0,vu:0,vy:0,grounded:true,heading:0,boost:0,hurt:0,falling:false,air:0,twice:false,twirl:0})
+    Object.assign(player,{fly:false,s,u:0,y:height(s),vs:0,vu:0,vy:0,grounded:true,heading:0,boost:0,hurt:0,falling:false,air:0,twice:false,twirl:0,dash:0,rest:0,slam:false,float:false})
     game.angle = 0
     game.horizon = .44
     view.yaw = tangent(s)
@@ -1028,7 +1186,7 @@ export function createGame(page){
     keys.clear()
     mission = {phase:'count',count:2.4,ttl:rules().ttl,shields:SHIELDS,score:0,streak:0,bestStreak:0,flag:0,first:0,elapsed:0,log:[],paused:false}
     trench.space(false)
-    const kinds = shuffle(real?['gap','beams','sweep','bugs']:['gap','beams','sweep'])
+    const kinds = shuffle(real?['gap','beams','sweep','bugs','spin','spring']:['gap','beams','sweep'])
     stops = questions.map(({link,answer,options},i)=>({
       link,answer,kind:'foot',at:i*PITCH,x:bendAt(i),level:3,
       color:page.colorOf(page.rows()[link.indices[0]]),
@@ -1050,8 +1208,8 @@ export function createGame(page){
     stops.slice(0,foot).forEach((stop,i)=>{
       const from = stop.at+FLAT
       const kind = i===stops.length-1?'none':kinds[i%kinds.length]
-      stop.ramp = {kind,at:from+11,spots:pair(from+11)}
-      stop.pad = kind==='gap'?from+4.5:kind==='none'?null:from+18
+      stop.ramp = layRamp(from,kind)
+      stop.pad = kind==='gap'?from+4.5:['none','spring'].includes(kind)?null:from+18
       fill(stop,i,kind)
     })
     dropChunks()
@@ -1068,6 +1226,8 @@ export function createGame(page){
     $('scene').focus({preventScroll:true})
     stale = true
   }
+  // A spring throws the packet over the rest of the ramp, the turning bar has to be jumped before its reach begins.
+  const layRamp = (from,kind) => kind==='spring'?{kind,at:from+8,spots:[]}:{kind,at:from+11,spots:kind==='spin'?[from+9.7]:pair(from+11)}
   // The places of two beams or bugs around the middle of a ramp
   const pair = at => [at-rules().beam,at+rules().beam]
   // Coins and bugs on the ramp after a gate
@@ -1075,6 +1235,7 @@ export function createGame(page){
     const from = stop.at+FLAT, at = from+11
     // Coins above a beam draw the jump that clears it.
     if(real&&kind==='beams') stop.bits = pair(at).flatMap(s=>[-1.9,0,1.9].map(d=>({s:s+d,u:0,h:d?1.15:2.1,taken:false})))
+    else if(kind==='spring') stop.bits = Array.from({length:8},(_,k)=>{ const q = .14+k*.15, s = stop.ramp.at+q*RUN; return {s,u:0,h:Math.max(.75,.7+height(stop.ramp.at)-height(s)+SPRING*q-FLOAT/2*q*q),taken:false} })
     else stop.bits = i===stops.length-1?[]:[0,1,2,3,4].map(k=>{
       const s = from+6+k*2.5
       const arc = kind==='gap'?Math.max(0,1.6-Math.abs(s-at)*.35):0
@@ -1130,7 +1291,7 @@ export function createGame(page){
     view.shake = 1
   }
   function hit(){
-    if(player.hurt>0) return
+    if(player.hurt>0||player.dash>0) return
     const cost = rules().hit
     if(mission) mission.ttl -= cost
     knock(-8)
@@ -1185,33 +1346,86 @@ export function createGame(page){
     }
     if(!stop) return
     collect(stop,p.y+.7,.95,1.1)
+    const above_ = p.y-height(p.s), {kind,at} = stop.ramp||{}
+    if(kind==='spring'&&p.grounded&&Math.abs(p.s-at)<.95&&Math.abs(p.u)<1.4){
+      Object.assign(p,{vy:SPRING,grounded:false,coyote:0,short:false,twice:false,air:0,twirl:1,squash:-.35,slam:false,float:true})
+      p.vs = Math.max(p.vs,RUN*.96)
+      stop.sprung = 1
+      sound.spring()
+      burst(centre(p.s)+p.u,p.y+.2,-p.s,GREEN,16,5)
+    }
+    if(kind==='spin'&&above_<.5&&above_>-.3&&Math.abs(p.s-at)<BAR+.3){
+      const turn = spinAt(stop), ds = p.s-at, r = Math.hypot(ds,p.u)
+      // How far the packet is from the bar, which turns around the middle of the path
+      if(r<BAR+.25&&(r<.62||Math.abs(p.u*Math.sin(turn)-ds*Math.cos(turn))<.34)) hit()
+    }
     for(const bug of stop.bugs||[]){
       if(bug.flat) continue
       const above = p.y-height(bug.s), ds = Math.abs(p.s-bug.s), du = Math.abs(p.u-bugAt(bug))
       // Coming down close to a bug is enough to hit it, but only a real touch hurts.
-      if(p.vy<0&&above>0&&above<1.15&&ds<1.15&&du<1.25){
-        bug.flat = 1
+      if(p.dash>0&&above<1.2&&ds<1.1&&du<1.1){
+        squash(bug)
+      }else if(p.vy<0&&above>0&&above<1.15&&ds<1.15&&du<1.25&&!p.slam){
         p.vy = keys.has(' ')?10:7.5
         p.air = 0
         p.short = p.twice = false
-        coins++
-        sound.stomp()
-        burst(centre(bug.s)+bugAt(bug),height(bug.s)+.4,-bug.s,'#c44ad0',14,5)
-        if(mission){ mission.score += 50; showScore() }
-        toast(t('Bug behoben','Bug fixed')+(mission?' · +50':''),GREEN)
+        squash(bug)
       }else if(p.vy<=0&&above>-.5&&above<.6&&ds<.7&&du<.8) hit()
     }
   }
+  function squash(bug){
+    bug.flat = 1
+    coins++
+    sound.stomp()
+    burst(centre(bug.s)+bugAt(bug),height(bug.s)+.4,-bug.s,'#c44ad0',14,5)
+    if(mission){ mission.score += 50; showScore() }
+    toast(t('Bug behoben','Bug fixed')+(mission?' · +50':''),GREEN)
+  }
+  const spinAt = stop => walkTime*1.7+stop.at
+  /* Two moves of the Real Game Mode: a burst forward that nothing stops, and a dive that shakes the ground. */
+  function dash(){
+    const p = player
+    if(!real||p.fly||p.falling||p.rest>0||p.hurt>.35||mission&&mission.phase!=='run') return
+    Object.assign(p,{dash:DASH.time,rest:DASH.rest,slam:false,squash:-.18})
+    p.way = p.heading
+    sound.dash()
+    burst(centre(p.s)+p.u,p.y+.6,-p.s,'#7ff5e2',18,4)
+  }
+  function slam(){
+    const p = player
+    if(!real||p.fly||p.falling||p.grounded||p.slam) return
+    Object.assign(p,{slam:true,float:false,vy:-SLAM,dash:0,twirl:1})
+    sound.dive()
+  }
+  function land(){
+    const p = player
+    p.slam = false
+    p.squash = .5
+    view.shake = Math.max(view.shake,.9)
+    quaking = 1
+    quake.position.set(centre(p.s)+p.u,p.y+.08,-p.s)
+    sound.quake()
+    burst(centre(p.s)+p.u,p.y+.2,-p.s,'#7ff5e2',30,8)
+    for(const stop of [stops[legOf(p.s)],stops[legOf(p.s)+1]]) for(const bug of stop?.bugs||[])
+      if(!bug.flat&&Math.hypot(bug.s-p.s,bugAt(bug)-p.u)<QUAKE) squash(bug)
+  }
+  // Coins in quick succession are worth more and more.
+  let chain = 0, chained = -9
   function collect(stop,at,side,up){
     const p = player
     for(const bit of stop?.bits||[]){
       const y = height(bit.s)+bit.h
       if(bit.taken||Math.abs(bit.s-p.s)>.8||Math.abs(bit.u-p.u)>side||Math.abs(y-at)>up) continue
       bit.taken = true
-      sound.bit(coins++)
+      chain = walkTime-chained<1.6?chain+1:1
+      chained = walkTime
+      coins++
+      sound.bit(chain-1)
+      const worth = 10*Math.min(5,1+Math.floor(chain/5))
+      if(chain>4&&chain%5===0) toast(t(`Münzserie ×${chain}`,`Coin streak ×${chain}`),'#ffd873',mission?t(`Jede Münze zählt jetzt ${worth}`,`Each coin counts ${worth} now`):'')
       burst(centre(bit.s)+bit.u,y,-bit.s,'#ffe08a',7,4)
       if(mission){
-        mission.score += 10
+        mission.score += worth
         part('#gameScore b').textContent = mission.score
       }else showPath(page.active())
     }
@@ -1312,6 +1526,11 @@ export function createGame(page){
       if(name) node.className = name
       summary.append(node)
       return node
+    }
+    if(done){
+      const share = mission.first/stops.length*62+mission.shields/SHIELDS*22+Math.min(1,mission.ttl/(real?110:55))*16
+      const rank = share>=94?'S':share>=80?'A':share>=64?'B':share>=45?'C':'D'
+      say('span',rank,'game-rank').dataset.rank = rank
     }
     say('h2',{delivered:t('Paket zugestellt','Packet delivered'),dropped:t('Paket verworfen','Packet dropped'),expired:t('TTL abgelaufen','TTL expired')}[reason])
     say('p',`${mission.score} ${t('Punkte','points')}`+(record?` · ${t('neuer Bestwert','new best')}`:` · ${t('Bestwert','best')} ${best.get()}`),'game-total')
@@ -1424,7 +1643,7 @@ export function createGame(page){
     $('instructions').textContent = player.fly?t('WASD steuern · Leertaste schießt · Umschalt gibt Gas · T Profi-Tempo · Q/E Rolle','WASD steer · Space shoots · Shift gives thrust · T pro speed · Q/E roll'):
       t('WASD laufen · Leertaste springen','WASD run · Space jump')+(real?t(', zweimal für den Doppelsprung',', twice for a double jump'):'')+
       t(' · Umschalt sprinten · ',' · Shift sprint · ')+
-      (real?t('I erklärt · R fliegt','I explains · R flies'):t('Ziehen zum Umsehen','Drag to look'))
+      (real?t('C Dash · X Stampfer · I erklärt · R fliegt','C dash · X slam · I explains · R flies'):t('Ziehen zum Umsehen','Drag to look'))
     document.body.classList.toggle('flying',player.fly)
     $('guideOpen').textContent = mission?t(`Tipp (I) · TTL −${HINT}`,`Hint (I) · TTL −${HINT}`):t('Erklären (I)','Explain (I)')
   }
@@ -1648,6 +1867,15 @@ export function createGame(page){
     const ws = (Math.cos(yaw)*f-Math.sin(yaw)*r)/size*speed, wu = (Math.sin(yaw)*f+Math.cos(yaw)*r)/size*speed*(real?.68:.8)
     p.vs = ease(p.vs,ws,steer,dt)
     p.vu = ease(p.vu,wu,steer,dt)
+    p.rest = Math.max(0,p.rest-dt)
+    if(p.dash>0){
+      p.dash = Math.max(0,p.dash-dt)
+      p.vs = Math.cos(p.way)*DASH.speed; p.vu = Math.sin(p.way)*DASH.speed*.7
+      p.vy = Math.max(0,p.vy)
+      if(!p.dash){ p.vs *= .5; p.vu *= .4 }
+      if(Math.random()<dt*70) burst(centre(p.s)+p.u,p.y+.6,-p.s,'#7ff5e2',1,1)
+    }
+    if(p.slam){ p.vs *= Math.exp(-7*dt); p.vu *= Math.exp(-7*dt) }
 
     const s = real?clamp(p.s+p.vs*dt,START-5,endS()+5):clamp(p.s+p.vs*dt,START,endS())
     const g = gateNear(p.s), gate = stops[g]
@@ -1672,6 +1900,7 @@ export function createGame(page){
     // The second jump in the air also saves a packet that has already run past the edge.
     const again = real&&!p.twice&&p.coyote<=0&&p.air>.15&&!p.falling
     if(jumpAsked>0&&free&&(p.coyote>0||again)){
+      p.float = false
       p.vy = again?Math.sqrt(TWICE**2+2*feel.up*Math.max(0,height(p.s)-p.y)):feel.jump
       p.grounded = false
       p.coyote = jumpAsked = 0
@@ -1690,7 +1919,7 @@ export function createGame(page){
     if(p.grounded&&p.y-floor<.7) p.y = floor
     else{
       p.grounded = false
-      p.vy -= (p.vy>0?feel.up:feel.down)*dt
+      if(p.dash<=0) p.vy -= (p.float?FLOAT:p.vy>0?feel.up:feel.down)*dt
       p.y += p.vy*dt
       // Below the edge of the deck the player has missed it.
       if(p.y<=floor&&p.y>floor-.9&&p.vy<=0){
@@ -1698,9 +1927,12 @@ export function createGame(page){
         p.y = floor
         p.vy = 0
         p.grounded = true
+        p.float = false
+        if(p.slam) land()
       }
     }
     if(!p.falling&&p.y<height(p.s)-feel.lost){ p.falling = true; sound.fall() }
+    if(p.falling) p.slam = false
     if(p.y<height(p.s)-13) resend()
     if(!p.grounded) hitBlock(dt)
     if(!mission||mission.phase==='run') meet(dt)
@@ -1710,6 +1942,7 @@ export function createGame(page){
       if(p.hurt<=0) p.heading += Math.atan2(Math.sin(goal-p.heading),Math.cos(goal-p.heading))*(1-Math.exp(-14*dt))
     }
     p.stride += Math.hypot(p.vs,p.vu)*dt
+    if(p.grounded&&Math.hypot(p.vs,p.vu)>SPRINT-1&&Math.random()<dt*16) burst(centre(p.s)+p.u,p.y+.08,-p.s,'#8fb4c0',1,1.6)
     p.squash = ease(p.squash,0,11,dt)
 
     // The view swings back behind the player when running on.
@@ -1796,7 +2029,7 @@ export function createGame(page){
     if(!ring.visible) return
     let {s,u,y,vy} = p, floor = -Infinity
     for(let i=0;i<80;i++){
-      vy -= (vy>0?feel.up:feel.down)/40
+      vy -= (p.float?FLOAT:vy>0?feel.up:feel.down)/40
       y += vy/40
       if(!blocked(s+p.vs/40,u)) s += p.vs/40
       u += p.vu/40
@@ -1841,6 +2074,8 @@ export function createGame(page){
         bit.visible = !stop.bits[k].taken
         bit.rotation.y = time.value*2.4+k
       })
+      if(ramp.spin) ramp.spin.rotation.y = spinAt(stop)
+      if(ramp.spring){ stop.sprung = Math.max(0,(stop.sprung||0)-dt*3); ramp.spring.getObjectByName('top').position.y = .2+Math.sin(stop.sprung*Math.PI)*.75 }
       if(ramp.sweep) ramp.sweep.position.x = centre(stop.ramp.at)+sweepAt(stop)
       if(ramp.goal) ramp.goal.rotation.y = Math.sin(time.value*1.4)*.25
       ramp.bugs?.forEach((mesh,k)=>{
@@ -1896,17 +2131,31 @@ export function createGame(page){
       foot.position.z = p.grounded?-swing*.42*pace:.12
       foot.position.y = p.grounded?.11+Math.max(0,Math.cos(phase+k*Math.PI))*.24*pace:.18
     })
+    hands.forEach((hand,k)=>{
+      const side = k?1:-1, swing = Math.sin(phase+(1-k)*Math.PI)
+      const up = p.grounded?0:clamp(p.vy*.05,-.2,.45)
+      hand.visible = !p.fly
+      hand.position.set(side*(.68+(p.grounded?0:.1)),.56+Math.abs(swing)*.07*pace+up,p.dash>0?.45:-swing*.36*pace-(p.grounded?0:.1))
+      hand.rotation.x = swing*.7*pace
+    })
+    cloth.visible = !p.fly&&!view.first&&hero.visible
+    if(!p.fly) moveScarf(Math.min(dt,.05))
+    quaking = Math.max(0,quaking-dt*2.3)
+    quake.visible = quaking>0
+    quake.scale.setScalar(.3+(1-quaking)*QUAKE)
+    quake.material.opacity = quaking
     body.position.y = p.grounded?Math.abs(Math.sin(phase))*.09*pace+(still?0:Math.sin(time.value*2.6)*.015):.05
     body.scale.set(1+p.squash*.5,1-p.squash,1+p.squash*.5)
     body.rotation.x = -.16*pace-(p.boost>0?.14:0)
     body.rotation.z = ease(body.rotation.z,clamp(-p.vu*.02,-.2,.2),10,dt)
     const blink = !still&&time.value%3.7<.12
-    for(const part of body.children) if(part.name==='eye') part.scale.y = blink?.03:.17
+    for(const part of body.children) if(part.name==='eye') part.scale.y = blink?.03:p.hurt>0?.07:p.dash>0||p.slam?.1:chain>3&&walkTime-chained<.7?.23:.17
     hero.visible = !view.first&&!(p.hurt>0&&!still&&Math.floor(p.hurt*18)%2)
     const under = Math.max(-99,groundAt(p.s,p.u,p.y))
     shadow.position.set(x,under+.04,-p.s)
     shadow.scale.setScalar(clamp(1.1-(p.y-under)*.18,.35,1.1))
     shadow.visible = !view.first
+    shadow.material.opacity = sun.castShadow?.26:.45
     aim()
 
     if(p.fly){
@@ -1966,10 +2215,14 @@ export function createGame(page){
   function finishView(x){
     const p = player
     if(Math.abs(lens.fov-view.fov)>.01){ lens.fov = view.fov; lens.updateProjectionMatrix() }
-    sun.target.position.set(x,p.y,-p.s)
+    // Whole steps keep the edges of the shadows still.
+    sun.target.position.set(Math.round(x*4)/4,Math.round(p.y*4)/4,Math.round((-p.s-(p.fly?0:5))*4)/4)
     sun.position.copy(sun.target.position)
     if(real) sun.position.addScaledVector(trench.SUN,20)
-    else sun.position.add(where.set(8,16,10))
+    else sun.position.add(where.set(9,22,11))
+    // Close enough to fall over the path at all, far enough to reach over the wall
+    if(real&&sun.castShadow) sun.position.y = Math.max(sun.position.y,p.y+14)
+    sun.castShadow = pace_.level<2
     tickDisplay()
   }
   // The opening: the text rolls over the stars while the camera nears the Monolith.
@@ -2036,12 +2289,13 @@ export function createGame(page){
   rush.enabled = false
   composer.addPass(rush)
   composer.addPass(new T.OutputPass())
-  const LEVELS = [[2,true],[1.35,true],[1,false],[.7,false]]
-  let quality = 0, sized = '', slow = 0
+  const LEVELS = [[2,true],[1.4,true],[1.1,true],[.9,false],[.75,false]]
+  const pace_ = createPace(renderer,LEVELS.length)
+  let sized = ''
   function render(){
     const w = main.clientWidth, h = main.clientHeight
     if(!w||!h) return
-    const ratio = Math.min(LEVELS[quality][0],devicePixelRatio||1)
+    const ratio = Math.min(LEVELS[pace_.level][0],devicePixelRatio||1)*pace_.scale
     const key = [w,h,ratio].join()
     if(key!==sized){
       sized = key
@@ -2052,14 +2306,9 @@ export function createGame(page){
       lens.aspect = w/h
       lens.updateProjectionMatrix()
     }
-    if(LEVELS[quality][1]) composer.render()
+    if(LEVELS[pace_.level][1]) composer.render()
     else renderer.render(scene,lens)
   }
-  function judge(ms){
-    slow = ms>25?slow+1:Math.max(0,slow-2)
-    if(slow>45&&quality<LEVELS.length-1){ quality++; slow = 0 }
-  }
-
   /* What the page calls. The canvas walkthrough has the same interface. */
 
   function buildCourse(){
@@ -2071,11 +2320,11 @@ export function createGame(page){
         link:b,kind:'foot',at:i*PITCH,x:bendAt(i),get level(){return b.level},get color(){return page.colorOf(page.rows()[b.row])},
         doors:[{u:0,w:4.4,get label(){return b.channel+(b.ports.size>1?`  +${b.ports.size-1}`:'')},right:true,open:0,wanted:0}],
         blocks:!real?null:ports.map((port,k)=>({port,u:(k-(ports.length-1)/2)*1.6,bump:0,key:pathKey(b)+port})),
-        ramp:real?{kind:'none'}:null,pad:null
+        ramp:real?layRamp(i*PITCH+FLAT,i===page.bundles().length-1?'none':['bugs','spring','bugs','spin'][i%4]):null,pad:null
       }
     })
     layWay()
-    if(real) stops.forEach((stop,i)=>fill(stop,i,i%2===0&&i<stops.length-1?'bugs':'none'))
+    if(real) stops.forEach((stop,i)=>fill(stop,i,stop.ramp.kind))
     stale = true
   }
   function closest(){
@@ -2098,6 +2347,7 @@ export function createGame(page){
     get mission(){return mission},
     get stops(){return stops},
     player,
+    pace:pace_,dash,slam,
     startMission,pause,leave,flight,drawSound,toggleSound,
     get soundOn(){return sound.on},
     quiet(){ sound.engine(0) },
@@ -2195,6 +2445,8 @@ export function createGame(page){
       else if(k===' '){ if(!e.repeat){ keys.add(' '); player.fly?flight.trigger():jumpAsked = rules().early } }
       else if(k==='i'||k==='enter'){ if(!e.repeat) ask() }
       else if(k==='v'){ view.first = !view.first; stale = true }
+      else if(k==='c'&&real){ if(!e.repeat) dash() }
+      else if(k==='x'&&real){ if(!e.repeat) slam() }
       else if(k==='n') toggleSound()
       else if(k==='t'&&real){ if(!e.repeat) switchSpeed() }
       else if(k==='f') toggleFull()
@@ -2234,7 +2486,7 @@ export function createGame(page){
       if(idle>500&&(!ambient||at-last<30)) return
       last = at
       stale = false
-      if(ms<200&&idle===0) judge(ms)
+      if(idle===0) pace_.judge(ms)
       this.advance(Math.min(.05,ms/1000),ambient||Boolean(mission))
       sound.music(score())
       render()

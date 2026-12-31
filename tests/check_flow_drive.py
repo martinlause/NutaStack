@@ -275,6 +275,41 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
       return [wrong>0,[...after].sort().join()===[...tour.names].sort().join(),after[1]===tour.names[1]]
     }""")
     assert forged==[True,True,True], forged
+    # A zero-day charges a pulse. A wall in between keeps it away.
+    pulse=scene.evaluate("""()=>{
+      const {car,roads,threats}=tour,e=roads.edges.find(e=>e.strip.road==='elevated ring'),out=[]
+      for(const wall of [false,true]){
+        threats.clear();threats.reload(true);threats.state.cut=0
+        const p=roads.pointAt(e,e.long*.5),h=Math.atan2(p.tx,-p.tz)
+        const hold=()=>Object.assign(car,{x:p.x,y:p.y,z:p.z,h,vx:0,vz:0,vy:0,spin:0})
+        hold();threats.call('zero')
+        const boss=threats.list.find(o=>o.on&&o.kind==='zero')
+        const near=()=>Object.assign(boss,{x:p.x-p.tx*20,y:p.y,z:p.z-p.tz*20,h,vx:0,vz:0,vy:0})
+        near();boss.wait=0
+        let cut=0
+        if(wall)tour.arm('build')
+        for(let i=0;i<150;i++){hold();if(boss.on&&boss.pulse<0)near();tour.advance(1/60);cut=Math.max(cut,threats.state.cut)}
+        out.push(cut>0)
+      }
+      threats.clear()
+      return out
+    }""")
+    assert pulse==[True,False], pulse
+    # A boost strip makes the car faster, and tricks in quick succession count more.
+    fast=scene.evaluate("""()=>{
+      const {car,show,mission:m}=tour,s=show.strips[0],p=tour.roads.pointAt(s.edge,s.edge.long*.5)
+      const flow=m.flow
+      const h=Math.atan2(p.tx,-p.tz),before=m.score
+      let best=0
+      for(const off of s.off){
+        s.back=0
+        const x=s.x-p.tz*off,z=s.z+p.tx*off
+        Object.assign(car,{x:x-p.tx*9,y:s.y,z:z-p.tz*9,h,vx:p.tx*20,vz:p.tz*20,vy:0,spin:0})
+        for(let i=0;i<50;i++){tour.advance(1/60);best=Math.max(best,car.speed)}
+      }
+      return [best>25,m.score>before,m.bestFlow>=2]
+    }""")
+    assert fast==[True,True,True], fast
     # Pause stops the clock.
     scene.press('Escape')
     expect(frame.locator('#drivePanel h2')).to_have_text('Pause')
@@ -289,6 +324,16 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     scene.evaluate("()=>go(11)")
     expect(frame.locator('#drivePanel h2')).to_have_text('Alle Pakete zugestellt')
     expect(frame.locator('#drivePanel li')).to_have_count(6)
+    expect(frame.locator('.drive-rank')).to_have_text(re.compile('^[SAB]$'))
+    # The choice of the picture quality reaches the city.
+    button=frame.locator('#quality')
+    expect(button).to_contain_text('Auto')
+    levels=[]
+    for name in ('Hoch','Sparsam','Auto'):
+        button.evaluate('el=>el.click()')
+        expect(button).to_contain_text(name)
+        levels.append(scene.evaluate("()=>tour.pace.level"))
+    assert levels[0]==0 and levels[1]>1, levels
     scene.evaluate("()=>draw(performance.now())")
     page.set_viewport_size({'width':390,'height':808})
     assert frame.locator('body').evaluate('el=>el.scrollWidth<=el.clientWidth')

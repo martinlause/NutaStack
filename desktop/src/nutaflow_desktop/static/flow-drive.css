@@ -18,6 +18,16 @@ body.mission #driveMode{display:none!important}
 #drive #driveStart{color:#101314;background:#ffb03a;border-color:#ffb03a}
 #driveScore{position:absolute;right:16px;top:54px;display:grid;justify-items:end;gap:2px;font:700 24px/1 "Red Hat Mono",ui-monospace,monospace;text-shadow:0 1px 6px #000}
 #driveScore i{font-style:normal;color:#ffb03a;font-size:18px}
+#driveFlow{justify-self:end;min-width:112px;margin-top:5px;padding:3px 9px 5px;background:var(--glass);border-right:3px solid #39d8ff;border-radius:4px 2px 2px 4px;font-size:16px;line-height:1.35;text-align:right;text-shadow:none}
+#driveFlow[hidden]{display:none}
+#driveFlow b{color:#7fe3ff}
+#driveFlow span{display:block;height:3px;background:#39d8ff;transform-origin:100% 0}
+#driveFlow.on{animation:drive-pop .28s ease-out}
+@keyframes drive-pop{from{transform:scale(1.22)}to{transform:none}}
+.drive-rank{float:right;margin:-2px 0 0 16px;font:800 76px/1 "Red Hat Mono",ui-monospace,monospace;color:#ffb03a}
+.drive-rank[data-rank=S]{color:#ffd76a;text-shadow:0 0 24px #ffb03a}
+.drive-rank[data-rank=A]{color:#4ee08a}
+.drive-rank[data-rank=D]{color:#a4acb0}
 #driveStars{display:flex;gap:4px;height:26px}
 #driveStars i{width:24px;height:24px;background:#ffffff2e;clip-path:polygon(50% 0,62% 35%,99% 36%,69% 58%,80% 94%,50% 73%,20% 94%,31% 58%,1% 36%,38% 35%)}
 #driveStars .on{background:#fff}
@@ -120,6 +130,7 @@ body.mission #driveMode{display:none!important}
 #driveToast.long b{font-size:23px}
 #driveToast span{font-size:16px;font-weight:600}
 #driveBanner{position:absolute;inset:0;display:grid;place-content:center;font:800 min(26vh,190px)/1 "Red Hat Mono",ui-monospace,monospace;opacity:0;text-shadow:0 6px 40px #000}
+#driveBanner.long{font-size:min(15vh,11vw,104px)}
 #driveBanner.on{animation:drive-banner 1.5s ease-out}
 @keyframes drive-banner{0%{opacity:0;transform:scale(1.7)}9%{opacity:1;transform:scale(1)}80%{opacity:1;transform:scale(.96)}100%{opacity:0;transform:scale(.95)}}
 #driveFlash{position:absolute;inset:0;opacity:0}
@@ -167,4 +178,4 @@ body.drive #walkJump{display:block}
  #driveToast b{font-size:26px}
 }
 @media(max-height:430px){#driveWagons svg{display:none}#driveMap{width:140px}#driveRadio{bottom:178px}#driveToast b{font-size:24px}}
-@media(prefers-reduced-motion:reduce){#driveBanner.on{animation-name:drive-flash;animation-duration:2.5s}#driveFlash.on,#driveStars.hot .on,#driveNear .shot,#driveWagons.forged div{animation:none}#driveRadio,#driveToast,#driveTitle *{transition:none}}
+@media(prefers-reduced-motion:reduce){#driveBanner.on{animation-name:drive-flash;animation-duration:2.5s}#driveFlash.on,#driveFlow.on,#driveStars.hot .on,#driveNear .shot,#driveWagons.forged div{animation:none}#driveRadio,#driveToast,#driveTitle *{transition:none}}

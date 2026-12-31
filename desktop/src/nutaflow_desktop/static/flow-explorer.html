@@ -195,6 +195,7 @@ body.walk footer,body.walk #detail{display:block}
       <button id="driveMode" class="play"></button>
       <button id="firstPerson" class="play"></button>
       <button id="sound" class="play"></button>
+      <button id="quality" class="play"></button>
       <button id="full" class="play"></button>
     </div>
   </div>
@@ -1836,6 +1837,23 @@ const world={
 }
 // Firewall City takes the place of the walkthrough until the player leaves it. Its files load on the first visit.
 let walkGame=null,city=null
+// Picture quality: follows the computer unless somebody chooses.
+let pace=null
+function qualityButton(){
+  const mode=pace?.quality.mode||'auto'
+  $('quality').textContent=t('Grafik: ','Graphics: ')+{auto:t('Auto','auto'),high:t('Hoch','high'),low:t('Sparsam','light')}[mode]
+  $('quality').title={auto:t('Passt sich an, damit das Spiel flüssig bleibt','Adapts so the game stays smooth'),high:t('Immer volle Bildqualität, braucht eine Grafikkarte','Always full quality, needs a graphics card'),low:t('Schont Lüfter und Akku','Easy on fan and battery')}[mode]
+}
+qualityButton()
+$('quality').onclick=()=>{
+  if(!pace)return
+  const {quality,MODES}=pace
+  quality.mode=MODES[(MODES.indexOf(quality.mode)+1)%MODES.length]
+  walkGame?.pace.refresh();city?.pace.refresh()
+  qualityButton()
+  canvas.focus({preventScroll:true})
+  invalidate()
+}
 $('driveMode').textContent='Firewall City'
 $('driveMode').onclick=()=>tour===city&&city?leaveCity():enterCity()
 function cityButton(){
@@ -1901,6 +1919,8 @@ async function loadGame(){
   showGame('loading')
   try{
     const {createGame}=await import('./flow-game.js')
+    pace=await import('./flow-quality.js')
+    qualityButton()
     tour=walkGame=createGame(world)
     const walkSound=$('sound').onclick,walkView=$('firstPerson').onclick
     $('sound').onclick=()=>{if(tour!==city||!city){walkSound();return}city.toggleSound();drawSoundButton()}

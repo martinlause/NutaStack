@@ -9,13 +9,16 @@ import { createDriveSound } from './flow-drive-sound.js'
 import { createCity, seeded, join, cuboid, TONE } from './flow-city.js'
 import { SPAN, LANES, LIFT } from './flow-map.js'
 import { createGarage, newCar, drive, MODELS, TOP } from './flow-car.js'
-import { createThreats, KINDS } from './flow-threats.js'
+import { createThreats, KINDS, PULSE } from './flow-threats.js'
+import { createShow } from './flow-show.js'
+import { createPace } from './flow-quality.js'
 
 const ORDERS = 6, SHIELDS = 5   // five times DENY and the car is scrap
 const TTL = 190, WON = 25, HINT = 5, CAUGHT = 12, STUNG = 4
 const QUIET = 85, SIGHT = 150   // metres in front of a firewall: nobody attacks, the ports appear large
 const SLOW = 18   // below this speed (65 km/h) the attackers take notice
 const WAGONS = [['viper','#1a2740','#39d8ff','Viper'],['bruiser','#4a1013','#ff5a3c','Bruiser'],['courier','#1d2b24','#6affc0','Courier']]
+const FLOW = 6, MOST = 8   // seconds until a chain of tricks ends, its highest factor
 const AMBER = '#ffb03a', RED = '#ff4d3d', GREEN = '#4ee08a', TEAL = '#39d8ff'
 const COUNT = {sedan:18,van:7,patrol:4}
 const PAINTS = ['#d79a16','#d79a16','#2b3038','#5a6068','#3b1518','#16283a','#8b8f92','#1d1f23','#243528']
@@ -30,6 +33,7 @@ const TALK = {
   last:['Letzter Auftrag. Bring das Ding nach Hause!','Last order. Bring it home!'],
   time:['Die TTL wird knapp. Umschalt gibt Nitro!','The TTL is running low. Shift gives you nitro!'],
   slow:['Zu langsam! Wer trödelt, ist ein leichtes Ziel.','Too slow! Whoever dawdles is an easy target.'],
+  boss:['Zero-Day zerlegt! Sofort als Patch ausrollen, bevor das jemand nachbaut.','Zero-day taken apart! Roll it out as a patch before somebody copies it.'],
   gate:['Für deine Verfolger gibt es keine Regel. Die Firewall hat sie draußen gelassen.','There is no rule for your pursuers. The firewall kept them out.'],
   patch:['Patch eingespielt, die Beule ist raus. Ohne Updates fährt hier keiner lange.','Patch installed, the dent is gone. Nobody drives here for long without updates.'],
   scrap:['Noch ein DENY, und der Wagen ist Schrott! Such dir einen grünen Patch.','One more DENY and the car is scrap! Find yourself a green patch.'],
@@ -76,7 +80,7 @@ export function createDrive(page){
     box.dispose()
   }
   const city = createCity(scene), {lights,map:roads,gates} = city
-  const garage = createGarage(scene)
+  const garage = createGarage(scene), show = createShow({scene,city})
   const wagons = WAGONS.map(([model,color,accent,name])=>Object.assign(garage.build(model,color,accent),{title:name}))
   const fleets = {
     sedan:garage.fleet('sedan',COUNT.sedan),
@@ -99,7 +103,7 @@ export function createDrive(page){
     g.fillStyle = fade; g.fillRect(0,0,64,64)
     return new T.CanvasTexture(canvas)
   })()
-  const shadows = new T.InstancedMesh(new T.PlaneGeometry(2.7,5.9).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:soft,transparent:true,opacity:.8,depthWrite:false}),COUNT.sedan+COUNT.van+COUNT.patrol+9)
+  const shadows = new T.InstancedMesh(new T.PlaneGeometry(2.7,5.9).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:soft,transparent:true,opacity:.8,depthWrite:false}),COUNT.sedan+COUNT.van+COUNT.patrol+10)
   const MARKS = 420
   const marks = new T.InstancedMesh(new T.PlaneGeometry(.24,1).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:'#000',transparent:true,opacity:.42,depthWrite:false}),MARKS)
   const ARROWS = 13
@@ -553,7 +557,12 @@ export function createDrive(page){
     const input = {steer:clamp(turn*1.9,-1,1),gas:p.speed>16&&sharp>.6?-.6:1,hand:p.speed>12&&sharp>1.1,top}
     if(gap&&level&&away<gap+9) input.gas = Math.min(input.gas,clamp((car.speed+(away-gap)*1.1-p.speed)*.5,p.speed>1?-1:0,1))
     if(p.back>0){ p.back -= dt; input.gas = -1; input.steer *= -1 }
-    else if(p.speed<2&&!(gap&&away<gap+9)){ if((p.stuck += dt)>1.1){ p.stuck = 0; p.back = .9 } }
+    else if(p.speed<2&&!(gap&&away<gap+9)){ if((p.stuck += dt)>1.1){
+      p.stuck = 0; p.back = .9
+      // Again and again at the same place: something blocks the way.
+      p.tries = Math.hypot(p.x-p.fromX,p.z-p.fromZ)<14?p.tries+1:1
+      p.fromX = p.x; p.fromZ = p.z
+    } }
     else p.stuck = 0
     if(p.air>0) input.hand = false
     // Next to a car that has stopped the patrol stops too, instead of pushing it along the street.
@@ -583,9 +592,11 @@ export function createDrive(page){
       if(!wanted){ if(p.on&&away>90) p.on = false; if(!p.on) return }
       if(wanted&&(!p.on||away>240)){
         if(!appear(p)) return
-        Object.assign(p,{on:true,stuck:0,back:0,age:9})
+        Object.assign(p,{on:true,stuck:0,back:0,age:9,tries:0})
       }
       pursue(p,dt,{wait:car.dead||mission?.phase!=='drive'})
+      // A patrol that cannot get through starts again from another street.
+      if(p.tries>3){ p.tries = 0; if(away>30) appear(p) }
       const level = Math.abs(p.y-car.y)<3
       for(const o of others) bump(p,o,2)
       if(level&&away<near||!nearest){ near = level?away:Math.max(away,30); nearest = p }
@@ -629,7 +640,7 @@ export function createDrive(page){
   /* Attackers. Each stands for a danger in a real network. */
 
   const near = far => { const goal = target(); return goal&&Math.hypot(goal.x-car.x,goal.z-car.z)<far?goal:null }
-  const threats = createThreats({t,scene,garage,city,car,lights,sound,pursue,ahead,puff,sparks,
+  const threats = createThreats({t,scene,garage,city,car,lights,sound,pursue,ahead,puff,sparks,wave:show.wave,
     appear:sneak,
     blast(x,y,z,tone,paint){ explode(x,y,z,.6); sparks(x,y,z,tone,40,14); scatter(x,y,z,paint,9,9); view.shake = Math.max(view.shake,clamp(2-Math.hypot(x-car.x,z-car.z)*.04,.2,1.6)); sound.blast() },
     hurt(kind){
@@ -645,28 +656,47 @@ export function createDrive(page){
         sound.bump(.15)
         return
       }
+      breakFlow()
       const kick = kind==='ransom'?.55:.65, ttl = kind==='reset'?2:STUNG
       m.ttl -= ttl
       car.vx *= kick; car.vz *= kick
       if(kind==='ransom'){ state.locked = 6; car.vy = 4; car.spin += Math.random()<.5?1.6:-1.6 }
+      else if(kind==='zero'){ state.cut = 1.1; state.locked = 3; car.spin += Math.random()<.5?1.4:-1.4 }
       else if(kind==='reset'){ state.cut = 1.3; car.spin += Math.random()<.5?1.2:-1.2 }
       else{ car.nitro = 0; car.spin += Math.random()<.5?2.2:-2.2 }
       scatter(car.x,car.y+.7,car.z,wagons[wagon].color,4,6)
       view.shake = Math.max(view.shake,1.4)
       flash(RED)
       sound.blast()
-const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gesperrt','Nitro locked')],reset:['Connection reset',t('Motor aus','Engine off')],
+      const [title,effect] = {zero:[t('Impuls!','Pulse!'),t('Elektronik aus','Electronics down')],ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gesperrt','Nitro locked')],reset:['Connection reset',t('Motor aus','Engine off')],
         phish:[t('Köder geschluckt!','You took the bait!'),t('Nitro weg','Nitro gone')]}[kind]
       toast(title,KINDS[kind].tone,`${effect} · TTL −${ttl}`)
     },
-    down(kind,how){
+    down(kind,how,p){
       if(!mission) return
       const k = KINDS[kind]
+      if(kind==='zero'){
+        if(how==='lost'){ mission.zero = p.life; mission.raid = 6; return }
+        if(how==='gate') return
+        mission.zero = 0
+        show.wave(p.x,p.y,p.z,'#dfe9ff',46,1.3)
+        for(let i=0;i<3;i++) explode(p.x+(Math.random()-.5)*5,p.y+1+i,p.z+(Math.random()-.5)*5,1)
+        view.shake = 2.6
+        slow = .16; wantSlow = 1
+        car.nitro = 1
+        mission.bossed = true
+        // What was learned from it repairs the car.
+        if(mission.shields<SHIELDS){ mission.shields++; wagons[wagon].damage(dents()) }
+        banner('PATCHED',GREEN)
+        trick(k.points,t(...k.name),AMBER,{drop:'DROP',wall:'REJECT',ram:t('Gerammt','Rammed')}[how])
+        radio(say('boss'),7)
+        return
+      }
       if(how==='lost'){ if(!threats.active) toast(t('Abgeschüttelt','Shaken off'),GREEN,'+50'),add(50); return }
       if(how==='gate') return
-      add(k.points)
+      const won = trick(k.points,'')
       car.nitro = Math.min(1,car.nitro+.35)
-      toast({drop:'DROP',wall:'REJECT',ram:t('Gerammt','Rammed')}[how],AMBER,`${t(...k.name)} · +${k.points}`)
+      toast({drop:'DROP',wall:'REJECT',ram:t('Gerammt','Rammed')}[how],AMBER,`${t(...k.name)} · +${won}`)
       // A moment to enjoy it
       if(mission.phase==='drive'){ slow = .35; wantSlow = 1 }
     },
@@ -674,15 +704,15 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
     safe:()=>near(QUIET)
   })
   function raid(){
-    const m = mission, kind = m.plan[m.raids%m.plan.length], k = KINDS[kind]
-    if(!threats.call(kind)) return
     // The last order is the worst.
-    if(m.at===m.orders.length-1&&kind!=='flood') threats.call('flood')
+    const m = mission, boss = m.at===m.orders.length-1&&!m.bossed, kind = boss?'zero':m.plan[m.raids%m.plan.length], k = KINDS[kind]
+    if(!threats.call(kind,boss?m.zero:0)) return
+    if(boss&&!m.known.has(kind)){ threats.supply(); showArms(); banner('ZERO-DAY','#dfe9ff') }
     m.raids++
     m.risk = 0
     m.raid = 0
     sound.alarm()
-    toast(t(...k.name),k.tone,t('Angriff! E feuert, Q baut eine Mauer','Attack! E fires, Q builds a wall'))
+    if(!boss) toast(t(...k.name),k.tone,t('Angriff! E feuert, Q baut eine Mauer','Attack! E fires, Q builds a wall'))
     if(!m.known.has(kind)){ m.known.add(kind); radio(t(...k.talk),9) }
   }
   function arm(use){
@@ -744,6 +774,21 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
   function toStart(){ setCar(START.x-START.tz*3.6,START.z+START.tx*3.6,Math.atan2(START.tx,-START.tz)) }
   const target = () => mission&&mission.phase!=='over'&&mission.phase!=='finale'?stops[mission.at].gate:null
   const add = points => { if(mission) mission.score += points; showScore() }
+  /** A trick counts more the longer the chain is. Returns what it was worth. */
+  function trick(points,name,color=TEAL,more=''){
+    const m = mission
+    if(m){
+      if(m.flowing>0&&m.flow<MOST){ m.flow++; if(m.flow>2) sound.flow(m.flow) }
+      m.flowing = FLOW
+      m.bestFlow = Math.max(m.bestFlow,m.flow)
+      points = Math.round(points*(1+(m.flow-1)*.5)/10)*10
+      again($('driveFlow'))
+    }
+    if(name) toast(name,color,[`+${points}`,more].filter(Boolean).join(' · '))
+    add(points)
+    return points
+  }
+  function breakFlow(){ if(mission){ mission.flow = 1; mission.flowing = 0 } }
 
   function startMission(){
     const questions = buildQuestions(page.bundles(),allowedFor,ORDERS)
@@ -753,7 +798,7 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
     layGates(questions.map(q=>q.link))
     const orders = questions.slice(0,stops.length).map(q=>({...q,row:rowOf(q.link,q.answer),denied:new Set(),tries:0,solved:false}))
     mission = {phase:told?'drive':'intro',clock:0,at:0,orders,ttl:TTL,shields:SHIELDS,score:0,first:0,streak:0,bestStreak:0,elapsed:0,paused:false,warned:false,chase:0,reason:'',
-      risk:0,rest:9,raid:0,raids:0,known:new Set(),plan:['flood','reset',...shuffle(['ransom','mitm','phish'])]}
+      flow:1,flowing:0,bestFlow:1,zero:0,bossed:false,risk:0,rest:9,raid:0,raids:0,known:new Set(),plan:['flood','reset',...shuffle(['ransom','mitm','phish'])]}
     told = true
     dismiss()
     threats.clear()
@@ -823,6 +868,8 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
     flash()
     sound.allow()
     sparks(car.x,car.y+1,car.z,GREEN,46,10)
+    show.wave(car.x,car.y,car.z,GREEN,34,1.1)
+    if(mission.flowing>0) mission.flowing = FLOW
     if(stars) dismiss()
     const stopped = threats.bounce(gate)
     if(stopped){ mission.score += stopped*50; mission.risk = 0 }
@@ -839,13 +886,14 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
     else if(mission.at===mission.orders.length-1) radio(say('last'))
     // Now and then the intrusion detection gets nervous without a reason. The attackers come on some orders in any case.
     if(mission.at===3) mission.chase = 4
-    else if(mission.at!==2) mission.raid = 3.5
+    else if(mission.at!==2) mission.raid = mission.at===mission.orders.length-1?2:3.5
   }
   function crash(gate,order,k,way){
     mission.phase = 'wreck'
     mission.clock = 0
     mission.shields--
     mission.streak = 0
+    breakFlow()
     order.denied.add(names[k])
     // This gate stays shut from now on.
     gate.blocked[k] = true
@@ -936,10 +984,16 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
     if(record) best.set(mission.score)
     showScore()
     const text = document.createDocumentFragment()
+    if(done){
+      const share = mission.first/mission.orders.length*60+mission.shields/SHIELDS*20+Math.min(1,mission.ttl/170)*14+(mission.bossed?6:0)
+      const rank = share>=94?'S':share>=80?'A':share>=64?'B':share>=45?'C':'D'
+      line(text,'span',rank,'drive-rank').dataset.rank = rank
+    }
     line(text,'h2',{delivered:t('Alle Pakete zugestellt','All packets delivered'),dropped:t('Totalschaden, Paket verworfen','Car wrecked, packet dropped'),expired:t('TTL abgelaufen','TTL expired')}[reason])
     line(text,'p',`${mission.score} ${t('Punkte','points')}`+(record?` · ${t('neuer Bestwert','new best')}`:` · ${t('Bestwert','best')} ${best.get()}`),'game-total')
     line(text,'p',t(`${mission.first} von ${mission.orders.length} Ports auf Anhieb · beste Serie ${mission.bestStreak} · ${Math.round(mission.elapsed)} Sekunden`,
-      `${mission.first} of ${mission.orders.length} ports at first try · best streak ${mission.bestStreak} · ${Math.round(mission.elapsed)} seconds`))
+      `${mission.first} of ${mission.orders.length} ports at first try · best streak ${mission.bestStreak} · ${Math.round(mission.elapsed)} seconds`)
+      +(mission.bestFlow>1?` · Flow ×${1+(mission.bestFlow-1)*.5}`.replace('.',t(',','.')):'')+(mission.bossed?t(' · Zero-Day gestoppt',' · zero-day stopped'):''))
     const list = line(text,'ol','')
     for(const o of mission.orders){
       if(!o.tries) continue
@@ -1021,6 +1075,7 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
     for(const f of fallen){
       f.mesh.removeFromParent()
       for(const m of [city.lampPosts,city.lampHeads]) m.setMatrixAt(f.i,f.matrix)
+      show.lampOn(f.i)
     }
     fallen.length = 0
     for(const m of [city.lampPosts,city.lampHeads]) m.instanceMatrix.needsUpdate = true
@@ -1036,6 +1091,7 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
       city.lampPosts.getMatrixAt(i,matrix)
       place.scale.setScalar(0); place.updateMatrix()
       for(const m of [city.lampPosts,city.lampHeads]){ m.setMatrixAt(i,place.matrix); m.instanceMatrix.needsUpdate = true }
+      show.lampOff(i)
       mesh.position.set(x,.1,z); mesh.rotation.order = 'YXZ'; mesh.rotation.y = turn
       scene.add(mesh)
       fallen.push({i,matrix,mesh,vx:car.vx*.55,vz:car.vz*.55,tip:0,vt:1.5+car.speed*.09,axis:new T.Vector3(-car.vz,0,car.vx).normalize().negate(),turn})
@@ -1092,8 +1148,18 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
     p.hand = controls_.hand
     if(threats.state.locked) controls_.nitro = false
     if(threats.state.cut){ controls_.nitro = false; controls_.gas = Math.min(0,controls_.gas) }
-    controls_.top = TOP*(1-.02*dents())*(threats.state.flooded?.74:1)
+    if(!p.dead) follow(dt)
+    controls_.top = TOP*(1-.02*dents())*(threats.state.flooded?.74:1)*(drafting>.25?1.1:1)
     const hit = drive(p,controls_,city,dt)
+    if(!p.dead&&p.air===0&&p.speed>6&&show.boosted(p,dt)){
+      // Straight on, but a good deal faster
+      const s = Math.sin(p.h), c = Math.cos(p.h), f = Math.max(p.vx*s-p.vz*c+12,58)
+      p.vx = s*f; p.vz = -c*f
+      view.shake = Math.max(view.shake,.5)
+      sound.strip()
+      show.wave(p.x,p.y,p.z,TEAL,12,.5)
+      trick(20,'Boost')
+    }
     if(p.boost&&!boosted) sound.boost()
     p.nitro = clamp(p.nitro+(p.boost?-.27:.05)*dt,0,1)
     if(hit>4&&!p.dead){
@@ -1113,7 +1179,7 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
     }
     if(!mission||phase==='drive') threats.step(dt,phase==='drive')
     for(const o of threats.list) if(o.on){
-      const force = bump(p,o)
+      const force = o.k.size?bump(o,p,3):bump(p,o)
       if(force>3){ sound.bump(clamp(force/25,0,1)); view.shake = Math.max(view.shake,force*.05); sparks((p.x+o.x)/2,p.y+.7,(p.z+o.z)/2,'#ffc46a',Math.round(force)+6,7) }
       o.hitAgo = (o.hitAgo||0)+dt
       if(force>8&&o.hitAgo>1){ o.hitAgo = 0; threats.strike(o,'ram') }
@@ -1124,12 +1190,12 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
     // Drifting and flying fill the nitro.
     if(Math.abs(p.slip)>5&&p.speed>10&&p.air===0){ drift += dt; p.nitro = Math.min(1,p.nitro+dt*.3) }
     else if(drift>0&&p.air===0){
-      if(drift>.7&&Math.abs(p.slip)<3){ const won = Math.round(drift*4)*10; toast('Drift',TEAL,`+${won}`); add(won) }
+      if(drift>.7&&Math.abs(p.slip)<3){ trick(Math.round(drift*4)*10,'Drift') }
       if(Math.abs(p.slip)<3) drift = 0
     }
     if(p.air>0){ if(!airtime) sound.jump(); airtime += dt }
     else if(airtime){
-      if(airtime>.55&&!p.dead){ const won = Math.round(airtime*10)*10; toast(t('Sprung','Jump'),TEAL,`+${won}`); add(won); p.nitro = Math.min(1,p.nitro+.3) }
+      if(airtime>.55&&!p.dead){ trick(Math.round(airtime*10)*10,t('Sprung','Jump')); p.nitro = Math.min(1,p.nitro+.3) }
       if(airtime>.3){ view.shake = Math.max(view.shake,.5); sound.bump(.3) }
       airtime = 0
     }
@@ -1150,6 +1216,9 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
     })
     if(p.air===0&&(Math.abs(p.slip)>5||p.hand&&p.speed>9)&&Math.random()<dt*46)
       puff(p.x-Math.sin(p.h)*1.5+(Math.random()-.5)*1.8,p.y+.25,p.z+Math.cos(p.h)*1.5+(Math.random()-.5)*1.8,'#7d8590',{life:.9,size:.7,grow:2.6,a:.2,vx:p.vx*.25,vz:p.vz*.25,vy:.9})
+    // The wet street throws up a mist behind the wheels.
+    if(p.air===0&&p.speed>15&&p.y>-1&&Math.random()<dt*Math.min(46,p.speed*1.3))
+      puff(p.x-Math.sin(p.h)*2+Math.cos(p.h)*(Math.random()<.5?-.85:.85),p.y+.2,p.z+Math.cos(p.h)*2+Math.sin(p.h)*(Math.random()<.5?-.85:.85),'#8ea0b8',{life:.55,size:.45,grow:3.2,a:.085,vx:p.vx*.42,vz:p.vz*.42,vy:1.3})
     if(p.boost) for(const s of [-.4,.4]) if(Math.random()<dt*70)
       puff(p.x-Math.sin(p.h)*2.6+Math.cos(p.h)*s,p.y+.35,p.z+Math.cos(p.h)*2.6+Math.sin(p.h)*s,Math.random()<.5?'#48c8ff':'#8f7bff',{life:.2,size:.75,grow:-1.5,a:1.6,hot:1,vx:p.vx*.86,vz:p.vz*.86})
     // The engine of a battered car smokes, and in the end it burns.
@@ -1164,6 +1233,7 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
     const m = mission
     m.elapsed += dt
     m.ttl -= dt
+    if(m.flowing>0&&(m.flowing -= dt)<=0) breakFlow()
     if(m.chase>0&&(m.chase -= dt)<=0){ alarm(2); radio(say('chase')) }
     // Dawdling draws attention. In front of a firewall everybody may take their time.
     m.rest -= dt
@@ -1178,6 +1248,20 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
     if(m.ttl<=0) finish('expired')
   }
 
+  /** Close behind somebody there is less wind. That fills the nitro. */
+  let drafting = 0
+  function follow(dt){
+    const s = Math.sin(car.h), c = Math.cos(car.h)
+    const lead = car.speed>17&&car.air===0&&others.some(o=>{
+      const dx = o.x-car.x, dz = o.z-car.z, a = dx*s-dz*c
+      return !o.free&&a>4&&a<21&&Math.abs(dx*c+dz*s)<1.9&&Math.abs(o.y-car.y)<2&&Math.cos(o.h-car.h)>.86
+    })
+    const before = drafting
+    drafting = lead?drafting+dt:Math.max(0,drafting-dt*2)
+    if(drafting>.25) car.nitro = Math.min(1,car.nitro+dt*.34)
+    if(before<.7&&drafting>=.7) trick(20,t('Windschatten','Slipstream'))
+    if(drafting>1) drafting = lead?1:drafting
+  }
   /** Passing somebody closely gives nitro. */
   function closeCalls(dt){
     brushed = Math.max(0,brushed-dt)
@@ -1194,8 +1278,7 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
         brushed = .7
         car.nitro = Math.min(1,car.nitro+.16)
         sound.close()
-        toast(t('Knapp vorbei','Close call'),TEAL,'+30 · Nitro')
-        add(30)
+        trick(30,t('Knapp vorbei','Close call'),TEAL,'Nitro')
       }
     }
   }
@@ -1383,6 +1466,7 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
     movePuffs(dt)
     moveScraps(dt)
     layTrails()
+    show.animate(real,lens,p,p.pitch,pace.level,view.near&&!p.dead)
     if((routeAge += real)>.35){ plotRoute(); if(mission?.phase==='drive'&&sideOf(target())!==seenFrom) showWagons() }
     arrows.visible = mission?.phase==='drive'
     if(arrows.visible) layArrows(time)
@@ -1427,13 +1511,14 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
   composer.addPass(bloom)
   composer.addPass(grade)
   composer.addPass(new T.OutputPass())
-  // Pixels per point, bloom, size of the mirror in the street
-  const LEVELS = [[2,true,.5],[1.4,true,.5],[1,true,.45],[.8,true,.3],[.65,false,0]]
-  let quality = 0, sized = '', lame = 0
+  // Pixels per point, bloom, size of the mirror in the street, how far small parts of the houses are drawn
+  const LEVELS = [[2,true,.5,360],[1.4,true,.45,260],[1,true,.38,200],[.85,true,.25,150],[.7,false,0,110]]
+  const pace = createPace(renderer,LEVELS.length)
+  let sized = ''
   function render(){
     const w = main.clientWidth, h = main.clientHeight
     if(!w||!h) return
-    const [most,glow,mirror] = LEVELS[quality], ratio = Math.min(most,devicePixelRatio||1), key = [w,h,ratio].join()
+    const [most,glow,mirror,sight] = LEVELS[pace.level], ratio = Math.min(most,devicePixelRatio||1)*pace.scale, key = [w,h,ratio].join()
     if(key!==sized){
       sized = key
       renderer.setPixelRatio(ratio)
@@ -1445,16 +1530,12 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
       cloud.material.uniforms.high.value = h*ratio
     }
     bloom.enabled = glow
+    city.sight = sight
     grade.uniforms.rush.value = reduce.matches?0:ease(grade.uniforms.rush.value,mission&&['intro','finale'].includes(mission.phase)?0:clamp((car.speed-30)/32,0,1)*(car.boost?1.8:.75),.2,1)
     grade.uniforms.grey.value = ease(grade.uniforms.grey.value,['wreck','card'].includes(mission?.phase)?mission.clock>1.15&&!car.total?.12:.8:0,.12,1)
-    city.reflect(renderer,lens,[city.rain,cloud,shadows,marks,arrows,...threats.list.map(p=>p.label)],Math.round(w*ratio*mirror),Math.round(h*ratio*mirror))
+    city.reflect(renderer,lens,[city.rain,cloud,shadows,marks,arrows,...threats.list.map(p=>p.label),...show.hidden],Math.round(w*ratio*mirror),Math.round(h*ratio*mirror))
     composer.render()
   }
-  function judge(ms){
-    lame = ms>26?lame+1:Math.max(0,lame-2)
-    if(lame>40&&quality<LEVELS.length-1){ quality++; lame = 0 }
-  }
-
   /* Display */
 
   const hud = $('drive')
@@ -1469,7 +1550,7 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
   hud.innerHTML = `
     <div id="driveCard"><span class="drive-count"></span><strong></strong><span class="drive-ask"></span>
       <span class="game-buttons"><button id="driveHint"></button><button id="driveStart"></button><button id="driveLeave"></button></span></div>
-    <div id="driveScore"><span id="driveStars" role="img"></span><span><b></b> <i></i></span></div>
+    <div id="driveScore"><span id="driveStars" role="img"></span><span><b></b> <i></i></span><div id="driveFlow" hidden><b></b><span></span></div></div>
     <div id="driveMap"><canvas width="400" height="300" aria-hidden="true"></canvas><div id="driveTtl"><span id="driveShields" role="img"></span><i>TTL</i><b></b></div><div id="driveClock"><span></span></div></div>
     <div id="driveWagons"></div><div id="driveFar"></div>
     <div id="driveArms"><button data-arm="fire"><kbd>E</kbd><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M27 5c-8 0-14 5-17 11l-5 2 4 1 4 4 1 4 2-5c6-3 11-9 11-17z" fill="currentColor"/></svg><b></b><small>DROP</small></button><button data-arm="build"><kbd>Q</kbd><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 7h12v7H3zM17 7h12v7H17zM3 16h6v7H3zM11 16h10v7H11zM23 16h6v7h-6z" fill="currentColor"/></svg><b></b><small></small></button></div>
@@ -1608,7 +1689,7 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
     clearTimeout(toastTimer)
     toastTimer = setTimeout(()=>node.classList.remove('on'),2600)
   }
-  function banner(text,color){ const node = $('driveBanner'); node.textContent = text; node.style.color = color; again(node) }
+  function banner(text,color){ const node = $('driveBanner'); node.textContent = text; node.style.color = color; node.classList.toggle('long',text.length>5); again(node) }
   function flash(color='#dff6ff'){ const node = $('driveFlash'); node.style.background = color===RED?'radial-gradient(transparent 30%,#ff3a2ab0)':color; again(node) }
   function radio(text,seconds=5){
     $('driveRadio').classList.toggle('on',Boolean(text))
@@ -1646,8 +1727,10 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
     const m = mission, {state} = threats, live = m?.phase==='drive', list = []
     if(live){
       if(state.flooded) list.push(['flood',t('SYN-Flood: Leitung voll','SYN flood: line is full'),state.flooded/1.7])
-      if(state.cut) list.push(['reset',t('Connection reset: Motor aus','Connection reset: engine off'),state.cut/1.3])
-      if(state.locked) list.push(['ransom',t('Nitro verschlüsselt','Nitro encrypted'),state.locked/6])
+      if(state.cut) list.push(['reset',threats.list.some(p=>p.on&&p.kind==='zero')?t('Impuls: Elektronik aus','Pulse: electronics down'):t('Connection reset: Motor aus','Connection reset: engine off'),state.cut/1.3])
+      const boss = threats.list.find(p=>p.on&&p.charge>0)
+      if(boss) list.push(['zero',t('Impuls lädt! Mauer (Q) oder Abstand','Pulse charging! Wall (Q) or distance'),1-boss.charge/PULSE.warn])
+      if(state.locked) list.push(['ransom',threats.list.some(p=>p.on&&p.kind==='zero')?t('Nitro gesperrt','Nitro locked'):t('Nitro verschlüsselt','Nitro encrypted'),state.locked/6])
       if(state.forged) list.push(['mitm',t('Anzeige gefälscht! Lies die Schilder','Display forged! Read the signs'),1])
       if(!list.length&&m.risk>.12) list.push(['slow',t('Zu langsam! Angreifer orten dich','Too slow! Attackers are locating you'),m.risk])
     }
@@ -1688,6 +1771,7 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
     const text = goal?close?t(`Firewall in ${Math.round(long/10)*10} m: Welches Tor?`,`Firewall in ${Math.round(long/10)*10} m: which gate?`):t(`Noch ${Math.round(long/10)*10} m`,`${Math.round(long/10)*10} m to go`):''
     if(text!==farther){ farther = text; $('driveFar').textContent = text }
   }
+  let drawn = false
   function dash(){
     showDanger()
     showPorts()
@@ -1707,8 +1791,17 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
         part('#driveTtl b').textContent = left
         $('driveMap').classList.toggle('low',left<=20)
       }
+      const flow = $('driveFlow')
+      flow.hidden = m.flow<2
+      if(m.flow>1){
+        const text = `Flow ×${1+(m.flow-1)*.5}`.replace('.',t(',','.'))
+        if(flow.firstElementChild.textContent!==text) flow.firstElementChild.textContent = text
+        flow.lastElementChild.style.transform = `scaleX(${clamp(m.flowing/FLOW,0,1).toFixed(2)})`
+      }
       part('#driveClock span').style.transform = `scaleX(${clamp(m.ttl/TTL,0,1).toFixed(3)})`
     }
+    // The map needs only every other picture.
+    if(drawn = !drawn) return
     pen.setTransform(1,0,0,1,0,0)
     pen.fillStyle = '#0d1a26'
     pen.fillRect(0,0,400,300)
@@ -1751,7 +1844,7 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
   let last = 0, acc = 0, ready = false
   const game = {
     keys,angle:0,horizon:.44,current:null,lift:null,visited:()=>false,
-    get mission(){return mission},get gates(){return gates},get stars(){return stars},get wagon(){return wagon},
+    show,lens,get mission(){return mission},get gates(){return gates},get stars(){return stars},get wagon(){return wagon},
     get info(){return renderer.info},
     car,city,roads,others,get names(){return names},get stops(){return stops},patrols,threats,patches:patchAt,get damage(){return wagons[wagon].worn},raid,arm,arrows,lights,view,startMission,pause,leave,choose:pickWagon,alarm,
     get route(){return route},
@@ -1802,7 +1895,7 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
       // A picture that stands still needs less power.
       if((mission?.paused||['card','over'].includes(mission?.phase))&&ms<32) return
       last = at
-      if(ms<200) judge(ms)
+      pace.judge(ms)
       this.advance(Math.min(.05,ms/1000))
       const phase = mission?.phase, quiet = mission?.paused||phase==='over'
       sound.music(quiet?0:phase==='finale'?3:stars||threats.active||mission?.ttl<20?2:1)
@@ -1814,7 +1907,8 @@ const [title,effect] = {ransom:[t('Verschlüsselt!','Encrypted!'),t('Nitro gespe
     // Sound button and full screen belong to the page.
     get soundOn(){return sound.on},
     toggleSound(){ sound.toggle() },
-    enter(){ sound.wake(); last = 0; quality = Math.min(quality,2); lame = 0 }
+    enter(){ sound.wake(); last = 0; pace.refresh() },
+    pace
   }
   window.addEventListener('blur',()=>{ if(document.body.classList.contains('drive')) pause() })
   document.addEventListener('visibilitychange',()=>{ if(document.hidden&&document.body.classList.contains('drive')) pause() })

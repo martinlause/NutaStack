@@ -83,7 +83,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
         else if(u-p.u<-.25)k.add('a')
         const ramp=tour.stops[Math.floor(p.s/44)]?.ramp
         const jump=ramp?.kind==='gap'?p.s>ramp.at-3.4&&p.s<ramp.at:
-          ['beams','bugs'].includes(ramp?.kind)&&ramp.spots.some(s=>Math.abs(p.s-s+2.3)<.45)
+          ['beams','bugs','spin'].includes(ramp?.kind)&&ramp.spots.some(s=>Math.abs(p.s-s+2.3)<.45)
         if(jump&&p.grounded)tour.jump()
         tour.advance(1/120)
       }
@@ -136,7 +136,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     scene.evaluate("()=>{go(1);tour.jump();go(.2)}")
     assert not scene.evaluate("()=>tour.player.grounded")
     # The calm tour has no second jump in the air.
-    assert scene.evaluate("()=>{tour.jump();go(.1);return tour.player.vy}")<3
+    assert scene.evaluate("()=>{tour.jump();tour.dash();tour.slam();go(.1);return tour.player.vy}")<3
     scene.evaluate("()=>go(1)")
     assert scene.evaluate("()=>tour.player.grounded")
     # Height still follows the port, and choosing another port moves the ground under the player.
@@ -208,6 +208,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     assert result['reason']=='delivered' and result['first']==result['gates']==10 and result['shields']==3, result
     expect(frame.locator('#gamePanel h2')).to_have_text('Paket zugestellt')
     expect(frame.locator('#gamePanel li')).to_have_count(10)
+    expect(frame.locator('.game-rank')).to_have_text('S')
     # A result leads back to its rule.
     port=frame.locator('#gamePanel li b').nth(3).text_content()
     frame.locator('#gamePanel li button').nth(3).click()
@@ -294,6 +295,39 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
       return Boolean(bug.flat)
     }""")
     assert stomp
+    # A spring throws the packet over the ramp, onto the ground again and along a chain of coins.
+    moves=scene.evaluate("""()=>{
+      const p=tour.player,step=n=>{for(let i=0;i<n;i++)tour.advance(1/120)}
+      const stand=s=>{tour.keys.clear();Object.assign(p,{s,u:0,y:99,vs:0,vu:0,vy:0,hurt:0,grounded:false});while(!p.grounded||p.y>90)step(1)}
+      const spring=tour.stops.find(s=>s.ramp.kind==='spring')
+      stand(spring.ramp.at-4)
+      tour.keys.add('w')
+      let top=0
+      const from=p.y
+      for(let i=0;i<300;i++){step(1);top=Math.max(top,p.y-from)}
+      const landed=p.grounded&&p.s>spring.ramp.at+9&&spring.bits.filter(b=>b.taken).length>4
+      // The turning bar throws back whoever walks into it, and a jump clears it.
+      const spin=tour.stops.find(s=>s.ramp.kind==='spin'),pass=jump=>{
+        stand(spring.ramp.at-6);stand(spin.ramp.at-9)
+        tour.keys.add('w')
+        let hurt=0
+        for(let i=0;i<200;i++){if(jump&&p.grounded&&Math.abs(p.s-spin.ramp.spots[0]+2.3)<.45)tour.jump();step(1);hurt=Math.max(hurt,p.hurt)}
+        return hurt>0
+      }
+      const bar=[pass(false),pass(true)]
+      // A dash runs through a bug, a dive shakes the ground around it.
+      const bugs=tour.stops.filter(s=>s.bugs?.some(b=>!b.flat)).slice(0,2),out=[]
+      for(const [k,stop] of bugs.entries()){
+        const bug=stop.bugs.find(b=>!b.flat)
+        stand(bug.s-3)
+        if(k){tour.jump();step(30);tour.slam();step(60)}
+        else for(let i=0;i<40&&!bug.flat;i++){p.rest=0;stand(bug.s-2.4);p.heading=0;tour.dash();step(30)}
+        out.push(Boolean(bug.flat))
+      }
+      tour.keys.clear()
+      return [top>3,landed,...bar,...out]
+    }""")
+    assert moves==[True,True,True,False,True,True], moves
     # R takes off and lands. The glider passes over the walls, and the gates below open.
     scene.press('r')
     flown=scene.evaluate("""()=>{
