@@ -287,7 +287,7 @@ export function createDrive(page){
   const car = newCar()
   let wagon = 0, swapped = 0, roll = 0, tumble = 0
     let names = ['','','']   // the ports of the three gates
-  const view = {show:0,yaw:0,y:0,fov:62,shake:0,near:false,back:false,orbit:0}
+  const view = {show:0,yaw:0,turn:0,far:7,high:2.15,y:0,fov:62,shake:0,near:false,back:false,orbit:0}
   const keys = new Set()
   let slow = 1, wantSlow = 1
   // Every wrong gate leaves a dent.
@@ -307,6 +307,8 @@ export function createDrive(page){
   function setCar(x,z,h,speed=0,y=0){
     Object.assign(car,newCar(),{x,z,h,y:city.heightAt(x,z,y),vx:Math.sin(h)*speed,vz:-Math.cos(h)*speed,nitro:Math.max(car.nitro,.5),total:false})
     view.yaw = h
+    view.turn = 0
+    view.high = 2.15
     view.y = car.y
     tumble = roll = 0
     slow = wantSlow = 1
@@ -1361,23 +1363,29 @@ export function createDrive(page){
       // The camera hangs on a soft arm and looks where the car slides.
       const slide = p.speed>6&&!p.dead?clamp(Math.atan2(p.slip,Math.max(6,p.vx*s-p.vz*c)),-.6,.6):0
       const want = p.dead?view.yaw:p.h+slide*.55
-      view.yaw += bend(want-view.yaw)*(1-Math.exp(-(p.speed>4?6.2:3)*dt))
+      // A spring without a swing: the camera starts and stops turning softly, whatever the steering does.
+      const firm = p.speed>4?7.5:4
+      view.turn += (bend(want-view.yaw)*firm*firm-2*firm*view.turn)*dt
+      view.yaw = bend(view.yaw+view.turn*dt)
       const a = view.yaw+game.angle+view.orbit+(keys.has('c')&&!crashed?Math.PI:0)
-      view.y = ease(view.y,p.y,p.air?3.5:11,dt)
+      view.y = ease(view.y,p.y,p.air?3.5:8,dt)
       const tilt = clamp((game.horizon-.44)*4,-.9,2.4)
       let far = (crashed?8.5:6.9+p.speed*.034)/zoom
       // Never behind a wall
       for(;far>2.2;far -= .5) if(city.clear(p.x-Math.sin(a)*far,p.z+Math.cos(a)*far,p.y+2.4)) break
-      const deck = city.heightAt(p.x-Math.sin(a)*far,p.z+Math.cos(a)*far,view.y+2)
-      lens.position.set(p.x-Math.sin(a)*far,Math.max(view.y+(crashed?1.7:2.15)+tilt,deck+.8),p.z+Math.cos(a)*far)
+      // It comes closer at once and moves away again slowly, and it climbs over a kerb instead of jumping.
+      far = view.far = ease(view.far,far,far<view.far?12:2.4,real)
+      const deck = city.heightAt(p.x-Math.sin(a)*far,p.z+Math.cos(a)*far,view.y+2), high = Math.max((crashed?1.7:2.15)+tilt,deck+.8-view.y)
+      view.high = ease(view.high,high,high>view.high?10:4,real)
+      lens.position.set(p.x-Math.sin(a)*far,view.y+view.high,p.z+Math.cos(a)*far)
       lens.lookAt(p.x+Math.sin(a)*3.4,view.y+1.25-tilt*.15+(crashed?0:.1),p.z-Math.cos(a)*3.4)
     }
     // It leans into the bend.
     if(!reduce.matches&&!p.dead) lens.rotateZ(roll*.42)
     if(view.shake>.01&&!reduce.matches){
       const time = performance.now()/1000
-      lens.position.x += Math.sin(time*61)*view.shake*.12
-      lens.position.y += Math.sin(time*47)*view.shake*.12
+      lens.position.x += Math.sin(time*43)*Math.min(1.6,view.shake)*.07
+      lens.position.y += Math.sin(time*37)*Math.min(1.6,view.shake)*.07
     }
     view.shake = ease(view.shake,0,6,real)
     const fast = reduce.matches?0:clamp((p.speed-12)/50,0,1)
@@ -1390,7 +1398,7 @@ export function createDrive(page){
     const f = p.vx*s-p.vz*c
     swapped = Math.max(0,swapped-real*3)
     const lean = clamp(p.spin*p.speed*.0032+p.slip*.012,-.11,.11)
-    roll = ease(roll,lean,9,dt)
+    roll = ease(roll,lean,6,dt)
     w.group.position.set(p.x,p.y+(p.total?Math.abs(Math.sin(tumble/2))*.9:0),p.z)
     w.group.rotation.set(0,0,0)
     w.group.rotation.order = 'YXZ'
@@ -1841,7 +1849,7 @@ export function createDrive(page){
 
   /* What the page calls. The walkthrough has the same interface. */
 
-  let last = 0, acc = 0, ready = false
+  let last = 0, ready = false
   const game = {
     keys,angle:0,horizon:.44,current:null,lift:null,visited:()=>false,
     show,lens,get mission(){return mission},get gates(){return gates},get stars(){return stars},get wagon(){return wagon},
@@ -1883,8 +1891,9 @@ export function createDrive(page){
       if(mission?.paused){ dash(); return }
       slow = ease(slow,wantSlow,mission?.phase==='wreck'?1.2:2.6,seconds)
       const dt = seconds*(['drive','wreck'].includes(mission?.phase)?slow:1)
-      acc += dt
-      while(acc>=1/120){ acc -= 1/120; step(1/120) }
+      // Whole steps for every picture. A rest carried over to the next one would move the car unevenly.
+      const steps = Math.max(1,Math.round(dt*120))
+      if(dt>0) for(let i=0;i<steps;i++) step(dt/steps)
       // Let go of the camera and it returns behind the car.
       if(!page.dragging()&&car.speed>3){ this.angle = ease(this.angle,0,2.2,seconds); this.horizon = ease(this.horizon,.44,2.2,seconds) }
       animate(dt,seconds)

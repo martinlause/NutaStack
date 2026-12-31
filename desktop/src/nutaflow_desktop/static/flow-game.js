@@ -1144,7 +1144,7 @@ export function createGame(page){
     }
   })
   try { flight.state.pro = localStorage.getItem('nutaflow_walk_pro')==='on' } catch { /* Storage can be disabled. */ }
-  let zoom = 1, acc = 0, last = 0, idle = 0, stale = true, jumpAsked = 0, tangentYaw = 0
+  let zoom = 1, last = 0, idle = 0, stale = true, jumpAsked = 0, tangentYaw = 0
   function placeAt(s){
     flight.clear()
     Object.assign(player,{fly:false,s,u:0,y:height(s),vs:0,vu:0,vy:0,grounded:true,heading:0,boost:0,hurt:0,falling:false,air:0,twice:false,twirl:0,dash:0,rest:0,slam:false,float:false})
@@ -2469,11 +2469,9 @@ export function createGame(page){
     move(){},
     /** Moves the world on by a number of seconds, in fixed steps. */
     advance(seconds,ambient=true){
-      acc += seconds
-      while(acc>=1/120){
-        acc -= 1/120
-        if(!mission?.paused) step(1/120)
-      }
+      // Whole steps for every picture. A rest carried over to the next one would move the packet unevenly.
+      const steps = Math.max(1,Math.round(seconds*120))
+      if(seconds>0&&!mission?.paused) for(let i=0;i<steps;i++) step(seconds/steps)
       if(!mission) closest()
       listen()
       lay()
