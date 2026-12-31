@@ -1200,6 +1200,7 @@ export function createGame(page){
     chooser.hide()
     episode = EPISODES.find(e=>e.key===key)||episode
     if(real) trench.settle(episode.world)
+    $('gameStory').hidden = true
     hud.style.setProperty('--tone',real?episode.tone:'#ffbb58')
     const questions = questionsOf()
     if(!questions.length){

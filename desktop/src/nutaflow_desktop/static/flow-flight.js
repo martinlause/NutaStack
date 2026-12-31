@@ -437,7 +437,7 @@ export function createFlight(kit){
       if(!n){
         worm.shot -= dt*pace
         if(fighting&&!worm.out&&worm.shot<0&&part.h>2){
-          worm.shot = 1.25
+          worm.shot = 1.9
           for(const side of [-1,0,1]) spit(part.s-2,part.u+side*1.6,part.h+Math.abs(side))
         }
       }
@@ -476,18 +476,28 @@ export function createFlight(kit){
   /* The race: three rivals with two engines each, and rings that give a push */
 
   const rivals = ['#ff5a3c','#6affc0','#b18cff'].map((color,i)=>{
-    const node = new T.Group(), coat = metal(color,.45,.35), dark = metal('#2a2f35',.5,.5), burn = lamp('#ffb45a',2.4)
+    const node = new T.Group(), coat = metal(color,.45,.35), dark = metal('#2a2f35',.5,.5), pale = metal('#e4e8ea',.4,.3), burn = lamp('#ffb45a',2.4)
     for(const x of [-1.5,1.5]){
       const engine = new T.Mesh(new T.CylinderGeometry(.62,.5,3.6,14).rotateX(Math.PI/2),coat)
       engine.position.set(x,.2,-3.4); node.add(engine)
+      const add = (shape,material,y,z) => { const part = new T.Mesh(shape,material); part.position.set(x,y,z); node.add(part); return part }
+      add(new T.ConeGeometry(.42,1.1,14).rotateX(-Math.PI/2),pale,.2,-5.35)
+      for(const [z,r] of [[-4.5,.66],[-2.3,.6]]) add(new T.CylinderGeometry(r,r,.34,14).rotateX(Math.PI/2),pale,.2,z)
+      add(new T.TorusGeometry(.5,.09,6,16),dark,.2,-1.62)
+      for(let k=0;k<3;k++){ const a = Math.PI/2+k*Math.PI*2/3, fin = box(node,coat,x+Math.cos(a)*.86,.2+Math.sin(a)*.86,-2.5,.07,.8,1.3); fin.rotation.z = a-Math.PI/2 }
       const mouth = new T.Mesh(new T.TorusGeometry(.6,.12,6,16),dark); mouth.position.set(x,.2,-5.2); node.add(mouth)
-      box(node,burn,x,.2,-1.58,.6,.6,.08); box(node,dark,x,1,-3.4,.08,1.1,1.4); box(node,dark,x*.62,.1,-.2,.07,.07,3)
+      box(node,burn,x,.2,-1.58,.6,.6,.08); box(node,dark,x*.62,.1,-.2,.07,.07,3)
       const jet = new T.Sprite(new T.SpriteMaterial({map:glow,color:'#ff9a4a',transparent:true,opacity:.8,depthWrite:false,blending:T.AdditiveBlending}))
       jet.position.set(x,.2,-1.2); jet.scale.setScalar(2.4); node.add(jet)
     }
     // A thread of light holds the engines together.
     box(node,lamp('#c08bff',2.6),0,.2,-3.9,2.4,.07,.07)
-    box(node,coat,0,0,1.6,1.5,.7,2.6); box(node,dark,0,.5,1.2,.9,.4,1); box(node,lamp('#7fd8ff',1.6),0,.62,.7,.7,.2,.06)
+    // The seat: a small boat with a glass hood, a stripe and two fins
+    const boat = new T.Mesh(new T.CylinderGeometry(.42,.86,2.9,10).rotateX(-Math.PI/2),coat), hood = new T.Mesh(new T.SphereGeometry(.56,14,10).scale(1,.8,1.5),metal('#10202c',.12,.7)), tail = new T.Mesh(new T.CylinderGeometry(.6,.74,.3,10).rotateX(Math.PI/2),dark)
+    boat.position.set(0,0,1.6); boat.scale.y = .72; hood.position.set(0,.42,1.3); tail.position.set(0,0,3.1)
+    node.add(boat,hood,tail)
+    box(node,pale,0,.46,2.5,.22,.18,1); box(node,lamp('#ff5a3c',2.4),0,0,3.27,.7,.14,.05)
+    for(const x of [-1,1]) box(node,coat,x*.8,.36,2.6,.07,.7,.9).rotation.z = -x*.5
     node.visible = false
     root.add(node)
     node.scale.setScalar(1.35)
@@ -497,7 +507,7 @@ export function createFlight(kit){
   function startRace(stop){
     raced = stop
     stop.beaten = 0
-    rivals.forEach((r,i)=>Object.assign(r,{on:true,passed:false,s:p.s+15+i*9,u:(i-1)*7,h:8+i*3.5,v:p.vs+4,age:i}))
+    rivals.forEach((r,i)=>Object.assign(r,{on:true,passed:false,side:0,s:p.s+15+i*9,u:(i-1)*7,h:8+i*3.5,v:p.vs+4,age:i}))
     sound.boost()
   }
   function moveRace(dt,stop){
@@ -514,6 +524,10 @@ export function createFlight(kit){
       const before = r.u
       r.u = Math.sin(r.age*.8+r.i*2.1)*8.6
       r.h = 9+r.i*2.6+Math.sin(r.age*1.3+r.i)*3.4
+      // Side by side there is always room for the glider and the camera behind it.
+      const beside = smooth(1-Math.max(0,Math.abs(gap+5)-9)/20)
+      if(beside>0) r.u = mix(r.u,(r.side ||= r.u<p.u?-1:1)<0?Math.min(r.u,p.u-6.5):Math.max(r.u,p.u+6.5),beside)
+      else r.side = 0
       r.roll = clamp((before-r.u)/Math.max(dt,.001)*.06,-.8,.8)
       if(!r.passed&&gap<-2){ r.passed = true; raced.beaten++; sound.pass(); events.killed(80,t('Überholt','Overtaken')); if(raced.beaten===3) events.radio('won') }
       if(gap>230||gap<-60) r.on = false
