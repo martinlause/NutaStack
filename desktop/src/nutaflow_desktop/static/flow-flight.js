@@ -46,7 +46,7 @@ export function createFlight(kit){
   const heading = s => -Math.atan((lane(s+1.5)-lane(s-1.5))/3)
   const slope = s => Math.atan((height(s+1.5)-height(s-1.5))/3)
   const state = {
-    vh:0,roll:0,spin:0,spinWay:1,cool:0,burstFire:0,side:1,board:0,parked:null,shake:0,tail:0,
+    vh:0,turn:0,climb:0,roll:0,spin:0,spinWay:1,cool:0,burstFire:0,side:1,board:0,parked:null,shake:0,tail:0,
     lock:null,lockTick:0,cine:null,wave:4,leave:0,kick:0,pro:false,taught:false,
     reach:SIGHT,ahead:-1
   }
@@ -761,7 +761,8 @@ export function createFlight(kit){
     const free = !m||m.phase==='run'
     // A slow glider is no easier prey: everybody shoots as often per metre as at the usual speed.
     const pace = clamp(p.vs/CRUISE,.4,1)
-    const right = free?keys.has('d')-keys.has('a'):0, up = free?keys.has('w')-keys.has('s'):0, thrust = keys.has('shift')
+    // A key moves the stick, not the glider: it sets in and lets go softly.
+    const right = state.turn = ease(state.turn,free?keys.has('d')-keys.has('a'):0,14,dt), up = state.climb = ease(state.climb,free?keys.has('w')-keys.has('s'):0,14,dt), thrust = keys.has('shift')
     const goal = m&&stops.find(stop=>!stop.solved), left = goal?goal.at-p.s:Infinity
     const gear = (state.pro?1:0)+(thrust?1:0)
     // The first time Ziggy says why it gets slower.
@@ -921,7 +922,7 @@ export function createFlight(kit){
     state.origin = {x:centre(p.s)+p.u,y:p.y,z:-p.s}
     p.u += centre(p.s)-lane(p.s)
     Object.assign(p,{fly:true,h:mission()?1.5:Math.max(1.6,p.y-height(p.s)+1.6),vs:0,vu:0,vy:0,grounded:false,falling:false,hurt:0,boost:0,heading:0})
-    Object.assign(state,{vh:0,roll:0,spin:0,lock:null,cine:null,wave:5,beeps:0,leave:0,fresh:false})
+    Object.assign(state,{vh:0,turn:0,climb:0,roll:0,spin:0,lock:null,cine:null,wave:5,beeps:0,leave:0,fresh:false})
     for(const thread of threads) thread.points.length = 0
     sound.jump()
   }
@@ -1181,7 +1182,7 @@ export function createFlight(kit){
       return flame(2)
     }
     const spin = state.spin>0?state.spinWay*-(1-state.spin/.55)*Math.PI*2:0
-    state.roll = ease(state.roll,clamp(-p.vu*.034,-.85,.85),9,dt)
+    state.roll = ease(state.roll,clamp(-p.vu*.034,-.85,.85),6,dt)
     if(state.board>0&&!mission()){
       const q = smooth(1-state.board/BOARD.tour)
       at(p.s-14*(1-q),p.u,p.h+9*(1-q),ship.position)
@@ -1219,11 +1220,11 @@ export function createFlight(kit){
   /* Camera */
 
   const eye = new T.Vector3(), look = new T.Vector3()
-  const seat = {u:0,h:0,roll:0,rise:0,fresh:true}
+  const seat = {u:0,h:0,roll:0,rise:0,lead:0,speed:0,fresh:true}
   /** Puts the camera behind the glider. Returns the wanted angle of view. */
   function camera(dt,first,tilt,swing){
     const c = state.cine, m = mission()
-    const speed = quietly()?0:clamp((p.vs-CRUISE)/40,-.3,1.2)
+    const speed = seat.speed = ease(seat.speed,quietly()?0:clamp((p.vs-CRUISE)/40,-.3,1.2),4,dt)
     if(c?.space){
       const f = finaleTime(), turn = .25+c.t*.045
       const far = 206+smooth((f-1.4)/2.6)*26
@@ -1259,10 +1260,11 @@ export function createFlight(kit){
     }
     const {side,high} = limits(p.s)
     const boarding = state.board>0&&m
-    if(seat.fresh||state.fresh){ seat.u = p.u*.8; seat.h = p.h; seat.fresh = false }
-    seat.u = ease(seat.u,p.u*.8,6.5,dt)
-    seat.h = ease(seat.h,p.h,6.5,dt)
-    seat.roll = ease(seat.roll,quietly()?0:clamp(-p.vu*.0062,-.17,.17),5,dt)
+    if(seat.fresh||state.fresh){ seat.u = p.u*.8; seat.h = p.h; seat.lead = 0; seat.fresh = false }
+    seat.u = ease(seat.u,p.u*.8,5.5,dt)
+    seat.h = ease(seat.h,p.h,5.5,dt)
+    seat.lead = ease(seat.lead,p.vu,5,dt)
+    seat.roll = ease(seat.roll,quietly()?0:clamp(-p.vu*.0062,-.17,.17),3.5,dt)
     // On the slow way to the ports the camera rises, so the glider does not hide them.
     const wall = reading()
     seat.rise = ease(seat.rise,wall?smooth((wall.left-9)/14)*clamp((32-p.vs)/12,0,1):0,1.8,dt)
@@ -1270,7 +1272,7 @@ export function createFlight(kit){
     const sweep = boarding?Math.sin(clamp(state.boardAt/1.7,0,1)*Math.PI)*3.6:0
     at(p.s-back*Math.cos(swing),clamp(seat.u+sweep+Math.sin(swing)*-back,-side-1,side+1),clamp(seat.h*.86+3.1+seat.rise*3.2-tilt,1.2,high+3.5),lens.position)
     lens.up.set(Math.sin(-seat.roll),Math.cos(seat.roll),0)
-    at(p.s+22+seat.rise*18,mix(p.u,seat.u,.45)+p.vu*.05,mix(p.h,seat.h,.5)*.92+.9+tilt*2,look)
+    at(p.s+22+seat.rise*18,mix(p.u,seat.u,.6)+seat.lead*.05,mix(p.h,seat.h,.6)*.92+.9+tilt*2,look)
     lens.lookAt(look)
     jolt(1)
     // The view narrows on the port that the target computer holds.
@@ -1279,8 +1281,8 @@ export function createFlight(kit){
   function jolt(power){
     if(quietly()||state.shake<.02) return
     const now = performance.now()/1000
-    lens.position.x += Math.sin(now*61)*state.shake*.3*power
-    lens.position.y += Math.sin(now*47)*state.shake*.3*power
+    lens.position.x += Math.sin(now*43)*state.shake*.16*power
+    lens.position.y += Math.sin(now*37)*state.shake*.16*power
   }
 
   /* Target computer: the three ports of the next firewall and the glider in front of them */

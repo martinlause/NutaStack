@@ -1111,7 +1111,7 @@ export function createGame(page){
 
   const keys = new Set()
   const player = {fly:false,h:0,s:-14,u:0,y:0,vs:0,vu:0,vy:0,grounded:true,heading:0,stride:0,boost:0,hurt:0,squash:0,coyote:0,air:0,twice:false,twirl:0,dash:0,rest:0,slam:false,float:false}
-  const view = {yaw:0,y:0,fov:62,shake:0,first:false}
+  const view = {yaw:0,turn:0,u:0,y:0,fov:62,shake:0,first:false}
   // A soft spot of light for flames, flashes and steam
   const glow = (()=>{
     const canvas = document.createElement('canvas'), g = canvas.getContext('2d')
@@ -1151,6 +1151,7 @@ export function createGame(page){
     game.angle = 0
     game.horizon = .44
     view.yaw = tangent(s)
+    view.turn = view.u = 0
     view.y = player.y
     stale = true
   }
@@ -1864,7 +1865,7 @@ export function createGame(page){
     p.boost = Math.max(0,p.boost-dt)
     p.hurt = Math.max(0,p.hurt-dt)
     const speed = p.boost>0?Math.max(top,21):top
-    const feel = rules(), steer = p.hurt>.35?0:p.grounded?13:feel.steer
+    const feel = rules(), steer = p.hurt>.35?0:p.grounded?10:feel.steer
     const ws = (Math.cos(yaw)*f-Math.sin(yaw)*r)/size*speed, wu = (Math.sin(yaw)*f+Math.cos(yaw)*r)/size*speed*(real?.68:.8)
     p.vs = ease(p.vs,ws,steer,dt)
     p.vu = ease(p.vu,wu,steer,dt)
@@ -2173,24 +2174,32 @@ export function createGame(page){
       view.fov = ease(view.fov,clamp(angle/Math.sqrt(zoom),38,100),5,dt)
       view.y = p.y
       view.yaw = tangent(p.s)
+      view.turn = 0
+      view.u = p.u
       return finishView(x)
     }
     lens.up.set(0,1,0)
     // Camera on a soft arm behind the player
     const turn = tangentYaw*.85+game.angle
-    view.yaw += Math.atan2(Math.sin(turn-view.yaw),Math.cos(turn-view.yaw))*(1-Math.exp(-7*dt))
-    view.y = p.falling?view.y:ease(view.y,p.y,p.grounded?9:4,dt)
+    // A spring without swinging: it sets in and stops softly.
+    const firm = 9, pull = Math.min(dt,.05)
+    view.turn += (Math.atan2(Math.sin(turn-view.yaw),Math.cos(turn-view.yaw))*firm*firm-2*firm*view.turn)*pull
+    view.yaw += view.turn*pull
+    view.u = ease(view.u,p.u,6,dt)
+    view.y = p.falling?view.y:ease(view.y,p.y,p.grounded?7:4,dt)
     const tilt = clamp((game.horizon-.44)*3.2,-1.3,1.3)
     const sin = Math.sin(view.yaw), cos = Math.cos(view.yaw)
     const wantFov = clamp(62/Math.sqrt(zoom),38,86)+(still?0:Math.max(0,Math.hypot(p.vs,p.vu)-SPRINT)*1.6)
-    view.fov = ease(view.fov,wantFov,6,dt)
+    view.fov = ease(view.fov,wantFov,4,dt)
     if(view.first){
       lens.position.set(x,p.y+1.15,-p.s)
       lens.lookAt(x+sin*6,p.y+1.15+tilt*3+(height(clamp(p.s+cos*6,START,endS()))-height(p.s))*.6,-p.s-cos*6)
     }else{
       const back = 6.4
       const s = p.s-cos*back
-      let cx = x-sin*back
+      // Sideways the camera follows a little later than the figure.
+      const mid = x+view.u-p.u
+      let cx = mid-sin*back
       const near = clamp(s,START,endS())
       let cy = Math.max(view.y+2.9-tilt*1.2,height(near)+1.7)
       // The camera follows through the same door instead of through the bricks.
@@ -2203,12 +2212,12 @@ export function createGame(page){
       }
       lens.position.set(cx,cy,-s)
       if(view.shake>.01&&!still){
-        lens.position.x += Math.sin(now()*61)*view.shake*.16
-        lens.position.y += Math.sin(now()*47)*view.shake*.16
+        lens.position.x += Math.sin(now()*43)*view.shake*.09
+        lens.position.y += Math.sin(now()*37)*view.shake*.09
       }
       // While falling the camera stays up and looks after the player.
       const drop = p.falling?clamp(view.y-p.y,0,12):0
-      lens.lookAt(x+sin*4,view.y+1.35+tilt-drop,-p.s-cos*4)
+      lens.lookAt(mid+(x-mid)*.35+sin*4,view.y+1.35+tilt-drop,-p.s-cos*4)
     }
     view.shake = ease(view.shake,0,7,dt)
     finishView(x)
