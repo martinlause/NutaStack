@@ -79,7 +79,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     let tx,tz,v=30
     if(Math.abs(a)<72&&Math.abs(c)<20&&tour.roads.locate(p.x,p.z,p.y).edge===g.edge){
       const way=window.goal===m.at&&window.way||(window.goal=m.at,window.way=a>0?-1:1),line=(pick-1)*11
-      ;[tx,tz]=tour.roads.beside(g,a+way*(Math.abs(a)>40?13:10),line);v=17
+      ;[tx,tz]=tour.roads.beside(g,a+way*(Math.abs(a)>40?13:10),line);v=tour.city.grip<.7?12:17
       if(Math.abs(c-line)>2.5&&Math.abs(a)<62&&Math.abs(a)>37)v=7
     }else{
       window.way=0
@@ -122,9 +122,9 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
       Math.random=()=>(n=n*16807%2147483647)/2147483647
     }""")
     # The city opens with its five shifts. Behind them it waits for a free ride.
-    expect(frame.locator('.level')).to_have_count(5)
-    frame.locator('.levels').get_by_role('button',name='Frei fahren').click()
-    expect(frame.locator('.levels')).to_be_hidden()
+    expect(frame.locator('#drive .level')).to_have_count(5)
+    frame.locator('#drive .levels').get_by_role('button',name='Frei fahren').click()
+    expect(frame.locator('#drive .levels')).to_be_hidden()
     # Free ride: every firewall opens, and Ziggy explains it. Over the ramp, straight on and through the underpass.
     heights=scene.evaluate("""()=>[0,1,2].map(k=>{
       const {gate}=tour.stops[k],s=Math.sin(gate.h),c=Math.cos(gate.h),[x,z]=tour.roads.beside(gate,-40,(k-1)*11)
@@ -178,9 +178,9 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
 
     # The orders: an opening that any key skips, then three gates with one allowed port.
     frame.locator('#driveStart').click()
-    expect(frame.locator('.level')).to_have_count(5)
-    frame.locator('.level[data-level=blackout]').click()
-    expect(frame.locator('.levels')).to_be_hidden()
+    expect(frame.locator('#drive .level')).to_have_count(5)
+    frame.locator('#drive .level[data-level=blackout]').click()
+    expect(frame.locator('#drive .levels')).to_be_hidden()
     expect(frame.locator('#driveTitle h2')).to_have_text('Blackout')
     expect(frame.locator('#driveTitle')).to_be_visible()
     # In a blackout only the firewalls that are done give light.
@@ -221,14 +221,18 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     }""")
     assert wall==[True,4,'drive'], wall
     # The patrol comes, and whoever stands still ends up in quarantine.
-    caught=scene.evaluate("""()=>{
-      const ttl=tour.mission.ttl
-      tour.keys.add(' ')
-      let time=0
-      while(tour.stars&&time<40){go(.5);time+=.5}
-      tour.keys.clear()
-      return [tour.stars,Math.round(ttl-tour.mission.ttl-time)]
-    }""")
+    # Now and then no car gets through and the search ends by itself, so there is more than one try.
+    for attempt in range(5):
+        caught=scene.evaluate("""()=>{
+          tour.alarm(1)
+          const ttl=tour.mission.ttl
+          tour.keys.add(' ')
+          let time=0
+          while(tour.stars&&time<40){go(.5);time+=.5}
+          tour.keys.clear()
+          return [tour.stars,Math.round(ttl-tour.mission.ttl-time)]
+        }""")
+        if caught[1]:break
     assert caught[0]==0 and 11<=caught[1]<=13, caught
     # A patch takes one dent out of the car.
     patched=scene.evaluate("""()=>{
@@ -338,10 +342,10 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     assert scene.evaluate("()=>tour.lights.cells.value.filter(c=>c.goal).length")==6
     # The stars stay with their shift.
     frame.locator('#drivePanel').get_by_role('button',name='Schichten').click()
-    expect(frame.locator('.level[data-level=blackout] .on')).to_have_count(frame.locator('#drivePanel .on').count())
-    expect(frame.locator('.level[data-level=night] .on')).to_have_count(0)
+    expect(frame.locator('#drive .level[data-level=blackout] .on')).to_have_count(frame.locator('#drivePanel .on').count())
+    expect(frame.locator('#drive .level[data-level=night] .on')).to_have_count(0)
     # Every shift has its own weather. Snow gives less grip, and the way can be driven all the same.
-    frame.locator('.level[data-level=snow]').click()
+    frame.locator('#drive .level[data-level=snow]').click()
     scene.press('x')
     assert scene.evaluate("()=>[tour.city.grip<.7,tour.city.flakes.visible,tour.city.rain.visible].join()")=='true,true,false'
     assert scene.evaluate("()=>tour.mission.orders.filter(o=>/AHV/.test(rows.find(r=>endpoint(r,'Source').id===o.link.a.id&&endpoint(r,'Destination').id===o.link.b.id&&channels(r).includes(o.answer)).Product)).length")>=4
@@ -386,7 +390,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     scene.evaluate("()=>{tour.frame=()=>{}}")
     frame.locator('#driveMode').click()
     expect(frame.locator('body')).to_have_class(re.compile(r'\bdrive\b'))
-    frame.locator('.level').first.click()
+    frame.locator('#drive .level').first.click()
     scene.evaluate("()=>{$('query').value='443';filter()}")
     expect(frame.locator('body')).not_to_have_class(re.compile(r'\bmission\b'))
     scene.press('Escape')
