@@ -3,6 +3,7 @@
 // flow-explorer.html loads this file on demand and falls back to its canvas walkthrough without WebGL.
 import * as T from './three.min.js'
 import { createGuide } from './flow-guide.js'
+import { EPISODES, createProgress, createChooser, starsOf, starRow } from './flow-levels.js'
 import { createSound } from './flow-sound.js'
 import { createTrench } from './flow-trench.js'
 import { createFlight } from './flow-flight.js'
@@ -1159,11 +1160,28 @@ export function createGame(page){
 
   /* Rules of the mission */
 
+  // The episodes of the Real Game Mode. The last one that was played stays on.
+  const progress = createProgress('nutaflow_walk_levels')
+  let episode = EPISODES[0]
+  // An episode asks for its own services first. The other half stays a surprise.
+  function questionsOf(){
+    const {prefer} = episode
+    if(!real||!prefer) return buildQuestions(page.bundles(),allowedFor)
+    const all = buildQuestions(page.bundles(),allowedFor,400)
+    const text = ({link,answer}) => { const {row} = serviceOf(link,answer); return [row.Product,row.Service,link.a.name,link.b.name,answer].join(' ') }
+    const liked = all.filter(q=>prefer.test(text(q))).slice(0,Math.ceil(LENGTH/2))
+    return shuffle([...liked,...all.filter(q=>!liked.includes(q)).slice(0,LENGTH-liked.length)])
+  }
+
   const best = {
     // The trench run gives more points than the mission on foot, so it has its own best score.
     get key(){return real?'nutaflow_walk_best_flight':'nutaflow_walk_best'},
-    get(){ try { return Number(localStorage.getItem(this.key))||0 } catch { return 0 } },
-    set(v){ try { localStorage.setItem(this.key,String(v)) } catch { /* Storage can be disabled. */ } }
+    get(){
+      let old = 0
+      try { old = Number(localStorage.getItem(this.key))||0 } catch { /* Storage can be disabled. */ }
+      return !real?old:Math.max(progress.of(episode.key).score,episode===EPISODES[0]?old:0)
+    },
+    set(v){ if(!real) try { localStorage.setItem(this.key,String(v)) } catch { /* Storage can be disabled. */ } }
   }
   function allowedFor(link){
     // All rules count here, not only the filtered ones. A port that another product allows is not a wrong answer.
@@ -1178,8 +1196,11 @@ export function createGame(page){
     const row = link.indices.map(i=>page.rows()[i]).find(r=>page.channels(r).includes(answer))
     return {row,text:[row.Product,row.Service].filter(Boolean).join(' · ')}
   }
-  function startMission(){
-    const questions = buildQuestions(page.bundles(),allowedFor)
+  function startMission(key){
+    chooser.hide()
+    episode = EPISODES.find(e=>e.key===key)||episode
+    if(real) trench.settle(episode.world)
+    const questions = questionsOf()
     if(!questions.length){
       toast(t('Für diese Auswahl gibt es keine Ports zum Abfragen.','This selection has no ports to ask for.'),RED)
       return
@@ -1205,7 +1226,7 @@ export function createGame(page){
     const count = stops.length, foot = !real||count<2?count:count>=10?3:count>=6?2:1
     const last = stops[foot-1]
     pad = foot===count?null:{s:foot*PITCH,x:bendAt(foot),y:clamp(last.level+(kinds[(foot-1)%kinds.length]==='gap'?-1:1),1,12)}
-    layWay(pad?flight.plan(stops,foot,pad):[])
+    layWay(pad?flight.plan(stops,foot,pad,episode):[])
     if(real) trench.zone('start',true)
     stops.slice(0,foot).forEach((stop,i)=>{
       const from = stop.at+FLAT
@@ -1529,14 +1550,21 @@ export function createGame(page){
       summary.append(node)
       return node
     }
+    let next
     if(done){
       const share = mission.first/stops.length*62+mission.shields/SHIELDS*22+Math.min(1,mission.ttl/(real?110:55))*16
       const rank = share>=94?'S':share>=80?'A':share>=64?'B':share>=45?'C':'D'
       say('span',rank,'game-rank').dataset.rank = rank
+      if(real){
+        const stars = starsOf(share/100)
+        summary.append(starRow(stars,t(`${stars} von 3 Sternen`,`${stars} of 3 stars`)))
+        progress.note(episode.key,{score:mission.score,stars,rank})
+        next = EPISODES[EPISODES.indexOf(episode)+1]
+      }
     }
     say('h2',{delivered:t('Paket zugestellt','Packet delivered'),dropped:t('Paket verworfen','Packet dropped'),expired:t('TTL abgelaufen','TTL expired')}[reason])
     say('p',`${mission.score} ${t('Punkte','points')}`+(record?` · ${t('neuer Bestwert','new best')}`:` · ${t('Bestwert','best')} ${best.get()}`),'game-total')
-    if(done&&player.fly) say('p',t('Aus dem alten Monolithen ist ein Cluster geworden.','The old monolith has become a cluster.'))
+    if(done&&player.fly) say('p',t(...episode.end))
     if(mission.flag) say('p',t(`Fahnenbonus +${mission.flag}`,`Flag bonus +${mission.flag}`))
     say('p',t(`${mission.first} von ${stops.length} Ports auf Anhieb · beste Serie ${mission.bestStreak} · ${Math.round(mission.elapsed)} Sekunden`,
       `${mission.first} of ${stops.length} ports at first try · best streak ${mission.bestStreak} · ${Math.round(mission.elapsed)} seconds`))
@@ -1556,7 +1584,7 @@ export function createGame(page){
       item.append(open)
       list.append(item)
     }
-    panel(summary,[[t('Nochmal','Play again'),startMission],[t('Frei erkunden','Explore freely'),()=>leave()]])
+    panel(summary,[...next?[[t(`Weiter: ${next.name[0]}`,`Next: ${next.name[1]}`),()=>play(next.key)]]:[],[t('Nochmal','Play again'),()=>startMission()],...real?[[t('Episoden','Episodes'),choose]]:[],[t('Frei erkunden','Explore freely'),()=>leave()]])
   }
   function leave(stop){
     mission = null
@@ -1588,7 +1616,7 @@ export function createGame(page){
     const title = document.createElement('h2')
     title.textContent = 'Pause'
     text.append(title)
-    panel(text,[[t('Weiter','Resume'),()=>pause(false)],[t('Neu starten','Restart'),startMission],[t('Beenden','Quit'),()=>leave()]])
+    panel(text,[[t('Weiter','Resume'),()=>pause(false)],[t('Neu starten','Restart'),()=>startMission()],[t('Beenden','Quit'),()=>leave()]])
   }
 
   /* Display on top of the scene */
@@ -1636,7 +1664,7 @@ export function createGame(page){
     $('proSpeed').textContent = t('Profi-Tempo (T)','Pro speed (T)')
     $('proSpeed').title = t('Doppelt so schnell fliegen','Fly twice as fast')
     $('proSpeed').setAttribute('aria-pressed',String(flight.state.pro))
-    $('missionStart').textContent = real?t('▶ Kanalflug starten','▶ Start trench run'):t('▶ Port-Mission starten','▶ Start port mission')
+    $('missionStart').textContent = real?t('▶ Episode wählen','▶ Choose an episode'):t('▶ Port-Mission starten','▶ Start port mission')
     $('missionStart').title = t('Finde an jeder Firewall den freigegebenen Port, bevor die TTL abläuft.','Find the allowed port at every firewall before the TTL runs out.')
     $('realMode').setAttribute('aria-pressed',String(real))
     $('realMode').textContent = 'Real Game Mode'
@@ -1692,19 +1720,29 @@ export function createGame(page){
     node.classList.add('on')
   }
   // The story before the first run. Any key skips it.
-  let told = false
-  const STORY = 21
-  function begin(){
-    if(!real||told||mission){ startMission(); return }
-    told = true
-    startMission()
+  const told = new Set(), STORY = 21
+  const chooser = createChooser({host:hud,t,levels:EPISODES,progress,pictures:'levels',run:key=>play(key),closed(){ $('scene').focus({preventScroll:true}) }})
+  const begin = () => real?choose():startMission()
+  /** Shows all episodes. */
+  function choose(){
+    if(mission) leave()
+    sound.wake()
+    keys.clear()
+    hush()
+    chooser.show('Real Game Mode',t('Fünf Episoden, fünf Welten. Erst zu Fuß über die Firewalls, dann mit dem Gleiter durch den Kanal bis zum Core.','Five episodes, five worlds. First across the firewalls on foot, then through the trench to the core in the glider.'),
+      [[t('Frei erkunden','Explore freely'),()=>{}]])
+  }
+  function play(key){
+    startMission(key)
+    if(told.has(episode.key)) return
+    told.add(episode.key)
     if(!mission||!pad) return
     mission.phase = 'story'
     mission.story = 0
     const text = document.createDocumentFragment()
-    for(const [tag,line] of guide.story()){
+    for(const [tag,...line] of [['h2',`Episode ${episode.number}`,`Episode ${episode.number}`],['h3',...episode.name],...episode.story.map(q=>['p',...q])]){
       const node = document.createElement(tag)
-      node.textContent = line
+      node.textContent = t(...line)
       text.append(node)
     }
     part('#gameStory div').replaceChildren(text)
@@ -2358,13 +2396,16 @@ export function createGame(page){
     get stops(){return stops},
     player,
     pace:pace_,dash,slam,
-    startMission,pause,leave,flight,trench,drawSound,toggleSound,
+    startMission,play,choose,pause,leave,flight,
+    get episode(){return episode},get choosing(){return chooser.open},
+    trench,drawSound,toggleSound,
     get soundOn(){return sound.on},
     quiet(){ sound.engine(0) },
     stop(){ keys.clear(); last = 0 },
     // The rules or the filter have changed.
     prepareRoute(){
       classic.prepareRoute()
+      chooser.hide()
       if(mission){
         mission = null
         document.body.classList.remove('mission')

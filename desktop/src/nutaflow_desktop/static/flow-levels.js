@@ -25,6 +25,49 @@ export const SHIFTS = [
     talk:['Die ganze Stadt ist dunkel. Jede Firewall, die du schaffst, bringt ein Viertel zurück. Irgendwo da draußen wartet der Zero-Day.','The whole city is dark. Every firewall you pass brings a quarter back. The zero-day is waiting out there somewhere.']}
 ]
 
+/**
+ * The walkthrough in Real Game Mode. `number` is a port, `world` a place in flow-worlds.js, `plan` the parts of the way
+ * in the order in which they come, `prefer` the rules that are asked for first. The titles bow to some old films.
+ */
+export const EPISODES = [
+  {key:'route',number:'443',world:'monolith',tone:'#3fe0cf',plan:['start','beams','guns','bugs','tunnel','rush'],prefer:null,
+    name:['Eine neue Route','A new route'],topic:'HTTPS',facts:['Kanalflug','Trench run'],
+    text:['Durch den Kanal des Monolithen bis zum Core.','Through the trench of the Monolith to its core.'],
+    end:['Aus dem alten Monolithen ist ein Cluster geworden.','The old monolith has become a cluster.'],
+    story:[['Unruhe im Rechenzentrum. Ein uralter Monolith aus drei Schichten hält alle Daten fest. Seine Firewalls lassen niemanden durch, und sein letztes Update liegt sehr, sehr weit zurück.',
+      'Unrest in the data centre. An ancient monolith with three tiers holds all the data. Its firewalls let nobody through, and its last update was a very, very long time ago.'],
+      ['Nur ein kleines Datenpaket gibt nicht auf. Es kennt die Matrix und weiß, welche Ports freigegeben sind.','Only one small data packet refuses to give up. It knows the matrix and which ports are allowed.'],
+      ['Sein Auftrag: durch den Kanal zum Core fliegen und den Stecker in den richtigen Port bringen, bevor die TTL abläuft …','Its mission: fly through the trench to the core and get the plug into the right port before the TTL runs out …']]},
+  {key:'iscsi',number:'3260',world:'ice',tone:'#8fd6ff',plan:['start','walkers','worm','bugs','tunnel','walkers'],prefer:/iscsi|nfs|smb|volume|stargate|storage|curator|cassandra/i,
+    name:['iSCSI schlägt zurück','iSCSI strikes back'],topic:['Kalte Daten','Cold data'],facts:['Läufer und Wurm','Walkers and a worm'],
+    text:['Ein Eisplanet voller Archive. Vierbeinige Läufer schleppen Backups, und im Eis lebt ein Wurm.','An ice planet full of archives. Walkers on four legs carry backups, and a worm lives in the ice.'],
+    end:['Die kalten Daten sind wieder warm: drei volle Platten, alle im Dienst.','The cold data is warm again: three full disks, all in service.'],
+    story:[['Schlechte Zeiten für kleine Pakete. Der Monolith ist gefallen, doch seine Backups haben überlebt, tief im Eis eines fernen Archivplaneten.','Hard times for small packets. The Monolith has fallen, but its backups survived, deep in the ice of a remote archive planet.'],
+      ['Schwere Läufer bewachen die Schlucht. Niemand hat je geprüft, ob sich die Daten überhaupt wiederherstellen lassen.','Heavy walkers guard the canyon. Nobody has ever checked whether the data can be restored at all.'],
+      ['Unser Paket fliegt los. Es ahnt nicht, dass sich etwas durch das Eis bohrt, das sich ganz von allein verbreitet …','Our packet takes off. It does not know that something is drilling through the ice that spreads all by itself …']]},
+  {key:'ssh',number:'22',world:'desert',tone:'#ffb45a',plan:['start','race','beams','race','tunnel','rush'],prefer:/ssh|admin|ipmi|console/i,
+    name:['Die dunkle Bandbreite','The phantom bandwidth'],topic:'SSH',facts:['Rennen','Race'],
+    text:['Ein Rennen durch die Schlucht unter zwei Sonnen. Ringe geben Schub.','A race through the canyon below two suns. Rings give you a boost.'],
+    end:['Gewonnen! Aus dem Monolithen ist ein Schlüssel geworden, und die Tür steht offen.','You won! The monolith has become a key, and the door is open.'],
+    story:[['Ein Streit um Leitungen legt die Wüste lahm. Wer hier Daten verschicken will, muss sich die Bandbreite in einem Rennen verdienen.','A dispute over lines has paralysed the desert. Whoever wants to send data here has to earn the bandwidth in a race.'],
+      ['Die Gegner fahren mit zwei Triebwerken und ohne jede Drosselung. Niemand weiß, wer ihre Anschlüsse bezahlt.','The rivals run two engines and no rate limit at all. Nobody knows who pays for their lines.'],
+      ['Unser Paket hat nur einen Schlüssel dabei. Einen privaten. Und den gibt es niemandem …','Our packet only carries a key. A private one. And it shows it to nobody …']]},
+  {key:'dns',number:'53',world:'city',tone:'#ff4fa0',plan:['start','clones','guns','clones','tunnel','rush'],prefer:/dns|ntp|ldap|kerberos|directory|\bad\b|smtp|syslog/i,
+    name:['Angriff der Klon-VMs','Attack of the clone VMs'],topic:'DNS',facts:['Schwärme','Swarms'],
+    text:['Ein Planet, der eine einzige Stadt ist. Alle heißen gleich, und keiner hat Sysprep laufen lassen.','A planet that is one single city. Everybody has the same name, and nobody ran Sysprep.'],
+    end:['Alle Namen sind wieder eindeutig, und die Welt findet wieder zueinander.','All names are unique again, and the world finds itself once more.'],
+    story:[['Auf dem Stadtplaneten antwortet das Telefonbuch nicht mehr. Tausende VMs tragen denselben Namen, dieselbe Adresse und dasselbe Lächeln.','On the city planet the phone book has stopped answering. Thousands of VMs carry the same name, the same address and the same smile.'],
+      ['Jemand hat eine Vorlage geklont. Und dann noch einmal. Und dann ist er in den Feierabend gegangen.','Somebody cloned a template. And then again. And then went home for the day.'],
+      ['Durch Regen und Neonlicht sucht unser Paket den einen Server, der noch weiß, wer wer ist …','Through rain and neon our packet looks for the one server that still knows who is who …']]},
+  {key:'prism',number:'9440',world:'works',tone:'#ff8a4a',plan:['start','guns','worm','bugs','tunnel','rush'],prefer:/prism|9440|https|genesis/i,escape:true,
+    name:['Die Rückkehr der Admins','Return of the admins'],topic:'Prism',facts:['Flucht aus dem Core','Escape from the core'],
+    text:['Der zweite Monolith ist noch nicht fertig, aber seine Kanonen sind es. Rein, einstecken, raus!','The second Monolith is not finished yet, but its cannons are. Get in, plug in, get out!'],
+    end:['Der zweite Monolith wird nie fertig. An seiner Stelle leuchtet ein Prisma.','The second Monolith will never be finished. A prism shines in its place.'],
+    story:[['Über dem grünen Mond Change Request wächst ein zweiter Monolith. Er ist größer als der erste, teurer als der erste und schon jetzt außer Wartung.','Above the green moon of Change Request a second Monolith is growing. It is larger than the first, more expensive than the first and already out of support.'],
+      ['Noch klaffen Löcher in seiner Hülle. Das Projekt liegt zwei Jahre hinter dem Plan, und genau das ist unsere Chance.','There are still holes in its hull. The project is two years behind schedule, and that is exactly our chance.'],
+      ['Alle Admins des Rechenzentrums sind zurück. Einer von ihnen muss mitten hinein, den Stecker setzen und schneller wieder draußen sein als das Feuer …','All admins of the data centre have returned. One of them has to go right inside, set the plug and be out again faster than the fire …']]}
+]
+
 const kept = {}   // where storage is disabled the stars last as long as the page
 const read = key => { try { return JSON.parse(localStorage.getItem(key))||kept[key]||{} } catch { return kept[key]||{} } }
 /** What somebody has reached in the levels of a game: {key: {score, stars, rank}}. It stays in this browser. */

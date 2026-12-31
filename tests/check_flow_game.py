@@ -342,6 +342,9 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
 
     # The trench run: a story first, any key skips it. Three firewalls on foot, six in flight, the core at the end.
     frame.locator('#missionStart').click()
+    expect(frame.locator('#game .level')).to_have_count(5)
+    expect(frame.locator('#game .level-next')).to_have_count(1)
+    frame.locator('#game .level[data-level=route]').click()
     expect(frame.locator('#gameStory')).to_contain_text('Eine neue Route')
     assert scene.evaluate("()=>{const ttl=tour.mission.ttl;go(2);return tour.mission.ttl===ttl}")
     scene.press('x')
@@ -377,6 +380,27 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     print('trench',result)
     assert result['reason']=='delivered' and result['first']==9 and result['shields']==2, result
     expect(frame.locator('#gamePanel')).to_contain_text('ein Cluster geworden')
+    # The result keeps its stars and leads to the next episode. Every episode can be flown to its end.
+    assert scene.evaluate("()=>JSON.parse(localStorage.getItem('nutaflow_walk_levels')).route.stars")>=2
+    frame.locator('#gamePanel').get_by_role('button',name='Weiter: iSCSI schlägt zurück').click()
+    expect(frame.locator('#gameStory')).to_contain_text('Episode 3260')
+    scene.press('x')
+    for name,special,world in (('iscsi','walkers','ice'),('ssh','race','desert'),('dns','clones','city'),('prism','worm','works')):
+        scene.evaluate("(_,name)=>tour.episode.key===name||tour.startMission(name)",name)
+        legs=scene.evaluate("()=>tour.stops.map(s=>s.leg).filter(Boolean)")
+        assert special in legs and len(legs)==7 and legs[-1]=='core', legs
+        result=scene.evaluate(whole_mission)
+        assert result['first']==3, result
+        result=scene.evaluate("(_,seconds)=>("+flight+")(seconds)",300)
+        print(name,result,round(scene.evaluate('()=>tour.mission.elapsed')))
+        assert result['reason']=='delivered' and result['first']>=9 and result['shields']>=2, result
+    expect(frame.locator('#gamePanel')).to_contain_text('leuchtet ein Prisma')
+    frame.locator('#gamePanel').get_by_role('button',name='Episoden').click()
+    expect(frame.locator('.levels-sum')).to_contain_text('/ 15')
+    assert scene.evaluate("()=>!tour.mission&&tour.choosing")
+    page.keyboard.press('Escape')
+    assert scene.evaluate("()=>!tour.choosing")
+    scene.evaluate("()=>{tour.startMission('route');tour.leave()}")
     # At the core a wrong port costs a shield, and whoever does not fire flies around once more.
     core=scene.evaluate("""()=>{
       tour.startMission();go(2.6)

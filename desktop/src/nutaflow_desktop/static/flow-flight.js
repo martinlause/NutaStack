@@ -23,9 +23,7 @@ const PATTERNS = [
   [[-9.6,15.5],[0,6],[9.6,15.5]],[[-9.6,6],[0,15.5],[9.6,6]]
 ]
 const SOCKETS = [[-13.5,11],[0,27],[13.5,11]]
-const PLANS = [[],['start'],['start','tunnel'],['start','guns','tunnel'],['start','beams','bugs','tunnel'],
-  ['start','beams','guns','tunnel','rush'],['start','beams','guns','bugs','tunnel','rush']]
-const LENGTHS = {start:330,beams:390,guns:360,bugs:380,tunnel:470,rush:420,core:760}
+const LENGTHS = {start:330,beams:390,guns:360,bugs:380,tunnel:470,rush:420,core:760,walkers:430,race:560,clones:420,worm:560}
 
 const clamp = (v,lo,hi) => Math.max(lo,Math.min(v,hi))
 const smooth = v => { v = clamp(v,0,1); return v*v*(3-2*v) }
@@ -54,9 +52,11 @@ export function createFlight(kit){
   /* The level: how the trench runs and what waits in it */
 
   /** Places the firewalls after the first `foot` stops in the trench. Returns the bends of the way. */
-  function plan(stops,foot,pad){
+  function plan(stops,foot,pad,{plan:order,escape}){
     const nodes = [], flights = stops.length-foot-1
-    const kinds = [...PLANS[Math.min(flights,PLANS.length-1)],'core']
+    // The special parts of an episode come early, so a short run has them as well.
+    const kinds = [...order.slice(0,flights),'core']
+    state.escape = escape?{from:0}:null
     let s = pad.s+118, x = pad.x+8, y = -14, last = -1
     nodes.push({s,x,y,bed:y,rim:y+DEPTH,wide:CLEAR,in:0})
     stops.slice(foot).forEach((stop,j)=>{
@@ -87,6 +87,11 @@ export function createFlight(kit){
       s = goal+30
     })
     return nodes
+  }
+  // A walker stands with its legs in the trench and steps from side to side. Its front and hind legs are two obstacles.
+  const walker = (s,phase) => {
+    const shift = now => Math.sin(now*.62+phase)*3.4, legs = q => ({s:s+q,moving:true,legs:true,boxes:now=>[-1,1].map(k=>[shift(now)+k*7.4,15,3.6,32])})
+    return [{...legs(-8.4),way:[0,8],walker:{shift,phase}},legs(8.4)]
   }
   // Obstacles as boxes [u, h, width, height]. Coins mark a safe way past them.
   const bar = (s,low) => ({s,way:[0,low?15.5:5],boxes:()=>[low?[0,4.6,40,9.2]:[0,18,40,13]]})
@@ -128,6 +133,19 @@ export function createFlight(kit){
       gun(.4,side,9); gun(.66,-side,13); gun(.9,side,6)
       wave(.3,3,'vee')
     }
+    if(kind==='walkers'){
+      add(...walker(spot(.12),side),...walker(spot(.42),side+2),bar(spot(.62),false),...walker(spot(.86),side+4))
+      wave(.3,3,'line')
+    }
+    if(kind==='race'){
+      // Rings that push the glider, and three rivals that want to be first
+      for(let k=0;k<8;k++) (stop.rings ||= []).push({s:spot(.05+k*.13),u:Math.sin(k*1.9+side)*8,h:10+Math.cos(k*2.3)*5.5,taken:false})
+      line.push(...stop.rings.map(q=>[q.s,q.u,q.h]))
+      add(pillar(spot(.31),side),pillar(spot(.7),-side))
+      stop.race = true
+    }
+    if(kind==='clones'){ for(let k=0;k<5;k++) wave(k*.2,5,'grid'); add(pillar(spot(.5),0)) }
+    if(kind==='worm'){ stop.worm = {s:spot(.02),done:false}; for(let k=0;k<9;k++) line.push([spot(.05+k*.11),Math.sin(k*1.2)*8*side,11+Math.sin(k*.9)*5]) }
     if(kind==='core'){
       // First the cannons. When they fall silent, a bug is on the glider's tail.
       for(let k=0;k<5;k++) gun(.04+k*.09,k%2?side:-side,7+(k*4)%11)
@@ -136,6 +154,7 @@ export function createFlight(kit){
     // Coins: one trail through the safe points
     for(const thing of stop.things) if(thing.way) line.push([thing.s,...thing.way])
     line.sort((a,b)=>a[0]-b[0])
+    stop.line = line
     line.forEach(([s,u,h],k)=>{
       stop.bits.push({s,u,h,taken:false})
       const next = line[k+1]
@@ -287,6 +306,7 @@ export function createFlight(kit){
   }
   function *targets(){
     for(const bug of bugs) if(bug.on) yield bug
+    if(worm.on) for(const part of worm.parts) if(part.on&&part.h>1) yield part
     for(const stop of near()) for(const gun of stop.guns||[]) if(gun.alive) yield gun
   }
   // Only firewalls close by matter for a step.
@@ -294,7 +314,7 @@ export function createFlight(kit){
 
   /* Flying bugs */
 
-  const bugs = Array.from({length:10},(_,i)=>{
+  const bugs = Array.from({length:16},(_,i)=>{
     const mesh = makeBug(), wings = [-1,1].map(side=>{
       const wing = new T.Mesh(new T.CircleGeometry(.8,14).scale(1,.42,1).rotateX(-Math.PI/2).translate(side*.8,0,0),
         new T.MeshBasicMaterial({color:'#cfe9ff',transparent:true,opacity:.45,side:T.DoubleSide,depthWrite:false}))
@@ -304,16 +324,25 @@ export function createFlight(kit){
     })
     for(const side of [-1,1]) box(mesh,lamp('#ff4636',2.2),side*.2,.45,.52,.14,.14,.05)
     mesh.scale.setScalar(1.55)
+    // A clone: a white box with a dark visor. All of them are the same, that is the problem.
+    const shapes = [...mesh.children], clone = new T.Group()
+    box(clone,metal('#e6ebef',.35,.15),0,.6,0,1.15,1.05,1); box(clone,metal('#11151a',.3,.4),0,.72,.5,.86,.2,.08); box(clone,metal('#11151a',.3,.4),0,.46,.5,.2,.44,.08)
+    box(clone,lamp('#ff4fa0',2),0,.72,.555,.5,.05,.02); box(clone,metal('#8b97a3',.4,.5),0,1.22,0,.28,.24,1.04)
+    for(const side of [-1,1]){ box(clone,metal('#aeb8c2',.4,.3),side*.72,.5,-.1,.26,.5,1.1); box(clone,lamp('#39d8ff',2.2),side*.72,.5,-.68,.18,.18,.06) }
+    clone.visible = false
+    mesh.add(clone)
     mesh.visible = false
     root.add(mesh)
-    return {on:false,mesh,wings,s:0,u:0,h:0,vs:0,vu:0,age:0,i,shot:0,form:'vee',slot:0}
+    return {on:false,mesh,clone,shapes,wings,s:0,u:0,h:0,vs:0,vu:0,age:0,i,shot:0,form:'vee',slot:0}
   })
   function release(wave){
     const middle = (Math.random()-.5)*8, h = 8+Math.random()*6
     for(let k=0;k<wave.size;k++){
       const bug = bugs.find(b=>!b.on)
       if(!bug) return
-      const row = Math.ceil(k/2)*(k%2?1:-1)
+      const row = Math.ceil(k/2)*(k%2?1:-1), grid = wave.form==='grid'
+      bug.clone.visible = grid
+      for(const part of bug.shapes) part.visible = !grid
       Object.assign(bug,{on:true,age:0,out:0,face:0,form:wave.form,slot:row,middle,base:h,far:wave.form==='vee'?170+Math.abs(row)*9:150+k*16,
         s:p.s+170,u:middle,h:30,vs:0,vu:0,shot:1.2+k*.5,mile:p.s})
     }
@@ -325,12 +354,12 @@ export function createFlight(kit){
       const before = bug.u
       // A swarm lets the glider come close, stays ahead for a while and climbs away. Nobody disturbs the reading in
       // front of a firewall.
-      const drop = smooth(bug.age/1.4), stay = bug.form==='vee'?34+Math.abs(bug.slot)*4:30+(bug.slot+3)*7
+      const grid = bug.form==='grid', drop = smooth(bug.age/1.4), stay = grid?36:bug.form==='vee'?34+Math.abs(bug.slot)*4:30+(bug.slot+3)*7
       if(bug.age>8.5||leave&&drop===1) bug.out += dt
       const gone = bug.out>0
       bug.far = gone?bug.far+dt*60:ease(bug.far,stay,.95,dt)
       const sway = Math.sin(bug.age*1.5+(bug.form==='line'?bug.slot*.8:0))
-      bug.u = clamp(bug.middle+sway*6.5+bug.slot*(bug.form==='vee'?2.9:.4),-11.5,11.5)
+      bug.u = clamp(bug.middle*(grid?.4:1)+sway*(grid?3:6.5)+bug.slot*(bug.form==='vee'?2.9:grid?3.6:.4),-11.5,11.5)
       bug.h = mix(34,clamp(bug.base+Math.sin(bug.age*2.1+bug.slot)*2.6+(bug.form==='vee'?Math.abs(bug.slot)*.8:0),2.5,20),drop)+bug.out*16
       bug.s = p.s+bug.far
       bug.vs = p.vs
@@ -343,14 +372,158 @@ export function createFlight(kit){
   }
   function squash(bug){
     bug.on = false
-    explode(at(bug.s,bug.u,bug.h,spot),'#d06be0',1)
-    events.killed(50,t('Bug behoben','Bug fixed'))
+    explode(at(bug.s,bug.u,bug.h,spot),bug.form==='grid'?'#ff4fa0':'#d06be0',1)
+    events.killed(50,bug.form==='grid'?t('Klon gelöscht','Clone deleted'):t('Bug behoben','Bug fixed'))
   }
   // A piece of spam flies to where the glider will be.
   function spit(s,u,h){
     const way = Math.max(.25,(s-p.s)/(p.vs+62))
     shoot(spam,s,u,h,-62,(p.u+p.vu*way*.45-u)/way,(p.h+state.vh*way*.45-h)/way,3)
     sound.spam()
+  }
+
+  /* The worm: it drills through the walls ahead of the glider. Every segment has to be hit once. */
+
+  const SEGMENTS = 11
+  const worm = {on:false,t:0,out:0,shot:0,far:0,left:0,parts:[],node:new T.Group()}
+  root.add(worm.node)
+  {
+    const skin = metal('#4a2a38',.42,.35), plate_ = metal('#7d3a4c',.4,.3), hotSpot = lamp('#ff5a6e',2.4), jaw = metal('#d8c8b0',.4,.2)
+    for(let i=0;i<SEGMENTS;i++){
+      const node = new T.Group(), size = i?2.5-i*.13:2.9
+      const ball = new T.Mesh(new T.SphereGeometry(size,16,12).scale(1,1,1.12),skin), ring = new T.Mesh(new T.TorusGeometry(size*.98,size*.2,8,20),plate_)
+      node.add(ball,ring)
+      const glows = new T.Group()
+      for(let k=0;k<6;k++){ const a = k/6*Math.PI*2; box(glows,hotSpot,Math.cos(a)*size*1.06,Math.sin(a)*size*1.06,size*.36,.42,.42,.7).rotation.z = a }
+      node.add(glows)
+      if(!i){
+        // The head looks back at the glider.
+        for(let k=0;k<7;k++){ const a = k/7*Math.PI*2, tooth = new T.Mesh(new T.ConeGeometry(.42,2.2,6).rotateX(Math.PI/2),jaw); tooth.position.set(Math.cos(a)*1.7,Math.sin(a)*1.7,3.2); tooth.rotation.set(Math.sin(a)*.4,-Math.cos(a)*.4,0); node.add(tooth) }
+        const throat = new T.Mesh(new T.CircleGeometry(1.7,20),lamp('#ff3a20',1.6)); throat.position.z = 3.05; node.add(throat)
+        for(const x of [-1,1]) box(node,lamp('#ffd873',3),x*1.35,1.9,2.1,.5,.34,.4)
+      }
+      worm.node.add(node)
+      worm.parts.push({on:false,node,glows,size,s:0,u:0,h:0,vu:0,vs:0,i})
+    }
+    worm.node.visible = false
+  }
+  function wake(){
+    Object.assign(worm,{on:true,t:0,out:0,shot:2.4,far:150,left:SEGMENTS})
+    for(const part of worm.parts) part.on = true
+    sound.blast(.8)
+    state.shake = 1.1
+    events.radio('worm')
+  }
+  function moveWorm(dt,fighting,pace,leave){
+    if(!worm.on) return
+    worm.t += dt
+    if(leave||worm.t>26) worm.out += dt
+    worm.far = worm.out?worm.far+dt*70*worm.out:ease(worm.far,30+Math.sin(worm.t*.7)*6,1.1,dt)
+    const wild = 1+(SEGMENTS-worm.left)/SEGMENTS*.7, rise = smooth(worm.t/1.6)
+    let n = 0
+    for(const part of worm.parts){
+      if(!part.on) continue
+      // Every segment follows the head a moment later. The curve leads out of the floor and back into it.
+      const q = worm.t*1.05*wild-n*.215, before = part.u
+      part.s = p.s+worm.far+n*3.5
+      part.u = Math.sin(q*1.13)*9.5+Math.sin(q*2.3)*1.8
+      part.h = mix(-9,10.5+Math.sin(q*1.7+1)*9,rise)-Math.max(0,worm.out)**2*22
+      part.vu = clamp((part.u-before)/Math.max(dt,.001),-30,30)
+      part.vs = p.vs
+      if(!n){
+        worm.shot -= dt*pace
+        if(fighting&&!worm.out&&worm.shot<0&&part.h>2){
+          worm.shot = 1.25
+          for(const side of [-1,0,1]) spit(part.s-2,part.u+side*1.6,part.h+Math.abs(side))
+        }
+      }
+      n++
+    }
+    if(worm.out>1.7) worm.on = false
+  }
+  function hitWorm(part){
+    part.on = false
+    worm.left--
+    explode(at(part.s,part.u,part.h,spot),'#ff5a6e',1.5)
+    if(worm.left){ events.killed(40,t('Segment isoliert','Segment isolated')); return }
+    worm.on = false
+    explode(at(part.s+4,part.u,part.h,spot),'#ffd873',3.4)
+    state.shake = 1.2
+    events.killed(400,t('Wurm entfernt','Worm removed'))
+    events.radio('wormed')
+  }
+  function drawWorm(){
+    worm.node.visible = worm.on
+    if(!worm.on) return
+    let front = null
+    for(const part of worm.parts){
+      part.node.visible = part.on&&part.h>-6
+      if(!part.on) continue
+      at(part.s,part.u,part.h,part.node.position)
+      // The first one looks at the glider, everybody else at the one in front.
+      part.node.lookAt(front||at(p.s,p.u,p.h,spot))
+      part.node.rotateZ(worm.t*.8+part.i*.5)
+      const beat = 1+Math.sin(time.value*9-part.i*.7)*.07
+      part.node.scale.setScalar(beat)
+      front = part.node.position
+    }
+  }
+
+  /* The race: three rivals with two engines each, and rings that give a push */
+
+  const rivals = ['#ff5a3c','#6affc0','#b18cff'].map((color,i)=>{
+    const node = new T.Group(), coat = metal(color,.45,.35), dark = metal('#2a2f35',.5,.5), burn = lamp('#ffb45a',2.4)
+    for(const x of [-1.5,1.5]){
+      const engine = new T.Mesh(new T.CylinderGeometry(.62,.5,3.6,14).rotateX(Math.PI/2),coat)
+      engine.position.set(x,.2,-3.4); node.add(engine)
+      const mouth = new T.Mesh(new T.TorusGeometry(.6,.12,6,16),dark); mouth.position.set(x,.2,-5.2); node.add(mouth)
+      box(node,burn,x,.2,-1.58,.6,.6,.08); box(node,dark,x,1,-3.4,.08,1.1,1.4); box(node,dark,x*.62,.1,-.2,.07,.07,3)
+      const jet = new T.Sprite(new T.SpriteMaterial({map:glow,color:'#ff9a4a',transparent:true,opacity:.8,depthWrite:false,blending:T.AdditiveBlending}))
+      jet.position.set(x,.2,-1.2); jet.scale.setScalar(2.4); node.add(jet)
+    }
+    // A thread of light holds the engines together.
+    box(node,lamp('#c08bff',2.6),0,.2,-3.9,2.4,.07,.07)
+    box(node,coat,0,0,1.6,1.5,.7,2.6); box(node,dark,0,.5,1.2,.9,.4,1); box(node,lamp('#7fd8ff',1.6),0,.62,.7,.7,.2,.06)
+    node.visible = false
+    root.add(node)
+    return {node,i,on:false,s:0,u:0,h:0,v:0,roll:0,passed:false}
+  })
+  let raced = null
+  function startRace(stop){
+    raced = stop
+    stop.beaten = 0
+    rivals.forEach((r,i)=>Object.assign(r,{on:true,passed:false,s:p.s+26+i*17,u:(i-1)*6,h:7+i*4,v:p.vs+14,age:i}))
+    sound.boost()
+  }
+  function moveRace(dt,stop){
+    if(!raced) return
+    const over = stop!==raced||raced.at-p.s<READ
+    for(const r of rivals){
+      if(!r.on) continue
+      r.age += dt
+      const gap = r.s-p.s
+      // They keep close, so the race stays open until the glider has thrust.
+      const wish = over?120:clamp(OPEN[0]+18+r.i*3-gap*.16,24,OPEN[1]+20)
+      r.v = ease(r.v,wish,1.4,dt)
+      r.s += r.v*dt
+      const before = r.u
+      r.u = Math.sin(r.age*.8+r.i*2.1)*8.6
+      r.h = 9+r.i*2.6+Math.sin(r.age*1.3+r.i)*3.4
+      r.roll = clamp((before-r.u)/Math.max(dt,.001)*.06,-.8,.8)
+      if(!r.passed&&gap<-2){ r.passed = true; raced.beaten++; sound.pass(); events.killed(80,t('Überholt','Overtaken')); if(raced.beaten===3) events.radio('won') }
+      if(gap>230||gap<-60) r.on = false
+    }
+    for(const ring of raced.rings||[]) if(!ring.taken&&p.s>ring.s){
+      ring.taken = true
+      if(p.s-ring.s<6&&Math.hypot(p.u-ring.u,p.h-ring.h)<4.6){
+        ring.won = true
+        p.boost = 1.1
+        state.kick = .4
+        sound.boost()
+        events.killed(30,t('Schub','Boost'))
+      }
+    }
+    if(over&&!rivals.some(r=>r.on)) raced = null
   }
 
   /* The two that fly along */
@@ -565,9 +738,9 @@ export function createFlight(kit){
   function buildCore(stop){
     const group = new T.Group(), wide = 34, tall = 50
     group.position.set(stop.x,stop.level,-stop.at)
-    box(group,trench.plain,0,tall/2-2,-5,wide*2,tall,8)
+    box(group,trench.steel,0,tall/2-2,-5,wide*2,tall,8)
     for(const side of [-1,1]){
-      box(group,trench.plain,side*24,tall/2,-.2,5,tall+4,4)
+      box(group,trench.steel,side*24,tall/2,-.2,5,tall+4,4)
       box(group,lamp('#4ee08a',1.5),side*21.3,tall/2,1.9,.25,tall-8,.2)
     }
     eyeMaterial.uniforms.power.value = 0
@@ -629,7 +802,7 @@ export function createFlight(kit){
         for(let k=0;k<3;k++){
           const blade = new T.Group()
           blade.rotation.z = k*Math.PI*2/3
-          box(blade,trench.plain,10.5,0,0,21,BLADE*2,1.1).rotation.x = .18
+          box(blade,trench.steel,10.5,0,0,21,BLADE*2,1.1).rotation.x = .18
           for(const side of [-1,1]) box(blade,trench.hazard,10.5,side*(BLADE-.3),.62,21,.6,.12)
           rotor.add(blade)
         }
@@ -640,8 +813,17 @@ export function createFlight(kit){
         holder.add(rotor)
         return {rotor}
       }
+      if(thing.legs){
+        // The legs belong to a machine that stands above the trench.
+        if(!thing.walker) return {hidden:true}
+        const beast = trench.makeWalker(43)
+        beast.node.position.z = -8.4
+        beast.node.rotation.y = 0
+        holder.add(beast.node)
+        return {beast}
+      }
       const parts = thing.boxes(0).map(()=>{
-        const part = {body:box(holder,thing.light?hot:trench.plain,0,0,0,1,1,1),strips:[]}
+        const part = {body:box(holder,thing.light?hot:trench.steel,0,0,0,1,1,1),strips:[]}
         if(!thing.light) for(let k=0;k<4;k++) part.strips.push(box(holder,trench.hazard,0,0,0,1,1,1))
         return part
       })
@@ -664,9 +846,28 @@ export function createFlight(kit){
       group.add(node)
       return {node,head}
     })
-    return {group,things,guns}
+    const rings = (stop.rings||[]).map(ring=>{
+      const mesh = new T.Mesh(ringShape,lamp('#3fe0cf',2.2))
+      mesh.position.set(centre(ring.s)+ring.u,height(ring.s)+ring.h,-ring.s)
+      mesh.rotation.y = heading(ring.s)
+      group.add(mesh)
+      return mesh
+    })
+    return {group,things,guns,rings}
   }
-  function poseThing(thing,{rotor,parts}){
+  const ringShape = new T.TorusGeometry(4.4,.24,8,40)
+  ringShape.userData = {keep:true}
+  function poseThing(thing,{rotor,parts,beast,hidden}){
+    if(hidden) return
+    if(beast){
+      const {shift,phase} = thing.walker, now = clock*.62+phase
+      beast.node.position.x = shift(clock)
+      // One leg after the other is lifted a little, so it really walks.
+      beast.legs.forEach(({leg,shin,phase:own},k)=>{ const a = Math.max(0,Math.sin(now*4+own)); leg.rotation.x = -a*.10; shin.rotation.x = a*.16; leg.position.y = beast.hip ??= leg.position.y; leg.position.y = beast.hip+a*1.2 })
+      beast.head.rotation.set(.32,Math.sin(clock*.7+phase)*.3,0)
+      beast.body.rotation.z = Math.cos(now)*.03
+      return
+    }
     if(rotor){ rotor.rotation.z = thing.turn(clock); return }
     thing.boxes(clock).forEach(([u,h,w,tall],k)=>{
       const {body,strips} = parts[k]
@@ -807,7 +1008,9 @@ export function createFlight(kit){
     else state.lock = null
     if((keys.has(' ')||state.burstFire>0)&&state.cool<=0&&free){ state.cool = .14; fire() }
     for(const stop of near()){
-      if(!stop.told&&p.s>stop.from-8){ stop.told = true; trench.zone(stop.zone); events.radio(stop.leg) }
+      if(!stop.told&&p.s>stop.from-8){ stop.told = true; trench.zone(stop.zone); if(!stop.worm) events.radio(stop.leg) }
+      if(stop.worm&&!stop.worm.done&&p.s>stop.worm.s){ stop.worm.done = true; wake() }
+      if(stop.race&&stop.told&&!stop.ran){ stop.ran = true; startRace(stop) }
       for(const wave of stop.waves) if(!wave.done&&p.s>wave.s-20){ wave.done = true; release(wave) }
       for(const gun of stop.guns){
         const far = gun.s-p.s
@@ -822,6 +1025,8 @@ export function createFlight(kit){
     }
     if(m) moveWings(dt,stops)
     moveBugs(dt,free,pace,goal?.kind==='fly'&&left<READ)
+    moveWorm(dt,free,pace,goal?.kind==='fly'&&left<READ+40)
+    moveRace(dt,goal)
     moveShots(dt)
     p.y = height(p.s)+p.h
     p.stride = 0
@@ -882,6 +1087,7 @@ export function createFlight(kit){
     for(const shot of pings.items){
       if(shot.life<=0) continue
       for(const bug of bugs) if(bug.on&&Math.abs(bug.s-shot.s)<2.6&&Math.hypot(bug.u-shot.u,bug.h+.4-shot.h)<2.1){ shot.life = 0; squash(bug); break }
+      if(worm.on) for(const part of worm.parts) if(shot.life>0&&part.on&&Math.abs(part.s-shot.s)<3&&Math.hypot(part.u-shot.u,part.h-shot.h)<part.size+.9){ shot.life = 0; hitWorm(part) }
       if(shot.life<=0) continue
       for(const stop of close){
         for(const gun of stop.guns) if(gun.alive&&Math.abs(gun.s-shot.s)<2.8&&Math.hypot(gun.u-shot.u,gun.h-shot.h)<2.7){
@@ -962,6 +1168,9 @@ export function createFlight(kit){
   }
   function clear(){
     for(const bug of bugs) bug.on = false
+    worm.on = false
+    raced = null
+    for(const r of rivals) r.on = false
     for(const wing of wings) wing.on = false
     race.t = -1
     for(const set of [pings,spam]) for(const shot of set.items) shot.life = 0
@@ -1003,10 +1212,61 @@ export function createFlight(kit){
     sound.torpedo()
     return true
   }
-  const FLY = 1.25, HOLD = 1.35, FINALE = 6.4
+  const FLY = 1.25, HOLD = 1.35, FINALE = 6.4, ESCAPE = 3.8
+  // The unfinished station burns from the inside, so the glider has to get out before the camera sees it from space.
+  const away = () => FLY+HOLD+(state.escape?ESCAPE:0)
+  const blaze = Array.from({length:26},(_,i)=>{
+    const ball = new T.Sprite(new T.SpriteMaterial({map:glow,color:new T.Color(i%3?'#ff7a24':i%2?'#ffd27a':'#ff3a14').multiplyScalar(i%3?1.5:2.1),transparent:true,depthWrite:false,blending:T.AdditiveBlending}))
+    ball.visible = false
+    root.add(ball)
+    return {ball,u:Math.sin(i*2.4)*15,h:3+(i*7.3)%31,back:(i%7)*4.5,size:17+(i*5)%15,phase:i*1.7}
+  })
+  const lineAt = (stop,s) => {
+    const k = stop.line.findIndex(q=>q[0]>s), next = stop.line[k<0?stop.line.length-1:k], last = stop.line[k<0?stop.line.length-1:Math.max(0,k-1)]
+    const q = next===last?0:smooth((s-last[0])/(next[0]-last[0]))
+    return [mix(last[1],next[1],q),mix(last[2],next[2],q)]
+  }
+  function flee(dt,c,stop){
+    const q = clamp((c.t-FLY-HOLD)/ESCAPE,0,1)
+    if(!c.out){
+      c.out = true
+      c.bang = 0
+      Object.assign(p,{s:stop.at-CORE_END-10,u:0,h:12})
+      events.flash()
+      events.radio('escape')
+      state.fresh = true
+    }
+    p.vs = -(62+q*62)
+    p.s += p.vs*dt
+    const [u,h] = lineAt(stop,p.s-12), before = p.u
+    p.u = ease(p.u,u,3.4,dt)
+    p.h = ease(p.h,h,3.4,dt)
+    p.vu = (p.u-before)/Math.max(dt,.001)
+    p.y = height(p.s)+p.h
+    state.shake = Math.max(state.shake,.35+q*.4)
+    c.bang -= dt
+    if(c.bang<0){
+      c.bang = .42
+      sound.blast(.7)
+      at(p.s+24,Math.sin(c.t*9)*13,6+Math.cos(c.t*7)*5+8,spot)
+      burst(spot.x,spot.y,spot.z,'#ffb45a',18,16)
+    }
+  }
+  function drawFire(){
+    const c = state.cine, on = Boolean(c?.out&&!c.space), q = on?clamp((c.t-FLY-HOLD)/ESCAPE,0,1):0
+    for(const {ball,u,h,back,size,phase} of blaze){
+      ball.visible = on
+      if(!on) continue
+      const beat = Math.sin(c.t*7+phase)
+      at(p.s+mix(46,15,smooth(q))+back+beat*2,u*(1+beat*.06),h+Math.cos(c.t*5+phase)*2,ball.position)
+      ball.scale.setScalar(size*(1+beat*.16)*(.8+q*.5))
+      ball.material.rotation = c.t*.6+phase
+    }
+  }
   function cinema(dt){
     const c = state.cine, stop = events.stops()[c.i], door = stop.doors[c.k]
     c.t += dt
+    if(c.right&&state.escape&&c.t>FLY+HOLD&&c.t<away()) return flee(dt,c,stop)
     // The glider pulls up while the plug flies on.
     p.vs = ease(p.vs,14,1.2,dt)
     p.s += p.vs*dt
@@ -1025,16 +1285,16 @@ export function createFlight(kit){
       if(c.t>FLY+.9){ state.cine = null; plug.visible = cable.visible = false; again(stop) }
       return
     }
-    if(!c.space&&c.t>FLY+HOLD){
+    if(!c.space&&c.t>away()){
       c.space = true
       trench.space(true)
       trench.zone('space',true)
       events.flash()
     }
-    if(c.space&&!c.boom&&c.t>FLY+HOLD+1.5){ c.boom = true; sound.boom(); state.shake = 1.4 }
-    if(c.t>FLY+HOLD+FINALE) events.delivered()
+    if(c.space&&!c.boom&&c.t>away()+1.5){ c.boom = true; sound.boom(); state.shake = 1.4 }
+    if(c.t>away()+FINALE) events.delivered()
   }
-  const finaleTime = () => state.cine?.space?state.cine.t-FLY-HOLD-1.5:null
+  const finaleTime = () => state.cine?.space?state.cine.t-away()-1.5:null
 
   /* Everything that moves but does not decide */
 
@@ -1091,6 +1351,14 @@ export function createFlight(kit){
       at(bug.s,bug.u,bug.h-.6,bug.mesh.position)
       bug.mesh.rotation.set(-.12,heading(bug.s)+Math.sin(bug.age*3)*.12+(bug.face||0),-bug.vu*.035)
       bug.wings.forEach((wing,k)=>{ wing.rotation.z = (k?1:-1)*(.35+Math.sin(time.value*46+k)*.55) })
+    }
+    drawWorm()
+    drawFire()
+    for(const r of rivals){
+      r.node.visible = r.on&&!space
+      if(!r.on) continue
+      at(r.s,r.u,r.h+Math.sin(r.age*7)*.12,r.node.position)
+      r.node.rotation.set(0,heading(r.s),r.roll)
     }
     for(const wing of wings){
       wing.node.visible = wing.on&&!space
@@ -1169,7 +1437,7 @@ export function createFlight(kit){
       return flame(.25)
     }
     if(space){
-      const q = clamp((state.cine.t-FLY-HOLD)/2.4,0,1)
+      const q = clamp((state.cine.t-away())/2.4,0,1)
       ship.position.set(mix(4,15,q),mix(6,3,q),mix(46,192,q**1.3))
       ship.rotation.set(-.05,Math.PI+.12,.5-q*.9)
       ship.visible = q<1
@@ -1187,6 +1455,10 @@ export function createFlight(kit){
       at(p.s-14*(1-q),p.u,p.h+9*(1-q),ship.position)
     }else at(p.s,p.u,p.h,ship.position)
     ship.rotation.order = 'YXZ'
+    if(state.cine?.out){
+      ship.rotation.set(0,heading(p.s)+Math.PI,clamp(p.vu*.05,-.9,.9))
+      return flame(3)
+    }
     ship.rotation.set(slope(p.s)*.8+clamp(state.vh*.022,-.45,.45)+(state.cine?.t||0)*.3,heading(p.s)-p.vu*.008,state.roll+spin)
     if(p.hurt>0&&!quietly()) ship.rotation.z += Math.sin(p.hurt*40)*p.hurt*.22
     flame(clamp(p.vs/CRUISE,.3,2)+(p.boost>0?.9:0))
@@ -1200,7 +1472,7 @@ export function createFlight(kit){
   }
   function posePlug(){
     const c = state.cine
-    plug.visible = cable.visible = Boolean(c)&&!c.space
+    plug.visible = cable.visible = Boolean(c)&&!c.space&&!c.out
     if(!plug.visible) return
     const stop = events.stops()[c.i], door = stop.doors[c.k], q = clamp(c.t/FLY,0,1), run = q*q*(1.6-.6*q)
     const back = !c.right&&c.t>FLY?(c.t-FLY)*22:0
@@ -1233,6 +1505,17 @@ export function createFlight(kit){
       jolt(1.4)
       trench.burstMonolith(f)
       return 56
+    }
+    if(c?.out){
+      // The camera flies ahead and looks back at the glider and the fire behind it.
+      const stop = events.stops()[c.i], [u,h] = lineAt(stop,p.s-22), q = clamp((c.t-FLY-HOLD)/ESCAPE,0,1)
+      at(p.s-mix(19,13,q),mix(p.u,u,.45)+Math.sin(c.t*1.3)*1.6,mix(p.h,h,.3)+2.6,lens.position)
+      lens.up.set(Math.sin(c.t*1.7)*.07,1,0)
+      at(p.s+9,p.u*.8,p.h+1.2,look)
+      lens.lookAt(look)
+      jolt(1)
+      seat.fresh = true
+      return 66
     }
     if(c){
       const stop = events.stops()[c.i], door = stop.doors[c.k], q = clamp(c.t/FLY,0,1)
