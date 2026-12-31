@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -25,6 +26,19 @@ def sanitize_project(value: Any) -> Any:
     return value
 
 
+# Products NutaFlow selects in a project that has not stored a choice yet. PRODUCTS in static-index.html marks them with on:true.
+DEFAULT_PRODUCTS = ("aos", "ahv", "pc", "lcm")
+
+
+class ProjectConflict(Exception):
+    """The project was changed elsewhere since the caller loaded it."""
+
+
+def revision(stored: str) -> str:
+    """Identify the content of a project. A new name alone does not change it."""
+    return hashlib.sha256(stored.encode("utf-8")).hexdigest()[:16]
+
+
 def project_progress(data: dict[str, Any]) -> dict[str, int]:
     """Count what a NutaFlow project already holds. The start page derives the next step from it."""
 
@@ -33,7 +47,11 @@ def project_progress(data: dict[str, Any]) -> dict[str, int]:
 
     snapshots = [mapping(entry.get("snapshot")) for entry in data.get("environments") or [] if isinstance(entry, dict)]
     snapshots = snapshots or [data]
-    products = {name for snapshot in snapshots for name, chosen in mapping(snapshot.get("productsOn")).items() if chosen}
+    defaults = dict.fromkeys(DEFAULT_PRODUCTS, True)
+    products = {
+        name for snapshot in snapshots
+        for name, chosen in mapping(snapshot.get("productsOn", defaults)).items() if chosen
+    }
     values = sum(bool(str(value or "").strip()) for snapshot in snapshots for value in mapping(snapshot.get("values")).values())
     rules = data.get("firewallMatrixRows")
     return {"products": len(products), "values": values, "rules": len(rules) if isinstance(rules, list) else 0}
@@ -106,18 +124,26 @@ class ProjectStore:
         if row is None:
             raise KeyError(project_id)
         result = dict(row)
+        result["revision"] = revision(result["data"])
         result["data"] = json.loads(result["data"])
         return result
 
-    def update(self, project_id: str, *, name: str | None = None, data: dict[str, Any] | None = None) -> dict[str, Any]:
-        current = self.get(project_id)
-        next_name = name.strip() if name is not None and name.strip() else current["name"]
-        next_data = sanitize_project(data) if data is not None else current["data"]
-        now = utc_now()
+    def update(
+        self, project_id: str, *, name: str | None = None, data: dict[str, Any] | None = None, base: str | None = None
+    ) -> dict[str, Any]:
+        """Store a project. With `base`, only if its content is still the revision the caller loaded."""
         with closing(self.connect()) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute("SELECT name, data FROM projects WHERE id = ?", (project_id,)).fetchone()
+            if row is None:
+                raise KeyError(project_id)
+            if base is not None and base != revision(row["data"]):
+                raise ProjectConflict(project_id)
+            next_name = name.strip() if name is not None and name.strip() else row["name"]
+            next_data = json.dumps(sanitize_project(data), ensure_ascii=False) if data is not None else row["data"]
             connection.execute(
                 "UPDATE projects SET name = ?, data = ?, updated_at = ? WHERE id = ?",
-                (next_name, json.dumps(next_data, ensure_ascii=False), now, project_id),
+                (next_name, next_data, utc_now(), project_id),
             )
         return self.get(project_id)
 

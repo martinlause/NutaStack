@@ -34,7 +34,8 @@ for (const file of ['stack-side.js','desktop.js','nutadoc-desktop.js','nutallm-d
   for (const [,de,en] of read(file).matchAll(new RegExp(String.raw`(?:\bt\(|\[)\s*${quoted},\s*${quoted}\s*[\])]`,'g'))) pairs.push([de,en]);
 }
 assert(pairs.length > 100);
-for (const [de,en] of pairs) assert(de===en || rows.has(en),en);
+// The names of the page events in stack-side.js look like a pair of texts.
+for (const [de,en] of pairs) if (de!=='pageswap') assert(de===en || rows.has(en),en);
 assert(rows.size > 0);
 console.log(rows.size,'shared labels checked for',catalog.length,'languages');
 

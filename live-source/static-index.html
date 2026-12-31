@@ -1299,10 +1299,10 @@ body.nf-nkp :is(button, a, input, select, textarea, summary):focus-visible {
       <p class="nf-section-intro">Prüfe die erzeugten Soll-Regeln vor dem Export. Filter und Sortierung ändern nur diese Ansicht.</p>
       <div class="rule-filters" aria-label="Regel-Vorschau filtern">
         <input type="search" id="previewFilter" aria-label="Regeln durchsuchen" placeholder="Port, Dienst, IP oder Produkt suchen …" />
-        <select id="previewProduct"><option value="">Alle Produkte</option></select>
-        <select id="previewSource"><option value="">Alle Quellen</option></select>
-        <select id="previewDestination"><option value="">Alle Ziele</option></select>
-        <select id="previewProtocol"><option value="">Alle Protokolle</option></select>
+        <select id="previewProduct" aria-label="Produkt"><option value="">Alle Produkte</option></select>
+        <select id="previewSource" aria-label="Quelle"><option value="">Alle Quellen</option></select>
+        <select id="previewDestination" aria-label="Ziel"><option value="">Alle Ziele</option></select>
+        <select id="previewProtocol" aria-label="Protokoll"><option value="">Alle Protokolle</option></select>
       </div>
       <div class="nf-inline-tools"><button type="button" class="btn secondary small" id="matrixPath" disabled>2D · Flow</button> <button type="button" class="btn secondary small" id="nf3dFromMatrix" disabled>Ausgewählte Regel in 3D</button><span id="previewShown" class="nf-inline-count" aria-live="polite"></span><button type="button" class="btn secondary small" id="previewReset">Filter zurücksetzen</button><button type="button" class="btn secondary small" id="previewCsv">Gefilterte Regeln als CSV</button></div>
       <div class="tablewrap">
@@ -8150,7 +8150,7 @@ function removeEmptyDefaultEnvironment(project, products){
       const mine = proj.username === nfCurrentUser;
       nfCurrentProjectId = mine ? proj.id : null;
       exportConfigName = proj.name || '';
-      window.dispatchEvent(new Event('stack-loaded'));
+      window.dispatchEvent(new CustomEvent('stack-loaded',{detail:proj.revision}));
       if(window.StackWorkspace){
         await window.StackWorkspace.save(proj.id);
         const history=await window.StackWorkspace.matrix?.(proj.id);

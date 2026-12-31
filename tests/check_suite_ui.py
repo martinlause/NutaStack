@@ -48,7 +48,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     base, service = server()
     shots = Path(os.environ.get("UI_SHOTS",temp))
     shots.mkdir(parents=True, exist_ok=True)
-    page=browser.new_page(viewport={"width":1366,"height":890})
+    page=browser.new_context(viewport={"width":1366,"height":890}).new_page()
     page.set_default_timeout(5000)
     errors=[]
     page.on("pageerror",lambda e: errors.append(str(e)))
@@ -447,7 +447,52 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     page.wait_for_timeout(2000)
     page.remove_listener("request",watch)
     assert not writes,writes
-    for project in (delta["id"],old):
+    # Nothing typed gets lost: a quick reload saves, a second window cannot overwrite, and leaving without a project asks.
+    stored=lambda key:page.request.get(base+"/api/desktop/projects/"+key).json()["data"]["values"]
+    def field(tab,role):
+        return tab.locator(f'#roleInputs textarea[data-role="{role}"]')
+    page.goto(base+"/nutaflow/#network")
+    expect(page.locator("#customerName")).to_have_value("Echo")
+    field(page,"PE").fill("192.0.2.10")
+    page.reload()
+    expect(field(page,"PE")).to_have_value("192.0.2.10")
+    assert stored(old)["PE"]=="192.0.2.10"
+    other=page.context.new_page()
+    other.goto(base+"/nutaflow/#network")
+    expect(field(other,"PE")).to_have_value("192.0.2.10")
+    state,late=page.locator(".side-project .suite-info"),other.locator(".side-project .suite-info")
+    for value in ("192.0.2.11","192.0.2.12"):
+        with page.expect_response(lambda r:r.request.method=="PUT" and "/api/desktop/projects/" in r.url) as response:
+            field(page,"PE").fill(value)
+        assert response.value.ok
+    expect(state).to_have_attribute("data-state","saved")
+    field(other,"DNS").fill("192.0.2.53")
+    expect(late).to_have_attribute("data-state","conflict")
+    assert stored(old)["PE"]=="192.0.2.12" and stored(old).get("DNS")!="192.0.2.53"
+    other.locator(".side-save").first.click()
+    expect(other.locator(".suite-project option:checked")).to_have_text("Echo (2)")
+    expect(other.locator(".side-save")).to_have_count(0)
+    copy=next(p for p in page.request.get(base+"/api/desktop/projects").json() if p["name"]=="Echo (2)")["id"]
+    assert stored(copy)["DNS"]=="192.0.2.53" and stored(copy)["PE"]=="192.0.2.10"
+    other.close()
+    assert page.request.put(base+"/api/desktop/workspace",data={"id":""}).ok
+    # The address stays the same, so load the page again to open it without the project.
+    page.reload()
+    field(page,"PE").fill("192.0.2.99")
+    expect(state).to_have_attribute("data-state","open")
+    page.goto(base+"/nutaflow/#extract")
+    asked=[]
+    answer=lambda d:(asked.append(d.type),d.dismiss())
+    page.on("dialog",answer)
+    page.locator(".nf-ai-missing a").click()
+    expect(page).to_have_url(base+"/nutaflow/#extract")
+    page.remove_listener("dialog",answer)
+    assert asked==["confirm"],asked
+    page.once("dialog",lambda d:d.accept())
+    page.locator(".nf-ai-missing a").click()
+    page.wait_for_url(base+"/#ai-settings")
+    print("Quick reload, second window and leaving without a project OK",flush=True)
+    for project in (delta["id"],old,copy):
         assert page.request.delete(base+"/api/desktop/projects/"+project).ok
     alpha=next(p for p in page.request.get(base+"/api/desktop/projects").json() if p["name"]=="Alpha")
     assert page.request.put(base+"/api/desktop/workspace",data={"id":alpha["id"]}).ok
