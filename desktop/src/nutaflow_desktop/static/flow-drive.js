@@ -16,7 +16,7 @@ import { createLife } from './flow-life.js'
 import { SHIFTS, createProgress, createChooser, starsOf, starRow } from './flow-levels.js'
 
 const SHIELDS = 5   // five times DENY and the car is scrap
-const WON = 25, HINT = 5, CAUGHT = 12, STUNG = 4
+const TOW = 3, WON = 25, HINT = 5, CAUGHT = 12, STUNG = 4
 const QUIET = 85, SIGHT = 150   // metres in front of a firewall: nobody attacks, the ports appear large
 const SLOW = 18   // below this speed (65 km/h) the attackers take notice
 const WAGONS = [['viper','#1a2740','#39d8ff','Viper'],['bruiser','#4a1013','#ff5a3c','Bruiser'],['courier','#1d2b24','#6affc0','Courier']]
@@ -676,6 +676,22 @@ export function createDrive(page){
     setCar(p.x-p.tz*side,p.z+p.tx*side,Math.atan2(p.tx*k,-p.tz*k),0,p.y)
   }
 
+  // Whoever is stuck gets a button that puts the car back on the street.
+  let held_ = 0
+  function rescue(){
+    if(mission&&(mission.phase!=='drive'||held_<2)) return
+    if(mission){ mission.ttl -= TOW; toast(t('Abgeschleppt','Towed'),AMBER,`TTL −${TOW}`) }
+    held_ = 0
+    $('driveRescue').hidden = true
+    backOnRoad()
+    plotRoute()
+  }
+  function watchHold(dt,gas){
+    held_ = car.speed>9?0:Math.max(0,held_+(gas&&car.speed<3?dt:-dt*.12))
+    const show_ = held_>2
+    if($('driveRescue').hidden===show_) $('driveRescue').hidden = !show_
+  }
+
   /* Attackers. Each stands for a danger in a real network. */
 
   const near = far => { const goal = target(); return goal&&Math.hypot(goal.x-car.x,goal.z-car.z)<far?goal:null }
@@ -1215,6 +1231,7 @@ export function createDrive(page){
     const phase = mission?.phase
     if(chooser.open||phase==='intro'||phase==='card'||phase==='over'){ moveTraffic(dt); return }
     const p = car, controls_ = phase==='wreck'||phase==='finale'?{steer:0,gas:0,hand:phase==='finale',nitro:false}:input()
+    if(!phase||phase==='drive') watchHold(dt,controls_.gas)
     // Without a hand on the wheel the car follows the street.
     if(!controls_.steer&&p.speed>8&&!p.dead&&p.air===0){
       const at = roads.locate(p.x,p.z,p.y), q = roads.pointAt(at.edge,clamp(at.s+Math.sign(Math.sin(p.h)*roads.pointAt(at.edge,at.s,spot).tx-Math.cos(p.h)*spot.tz)*p.speed*.18,0,at.edge.long),spot)
@@ -1650,7 +1667,7 @@ export function createDrive(page){
   }
   hud.innerHTML = `
     <div id="driveCard"><span class="drive-count"></span><strong></strong><span class="drive-ask"></span>
-      <span class="game-buttons"><button id="driveHint"></button><button id="driveStart"></button><button id="driveLeave"></button></span></div>
+      <span class="game-buttons"><button id="driveHint"></button><button id="driveRescue" hidden></button><button id="driveStart"></button><button id="driveLeave"></button></span></div>
     <div id="driveScore"><span id="driveStars" role="img"></span><span><b></b> <i></i></span><div id="driveFlow" hidden><b></b><span></span></div></div>
     <div id="driveMap"><canvas width="400" height="300" aria-hidden="true"></canvas><div id="driveTtl"><span id="driveShields" role="img"></span><i>TTL</i><b></b></div><div id="driveClock"><span></span></div></div>
     <div id="driveWagons"></div><div id="driveFar"></div>
@@ -1698,11 +1715,13 @@ export function createDrive(page){
   $('driveStart').onclick = chooseShift
   const chooser = createChooser({host:hud,t,levels:SHIFTS,progress,pictures:'levels',run:key=>startMission(key),closed(){ document.body.classList.remove('choosing'); $('scene').focus({preventScroll:true}) }})
   $('driveLeave').onclick = () => page.leaveCity()
+  $('driveRescue').onclick = () => { rescue(); $('scene').focus({preventScroll:true}) }
   $('driveHint').onclick = () => { hint(); $('scene').focus({preventScroll:true}) }
   function buttons(){
     $('driveStart').hidden = Boolean(mission)
     $('driveStart').textContent = t('▶ Schicht wählen','▶ Choose a shift')
     $('driveLeave').hidden = Boolean(mission)
+    $('driveRescue').textContent = t('Zurück auf die Straße (0)','Back on the road (0)')+(mission?` · TTL −${TOW}`:'')
     $('driveLeave').textContent = t('Zurück zum Rundgang','Back to the walkthrough')
     $('driveHint').textContent = mission?t(`Tipp (I) · TTL −${HINT}`,`Hint (I) · TTL −${HINT}`):t('Erklären (I)','Explain (I)')
   }
@@ -1952,7 +1971,7 @@ export function createDrive(page){
     stop(){ keys.clear(); last = 0; sound.quiet() },
     // The rules or the filter have changed.
     prepareRoute(){ page.classic.prepareRoute(); leave(true); ready = true },
-    reset(){ if(!mission) backOnRoad() },
+    reset:rescue,
     select(b){ this.current = b; if(b) page.classic.assign(b) },
     zoom(f){ zoom = clamp(zoom*f,.6,1.7) },
     pick(){ return mission?.phase==='intro'?{text:t('Überspringen','Skip'),run:begin}:null },

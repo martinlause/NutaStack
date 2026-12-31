@@ -96,7 +96,10 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     if(t>.05)k.add('d');if(t<-.05)k.add('a')
     if(Math.abs(t)>1.2&&p.speed>9||p.speed>v+3)k.add('s');else if(p.speed<v)k.add('w')
     window.stuck=p.speed<1.5?(window.stuck||0)+1:0
-    if(window.stuck>60){window.back=55;window.stuck=0}
+    if(window.stuck>60){window.back=55;window.stuck=0;window.tries=(window.tries||0)+1}
+    if(p.speed>14)window.tries=0
+    // Like a player who has lost the way: the button puts the car back on the street.
+    if(window.tries>3){window.tries=0;tour.reset()}
     if(window.back>0){window.back--;k.clear();k.add('s');k.add(t>0?'a':'d')}
     tour.advance(1/60)
     if(opt.until&&eval(opt.until))break
