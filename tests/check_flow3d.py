@@ -52,6 +52,13 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     page.wait_for_selector(".suite-project")
     page.goto(base+'/nutaflow/')
     # Let the real matrix generate both local and vendor paths.
+    def pick(control, value):
+        """Appearance and language are in the settings menu of the sidebar."""
+        menu = page.locator('.stack-more')
+        menu.evaluate('menu=>{menu.open=true}')
+        page.select_option(control, value)
+        menu.evaluate('menu=>{menu.open=false}')
+
     page.evaluate("""()=>{
       for(const [role,value] of Object.entries({
         PE:'10.0.0.11',PC:'10.0.0.51',Admin:'10.99.0.0/24',AHV:'10.0.0.1'
@@ -61,9 +68,9 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
         for(const name of ['input','change'])field.dispatchEvent(new Event(name,{bubbles:true}))
       }
     }""")
-    page.locator('#sideNav [data-page="diagram"]').click()
+    page.locator('.side-features a[href$="#diagram"]').click()
     for mode in ('dark','light'):
-        page.select_option('.suite-mode',mode)
+        pick('.suite-mode',mode)
         page.wait_for_function('m=>document.documentElement.dataset.stackMode===m',arg=mode)
         expect(page.locator('#nfDiagSearch')).to_be_visible()
         expect(page.locator('#nf3d2d')).to_have_attribute('aria-pressed','true')
@@ -71,13 +78,13 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
         expect(page.locator('#diagView')).to_have_value('vlan')
         page.locator('[data-nf-view="overview"]').click()
         assert page.locator('#diagramWrap').evaluate('n=>getComputedStyle(n).backgroundImage')=='none'
-    page.locator('#sideNav [data-page="rules"]').click()
+    page.locator('.side-features a[href$="#rules"]').click()
     row=page.locator('#preview tbody tr').filter(has_text='download.nutanix.com').filter(has_text='80,443').first
     row.click()
     page.locator('#nf3dFromMatrix').click()
     frame=page.frame_locator('#nf3dFrame')
     expect(frame.locator('html')).to_have_attribute('data-stack-mode','light')
-    page.select_option('.suite-mode','dark')
+    pick('.suite-mode','dark')
     expect(frame.locator('html')).to_have_attribute('data-stack-mode','dark')
     expect(frame.locator('#dst')).to_have_attribute('data-zone','internet')
     expect(frame.locator('#src')).to_have_attribute('data-zone','internal')

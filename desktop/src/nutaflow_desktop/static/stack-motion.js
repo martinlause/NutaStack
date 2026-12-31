@@ -52,18 +52,70 @@
   }
   wire(document);
 
-  /* Theme change: the new palette is drawn over the old one from the top edge down. */
-  function wipe(apply) {
+  /* Theme change: the new palette spreads from the switch over the whole window, with a soft edge.
+     Webviews without view transitions let all colours drift over together. */
+  const spread = 1250, solid = .72;
+  let drift = 0;
+  function wipe(apply, from) {
     const root = document.documentElement;
-    if (calm() || !document.startViewTransition || document.hidden) return apply();
+    if (calm() || document.hidden) return apply();
+    if (!document.startViewTransition) {
+      clearTimeout(drift);
+      root.classList.add('theme-drift');
+      apply();
+      drift = setTimeout(() => root.classList.remove('theme-drift'), 900);
+      return;
+    }
+    // A control inside a closed menu has a box in WebKit, but nobody clicked it there.
+    const box = [from, document.querySelector('.side-mode')].filter(node => node?.checkVisibility?.() ?? node)
+      .map(node => node.getBoundingClientRect()).find(rect => rect.width);
+    const x = box ? box.left + box.width / 2 : innerWidth / 2, y = box ? box.top + box.height / 2 : 0;
+    const reach = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    // The mask fades out from `solid` to its rim, so it has to grow past the farthest corner.
+    const size = Math.ceil(2 * reach / solid);
     root.classList.add('theme-wipe');
     const change = document.startViewTransition(apply);
     change.ready.then(() => root.animate(
-      {clipPath: ['inset(0 0 100% 0)', 'inset(0 0 0 0)']},
-      {duration: 480, easing: 'cubic-bezier(.6,0,.2,1)', pseudoElement: '::view-transition-new(root)'},
+      {maskSize: ['0px 0px', `${size}px ${size}px`], maskPosition: [`${x}px ${y}px`, `${x - size / 2}px ${y - size / 2}px`]},
+      {duration: spread, easing: 'cubic-bezier(.45,0,.35,1)', fill: 'both', pseudoElement: '::view-transition-new(root)'},
     )).catch(() => {});
     change.finished.catch(() => {}).finally(() => root.classList.remove('theme-wipe'));
   }
+
+  /* The next page of a tool settles in below its head. */
+  function enter(...nodes) {
+    if (calm()) return;
+    nodes.filter(Boolean).forEach((node, i) => node.animate(
+      [{opacity: 0, translate: '0 10px'}, {opacity: 1, translate: '0 0'}],
+      {duration: 280, delay: i * 45, easing: ease, fill: 'backwards'}));
+  }
+  /* Open or close a block in the flow by its height. */
+  function unfold(node, open) {
+    node.hidden = false;
+    if (calm()) { node.hidden = !open; return; }
+    const full = {height: node.scrollHeight + 'px', opacity: 1}, none = {height: 0, opacity: 0};
+    node.style.overflow = 'hidden';
+    node.getAnimations().forEach(effect => effect.cancel());
+    node.animate(open ? [none, full] : [full, none], {duration: 220, easing: ease}).finished.then(() => {
+      node.style.overflow = '';
+      node.hidden = !open;
+    }, () => {});
+  }
+
+  /* A packet runs along the top edge while the app waits for an answer. Short requests stay quiet. */
+  const line = document.createElement('div');
+  line.className = 'busy-line';
+  line.setAttribute('aria-hidden', 'true');
+  let waiting = 0, wait = 0;
+  const request = window.fetch;
+  window.fetch = function (...args) {
+    if (!waiting++) wait = setTimeout(() => { document.body?.append(line); line.classList.add('is-on'); }, 450);
+    return request.apply(this, args).finally(() => {
+      if (--waiting) return;
+      clearTimeout(wait);
+      line.classList.remove('is-on');
+    });
+  };
 
   /* Text settles from left to right. Screen readers get the final text immediately. */
   function decode(node, text) {
@@ -306,5 +358,5 @@
     return toggle;
   }
 
-  window.StackMotion = {calm, wire, wipe, decode, odometer, toast, collapse, sortable, swipe};
+  window.StackMotion = {calm, wire, wipe, enter, unfold, decode, odometer, toast, collapse, sortable, swipe};
 })();

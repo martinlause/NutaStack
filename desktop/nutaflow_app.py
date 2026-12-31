@@ -4,6 +4,7 @@ import traceback
 
 from nutaflow_desktop.config_store import default_data_dir
 from nutaflow_desktop.launcher import run
+from nutaflow_desktop.updates import CURRENT_TAG
 
 
 def main() -> None:
@@ -17,7 +18,7 @@ def main() -> None:
         sys.stdout = startup_log
         sys.stderr = startup_log
         try:
-            print("NutaStack 0.6.5 Xmas 2026")
+            print(f"NutaStack {CURRENT_TAG.removeprefix('v')}")
             run(browser='--browser' in sys.argv)
         except Exception:
             traceback.print_exc(file=startup_log)

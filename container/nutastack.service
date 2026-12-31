@@ -1,0 +1,31 @@
+[Unit]
+Description=NutaStack
+Documentation=https://github.com/martinlause/NutaStack/blob/main/docs/proxmox-de.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=nutastack
+Group=nutastack
+WorkingDirectory=/opt/nutastack/current
+Environment=HOME=/var/lib/nutastack
+Environment=NUTASTACK_DATA=/var/lib/nutastack
+Environment=PYTHONPATH=/opt/nutastack/current/desktop/src:/opt/nutastack/current/live-source:/opt/nutastack/current/nutadoc
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+Environment="NUTASTACK_SHOW_KEY=cat /var/lib/nutastack/access-key"
+EnvironmentFile=/etc/nutastack/server.env
+ExecStart=/opt/nutastack/current/venv/bin/python -m uvicorn container.server:build --factory --host 0.0.0.0 --port ${NUTASTACK_PORT} --ssl-certfile /etc/nutastack/tls.crt --ssl-keyfile /etc/nutastack/tls.key --workers 1 --no-proxy-headers --no-server-header --no-access-log --ws none
+Restart=on-failure
+RestartSec=3
+StateDirectory=nutastack
+StateDirectoryMode=0700
+UMask=0077
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

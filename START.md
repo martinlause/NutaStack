@@ -75,7 +75,7 @@ docker compose exec nutastack cat /data/access-key
 
 ## Betrieb und Schutz der Daten
 
-- Die Portfreigabe ist auf 127.0.0.1 beschränkt. Keine direkte Freigabe im LAN oder Internet. Für einen entfernten Docker-Host etwa `ssh -N -L 8080:127.0.0.1:8080 user@server` nutzen.
+- Die Portfreigabe ist auf 127.0.0.1 beschränkt. Keine direkte Freigabe im LAN oder Internet. Für einen entfernten Docker-Host etwa `ssh -N -L 8080:127.0.0.1:8080 user@server` nutzen. Für die Bedienung im eigenen Netz über HTTPS gibt es die [Installation als Dienst](docs/proxmox-de.md).
 - Vor dem Start kann in einer Datei `.env` mit `NUTASTACK_PORT=8787` ein anderer freier Port festgelegt werden. Im Browser und SSH-Tunnel denselben Port verwenden.
 - Das Volume `nutastack_data` enthält Projekte, Profile, die lokale Datenbank und den Zugangsschlüssel. Nur eine Instanz pro Volume betreiben. Browserdaten können an Hostname und Port gebunden sein.
 - Der zentrale Profilstore hält Prism-Passwörter und KI-Schlüssel nur im Arbeitsspeicher. Nach einem Neustart erneut eingeben. Das gilt auch, wenn die Oberfläche Speichern anbietet.

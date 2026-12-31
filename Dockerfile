@@ -2,8 +2,8 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/data PYTHONPATH=/opt/nutastack/desktop/src:/opt/nutastack/live-source:/opt/nutastack/nutadoc
 WORKDIR /opt/nutastack
 RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core fonts-noto-cjk ca-certificates && rm -rf /var/lib/apt/lists/* && useradd --uid 10001 --home-dir /data nutastack && install -d -o 10001 -g 10001 /data
-COPY pyproject.toml ./
-RUN python -c "import tomllib; p=tomllib.load(open('pyproject.toml','rb'))['project']; print(*[s for s in p['dependencies']+p['optional-dependencies']['desktop'] if not s.startswith(('pyinstaller','pywebview','keyring'))],sep=chr(10))" >/tmp/deps.txt && python -m pip install --no-cache-dir -r /tmp/deps.txt && python -m pip check
+COPY pyproject.toml container/requirements.py ./
+RUN python requirements.py >/tmp/deps.txt && python -m pip install --no-cache-dir -r /tmp/deps.txt && python -m pip check && rm requirements.py
 COPY . .
 USER 10001:10001
 RUN python -m container.check

@@ -69,3 +69,75 @@
   document.addEventListener('alpine:initialized',()=>setTimeout(init,0));
   document.addEventListener('DOMContentLoaded',()=>setTimeout(init,100));
 })();
+
+/* One page per function, as in NutaFlow. The address names the open function; NutaDoc's own steps stay the state behind it. */
+document.addEventListener('DOMContentLoaded',()=>{
+  const side=window.StackSide,t=window.suiteText;
+  const root=document.querySelector('[x-data="nutadocApp()"]');
+  if(!side||!root)return;
+  const state=window.Alpine.$data(root),main=root.querySelector('main'),head=side.pageHead();
+  main.prepend(head.node);
+  const upload=root.querySelector('[x-ref=snapshotUpload]');
+  const drop=document.createElement('label'),choose=document.createElement('span'),hint=document.createElement('span'),file=document.createElement('input');
+  drop.className='snapshot-drop';
+  drop.setAttribute('data-no-i18n','');
+  choose.className='btn';
+  file.type='file';
+  file.accept=upload.accept;
+  file.onchange=event=>state.handleUpload(event);
+  drop.append(side.text(choose,['Datei wählen','Choose a file']),side.text(hint,['oder eine Snapshot-Datei (JSON) hier ablegen','or drop a snapshot file (JSON) here']),file);
+  for(const kind of ['dragover','dragleave','drop'])drop.addEventListener(kind,event=>{
+    event.preventDefault();
+    drop.classList.toggle('is-over',kind==='dragover');
+    if(kind==='drop'&&event.dataTransfer.files.length)state.handleUpload({target:{files:event.dataTransfer.files,value:''}});
+  });
+  root.querySelector('.suite-entry').before(drop);
+
+  let picked='';
+  const source=()=>state.platform==='vmware'?'vcenter':'prism';
+  const feature=()=>({entry:picked,compare:'compare',review:state.jobId?source():'snapshot'})[state.step]??source();
+  const busy=()=>state.step==='collecting'||state.step==='review'&&state.snapshot;
+  const address=id=>history.replaceState(null,'',id?'#'+id:location.pathname);
+  function open(id){
+    if(id===feature()&&!(id==='snapshot'&&state.step==='review'))return;
+    if(busy()){
+      if(!confirm(t('Geöffnetes Dokument verlassen?','Leave the open document?'))){address(feature());return}
+      state.reset();
+    }
+    picked=id==='snapshot'?id:'';
+    if(id==='prism')state.goConnect('nutanix');
+    else if(id==='vcenter')state.goConnect('vmware');
+    else if(id==='compare')state.goCompare();
+    else state.goEntry();
+    show();
+  }
+  function show(){
+    const id=feature(),item=side.find(id);
+    root.dataset.feature=id;
+    root.dataset.step=state.step;
+    head.show(item);
+    side.setFeature(id);
+    if(location.hash.slice(1)!==id)address(id);
+  }
+  // A click on the open function starts it over, so the address does not have to change for that.
+  document.addEventListener('click',event=>{
+    const link=event.target.closest?.('.side-tool.is-current a');
+    if(!link||event.metaKey||event.ctrlKey||event.shiftKey)return;
+    event.preventDefault();
+    const id=new URL(link.href).hash.slice(1);
+    if(location.hash.slice(1)!==id)history.pushState(null,'',id?'#'+id:location.pathname);
+    open(id);
+  });
+  const follow=()=>{const id=location.hash.slice(1);if(!id||side.find(id))open(id)};
+  window.addEventListener('hashchange',follow);
+  window.addEventListener('popstate',follow);
+  follow();
+  let step='';
+  window.Alpine.effect(()=>{
+    const now=state.step+state.platform+state.jobId;
+    if(now===step)return;
+    step=now;
+    if(state.step!=='entry')picked='';
+    queueMicrotask(show);
+  });
+});

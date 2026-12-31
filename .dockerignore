@@ -4,6 +4,7 @@
 !container/server.py
 !container/check.py
 !container/login.html
+!container/requirements.py
 !desktop/src/**
 !nutadoc/app/**
 !nutapi-web/**

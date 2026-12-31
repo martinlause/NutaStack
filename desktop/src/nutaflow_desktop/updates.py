@@ -5,18 +5,21 @@ from urllib.parse import quote
 
 import httpx
 
-CURRENT_TAG = "v0.6.5"
+CURRENT_TAG = "v0.7.0-preview.1"
 REPOSITORY = "martinlause/NutaStack"
 RELEASES = f"https://github.com/{REPOSITORY}/releases"
 LATEST = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
-TAG_PATTERN = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:-desktop\.(\d+))?")
+TAG_PATTERN = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:-(desktop|preview)\.(\d+))?")
 
 
 def version_key(tag: str) -> tuple[int, ...]:
+    """Order release tags. A preview comes before the release it leads to, a desktop build after it."""
     match = TAG_PATTERN.fullmatch(tag)
     if not match:
         raise ValueError("Unbekanntes Format des Release-Tags.")
-    return tuple(int(part or 0) for part in match.groups())
+    *version, kind, build = match.groups()
+    number = int(build or 0)
+    return *map(int, version), number - 1_000_000 if kind == "preview" else number
 
 
 def platform_target() -> str | None:

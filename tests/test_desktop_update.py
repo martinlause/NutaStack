@@ -17,7 +17,7 @@ from nutaflow_desktop.desktop_update import DesktopUpdate, executable, launch_up
 from nutaflow_desktop.updates import CURRENT_TAG, version_key
 
 MAJOR, MINOR, PATCH, BUILD = version_key(CURRENT_TAG)
-TAG = f"v{MAJOR}.{MINOR}.{PATCH}-desktop.{BUILD + 1}"
+TAG = f"v{MAJOR}.{MINOR}.{PATCH}-desktop.{max(BUILD, 0) + 1}"
 DOWNLOAD = "https://example.com/update.zip"
 SIGNATURE = DOWNLOAD + ".sig"
 
