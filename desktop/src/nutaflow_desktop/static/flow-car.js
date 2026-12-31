@@ -301,8 +301,8 @@ export function createGarage(scene){
       }
     }
   }
-  /** Many cars of one kind in four draw calls. */
-  function fleet(name,count,extra){
+  /** Many cars of one kind in four draw calls. `parked` ones have their lights off. */
+  function fleet(name,count,extra,parked){
     const {paint,glass:panes,trim:dark,lit:lamps,nose,tail,eye,m} = parts(name)
     dark.push(...nose,...tail)
     lamps.push(...eye)
@@ -310,7 +310,7 @@ export function createGarage(scene){
       [new T.CylinderGeometry(m.wheel*.55,m.wheel*.55,.27,10),'#5d646c',s*(m.track-.03),m.wheel,z,0,0,Math.PI/2])
     if(extra) extra(dark,lamps)
     const coat = new T.MeshStandardMaterial({roughness:.35,metalness:.5})
-    const meshes = [[paint,coat],[panes,glass],[join(dark),trim],[join(lamps),lit]].map(([shape,material])=>{
+    const meshes = [[paint,coat],[panes,glass],[join(dark),trim],[join(lamps),parked?trim:lit]].map(([shape,material])=>{
       const mesh = new T.InstancedMesh(shape,material,count)
       mesh.frustumCulled = false
       scene.add(mesh)
@@ -319,7 +319,7 @@ export function createGarage(scene){
     const place = new T.Object3D(), tint = new T.Color()
     place.rotation.order = 'YXZ'
     return {
-      count,m,
+      count,m,meshes,
       color(i,value){ meshes[0].setColorAt(i,tint.set(value)); meshes[0].instanceColor.needsUpdate = true },
       put(i,x,y,z,heading,pitch=0,roll=0,scale=1){
         place.position.set(x,y,z); place.rotation.set(pitch,-heading,roll); place.scale.setScalar(scale); place.updateMatrix()

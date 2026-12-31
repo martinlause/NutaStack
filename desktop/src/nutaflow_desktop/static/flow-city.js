@@ -100,14 +100,43 @@ export const END = `
 function facadeMaterial(){
   return new T.ShaderMaterial({
     uniforms:lights,
-    vertexShader:`attribute vec2 style; varying vec3 vPos,vN,vNw,vWorld; flat varying vec3 vSize; flat varying vec2 vStyle;
+    vertexShader:`attribute vec2 style; varying vec3 vPos,vN,vNw,vWorld,vEye; flat varying vec3 vSize; flat varying vec2 vStyle;
       void main(){
         vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);
         vSize=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
         vPos=position*vSize;vN=normal;vNw=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*(normal/(vSize*vSize)));
-        vWorld=w.xyz;vStyle=style;gl_Position=projectionMatrix*viewMatrix*w;
+        vWorld=w.xyz;vStyle=style;
+        vEye=(vWorld-cameraPosition)*mat3(instanceMatrix[0].xyz/vSize.x,instanceMatrix[1].xyz/vSize.y,instanceMatrix[2].xyz/vSize.z);
+        gl_Position=projectionMatrix*viewMatrix*w;
       }`,
-    fragmentShader:`${LIGHTS} varying vec3 vPos,vN,vNw,vWorld; flat varying vec3 vSize; flat varying vec2 vStyle;
+    fragmentShader:`${LIGHTS} varying vec3 vPos,vN,vNw,vWorld,vEye; flat varying vec3 vSize; flat varying vec2 vStyle;
+      // What one sees in a room of this size through the pane at o: walls, a lamp, shelves and somebody who lives there
+      vec3 chamber(vec3 o,vec3 ray,vec3 size,vec2 id,vec3 lampC,float shop){
+        ray+=vec3(1e-4);
+        vec3 t=(step(0.,ray)*size-o)/ray;float q=min(t.x,min(t.y,t.z));
+        vec3 h=o+ray*q,lamp=vec3(size.x*.5,min(size.y*.86,4.),size.z*.45);
+        float who=hash(id+11.);
+        vec3 c=mix(vec3(.62,.44,.28),mix(vec3(.3,.42,.46),vec3(.55,.3,.3),step(.72,who)),step(.45,who));
+        if(q==t.y) c=ray.y<0.?vec3(.26,.16,.1)*(.7+.5*step(.12,fract(h.x*2.6))):vec3(.72,.68,.62);
+        else if(q==t.z){
+          // Shelves with books or goods, or a picture
+          vec2 b=vec2(h.x*mix(6.,3.4,shop),h.y*mix(2.2,1.7,shop)),k=floor(b);
+          float shelf=step(.38,max(hash(id+21.),shop))*step(h.y,2.7),full=step(fract(b.y),.35+.5*hash(k))*step(.1,fract(b.x));
+          c=mix(c,mix(c*.25,mix(vec3(.75,.3,.16),mix(vec3(.18,.42,.5),vec3(.85,.7,.35),step(.6,hash(k+5.))),step(.35,hash(k+9.))),full),shelf);
+          vec2 f=abs(h.xy-vec2(size.x*(.3+.4*who),2.));c=mix(c,vec3(.1,.07,.05)+.7*step(max(f.x-.42,f.y-.3),0.)*vec3(hash(id),hash(id+3.),.5),(1.-shelf)*step(max(f.x-.48,f.y-.36),0.));
+        }
+        vec3 d=h-lamp;c*=lampC*(.16+2.1/(1.+dot(d,d)*.42));
+        // Somebody walks up and down between us and the wall.
+        float far=size.z*.5/ray.z;
+        if(far<q&&hash(id+31.)>.45){
+          vec2 m=(o+ray*far).xy-vec2(size.x*(.5+.32*sin(time*.23*(.5+who)+who*40.)),0.);
+          float body=smoothstep(.02,-.02,abs(m.x)-.25+.09*smoothstep(1.1,1.5,m.y))*step(m.y,1.48);
+          c=mix(c,vec3(.035,.026,.03),max(body,smoothstep(.17,.14,length(m-vec2(0.,1.68)))));
+        }
+        // The lamp itself hangs in the room.
+        vec3 l=lamp-o;float at=dot(l,ray),miss=length(l-ray*at);
+        return c+lampC*(5.*smoothstep(.17,.13,miss)+.35*exp(-miss*2.6));
+      }
       void main(){
         float kind=floor(vStyle.x+.5),seed=vStyle.y;
         vec3 n=normalize(vNw),face=floor(n+.5),light=vec3(0.);
@@ -153,6 +182,13 @@ function facadeMaterial(){
           float things=smoothstep(.35,.6,noise(room*vec2(1.6,.9))+fy*.55-.12)*.75+.25;
           float curtain=mix(1.,.45+.3*step(.5,fract(fract(u)*17.)),step(.72,hash(id+2.))*smoothstep(.09,.13,fx));
           vec3 inside=lampC*(.3+.9*hash(id+5.))*(.3+1.1*exp(-4.*length(vec2(fx*1.4,fy-.62))))*things*curtain*(shop?1.9:1.45);
+          // Close by the room is really there, with everything in it.
+          float dist=distance(vWorld,cameraPosition);
+          if(dist<78.&&on*open>.01){
+            vec3 size=vec3(span/bays,kind==4.&&!shop?vSize.y-5.:high,shop?5.2:4.2);
+            vec3 ray=normalize(vec3(side?vEye.z:vEye.x,vEye.y,abs(side?vEye.x:vEye.z)+.02));
+            inside=mix(inside,chamber(vec3(fract(u)*size.x,fy*size.y,0.),ray,size,id,lampC*(.75+.5*hash(id+5.)),shop?1.:0.)*curtain*.8,smoothstep(78.,48.,dist));
+          }
           // The pane mirrors the sky, and a low sun flashes in it.
           vec3 view=normalize(vWorld-cameraPosition),back=reflect(view,normalize(n+(hash(id+4.)-.5)*.05));
           vec3 glass=vec3(.012,.018,.03)+flash*.12+mix(skyLow,skyTop,clamp(back.y*2.,0.,1.))*(.06+.5*pow(1.-abs(dot(view,n)),3.))+sunCol*orb*.35*pow(max(dot(back,moon),0.),40.)*sunlit(vWorld);
@@ -169,6 +205,47 @@ function facadeMaterial(){
         l+=vec3(.55,.3,.15)*exp(-max(vWorld.y,0.)/18.)*.55*smoothstep(-26.,0.,texture2D(plan,spot(vWorld)).r)*min(1.,live(vWorld,lampOn));
         l+=carLights(vWorld,n);
         c=c*l+light;
+        gl_FragColor=vec4(haze(c,vWorld),1.);${END}
+      }`
+  })
+}
+
+/**
+ * Small things in the street: figures, trees, awnings. White parts take the colour of their copy, colours above 1 shine.
+ * With `walks` the parts below the hip swing; every copy then brings its `gait`: phase and how far it reaches.
+ */
+export function stuffMaterial({walks=false,both=false}={}){
+  return new T.ShaderMaterial({
+    uniforms:lights,vertexColors:true,side:both?T.DoubleSide:0,
+    vertexShader:`${walks?'attribute vec2 gait;':''}varying vec3 vC,vN,vWorld;
+      void main(){
+        vC=color;vec3 p=position;
+        #ifdef USE_INSTANCING_COLOR
+          if(min(color.r,min(color.g,color.b))>.99&&max(color.r,color.g)<1.01) vC=instanceColor;
+        #endif
+        ${walks?`
+        float side=sign(p.x),a=sin(gait.x)*gait.y*side;
+        if(p.y<.8){float q=p.y-.8;p.z+=sin(a)*-q;p.y=.8+cos(a)*q;}
+        else if(abs(p.x)>.2&&p.y<1.45){float q=p.y-1.45;p.z-=sin(a*.8)*-q;p.y=1.45+cos(a*.8)*q;}
+        p.y+=abs(cos(gait.x))*.05*gait.y;`:''}
+        vN=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*normal);
+        vec4 w=modelMatrix*instanceMatrix*vec4(p,1.);vWorld=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;
+      }`,
+    fragmentShader:`${LIGHTS} varying vec3 vC,vN,vWorld;
+      void main(){
+        vec3 n=normalize(vN);${both?'if(!gl_FrontFacing) n=-n;':''}
+        vec3 c=vC;
+        if(max(c.r,max(c.g,c.b))>1.05){
+          // What runs on a battery shines in a blackout, too.
+          c*=c.b>c.r?1.:min(1.4,live(vWorld,neonOn));
+        }else{
+          c=mix(c*c,vec3(.55,.6,.7),snow*smoothstep(.3,.6,n.y+.3*(noise(vWorld.xz*4.)-.5))*.9);
+          vec3 l=skyAmb*(.62+.38*n.y)+sunCol*max(dot(n,moon),0.)*.9*sunlit(vWorld)+flash*vec3(.7,.8,1.)*.6;
+          l+=lamps(vWorld,n)*(2.6+1.6*max(n.y,0.))+carLights(vWorld,n);
+          // A rim of light from behind lifts the shape off the street.
+          vec3 eye=normalize(cameraPosition-vWorld);
+          c=c*l+(skyLow*.5+lamps(vWorld,vec3(0.,1.,0.))*.35)*pow(1.-max(dot(n,eye),0.),3.)*.35;
+        }
         gl_FragColor=vec4(haze(c,vWorld),1.);${END}
       }`
   })
@@ -522,6 +599,7 @@ export function createCity(scene){
   // A steep roof needs room as well.
   const over = (h,w) => h>14?h+w*2.4+12:h+2
   function house(x,z,w,d,turn,h,area,front){
+    let tall = false
     if(h<=14&&area.name!=='docks'){
       // Low arcades with a flat roof fit below the bridges.
       const seed = rand()
@@ -538,9 +616,9 @@ export function createCity(scene){
       const c = Math.cos(turn), s = Math.sin(turn)
       for(let i=-1;i<=1;i++) roofs.push([x+c*i*w/3.2,h+.8,z-s*i*w/3.2,w/3.4,4,d*.9,5,seed,turn])
       if(rand()<.35){ boxes.push([x+c*w*.35,0,z-s*w*.35,2.6,34+rand()*14,2.6,0,seed,turn]) }
-    }else tower(x,z,w-1.4,d-1.4,h,turn,true,area.style)
+    }else{ tower(x,z,w-1.4,d-1.4,h,turn,true,area.style); tall = true }
     solid(x,z,w,d,turn,h<=14?h+1:h+8)
-    if(front!=null) fronts.push({x,z,w,d,h,turn,front,area})
+    if(front!=null) fronts.push({x,z,w,d,h,turn,front,area,...tall?{span:w-1.4,face:d/2-.7}:{span:w,face:d/2}})
   }
   const place_ = {}
   // First along the streets, wall to wall
@@ -1325,7 +1403,7 @@ export function createCity(scene){
   }
   return {
     map,gates,posts,lampPosts,lampHeads,iron,lampPost,
-    lights,heightAt:map.heightAt,collide,animate,reflect,shine,rain,signal,solids,clear,
+    lights,heightAt:map.heightAt,collide,spread,solid,built,quarter,animate,reflect,shine,rain,signal,solids,clear,
     fly:drift,fronts,flakes,dress,relight,dark,grip:1,get mood(){return mood},
     get sight(){return sight},set sight(v){sight = v}
   }

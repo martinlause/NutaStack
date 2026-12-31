@@ -12,6 +12,7 @@ import { createGarage, newCar, drive, MODELS, TOP } from './flow-car.js'
 import { createThreats, KINDS, PULSE } from './flow-threats.js'
 import { createShow } from './flow-show.js'
 import { createPace } from './flow-quality.js'
+import { createLife } from './flow-life.js'
 import { SHIFTS, createProgress, createChooser, starsOf, starRow } from './flow-levels.js'
 
 const SHIELDS = 5   // five times DENY and the car is scrap
@@ -91,7 +92,7 @@ export function createDrive(page){
     return mirrored[warm]
   }
   const city = createCity(scene), {lights,map:roads,gates} = city
-  const garage = createGarage(scene), show = createShow({scene,city})
+  const garage = createGarage(scene), show = createShow({scene,city}), life = createLife({scene,city,garage})
   const wagons = WAGONS.map(([model,color,accent,name])=>Object.assign(garage.build(model,color,accent),{title:name}))
   const fleets = {
     sedan:garage.fleet('sedan',COUNT.sedan),
@@ -853,6 +854,7 @@ export function createDrive(page){
       flow:1,flowing:0,bestFlow:1,zero:0,bossed:false,risk:0,rest:9,raid:0,raids:0,known:new Set(),plan:shift.plan}
     told.add(shift.key)
     city.dark()
+    life.tidy()
     dismiss()
     threats.clear()
     threats.reload(true)
@@ -1243,6 +1245,12 @@ export function createDrive(page){
       view.shake = Math.max(view.shake,hit*.055)
       if(hit>7){ sparks(p.x+Math.sin(p.h)*1.8,p.y+.6,p.z-Math.cos(p.h)*1.8,'#ffc46a',Math.round(hit),7); drift = 0 }
     }
+    const flown = life.knock(p,dt)
+    if(flown&&!p.dead){
+      sound.bump(.12)
+      sparks(p.x+Math.sin(p.h)*2.2,p.y+.4,p.z-Math.cos(p.h)*2.2,'#ffc46a',4,4)
+      p.vx *= .99; p.vz *= .99
+    }
     moveTraffic(dt)
     for(const o of others){
       const force = bump(p,o)
@@ -1558,6 +1566,7 @@ export function createDrive(page){
     moveScraps(dt)
     layTrails()
     show.animate(real,lens,p,p.pitch,pace.level,view.near&&!p.dead)
+    life.animate(dt,p,pace.level,mood.rain>0||mood.snow>0)
     if((routeAge += real)>.35){ plotRoute(); if(mission?.phase==='drive'&&sideOf(target())!==seenFrom) showWagons() }
     arrows.visible = mission?.phase==='drive'
     if(arrows.visible) layArrows(time)
@@ -1625,7 +1634,7 @@ export function createDrive(page){
     city.sight = sight
     grade.uniforms.rush.value = reduce.matches?0:ease(grade.uniforms.rush.value,mission&&['intro','finale'].includes(mission.phase)?0:clamp((car.speed-30)/32,0,1)*(car.boost?1.8:.75),.2,1)
     grade.uniforms.grey.value = ease(grade.uniforms.grey.value,['wreck','card'].includes(mission?.phase)?mission.clock>1.15&&!car.total?.12:.8:0,.12,1)
-    city.reflect(renderer,lens,[city.rain,city.flakes,cloud,shadows,marks,arrows,...threats.list.map(p=>p.label),...show.hidden],Math.round(w*ratio*mirror),Math.round(h*ratio*mirror))
+    city.reflect(renderer,lens,[city.rain,city.flakes,...life.hidden,cloud,shadows,marks,arrows,...threats.list.map(p=>p.label),...show.hidden],Math.round(w*ratio*mirror),Math.round(h*ratio*mirror))
     composer.render()
   }
   /* Display */
@@ -1938,7 +1947,7 @@ export function createDrive(page){
     keys,angle:0,horizon:.44,current:null,lift:null,visited:()=>false,
     show,lens,get mission(){return mission},get gates(){return gates},get stars(){return stars},get wagon(){return wagon},
     get info(){return renderer.info},
-    car,city,roads,others,get names(){return names},get stops(){return stops},patrols,threats,patches:patchAt,get damage(){return wagons[wagon].worn},raid,arm,arrows,lights,view,startMission,chooseShift,chooser,dress,get shift(){return shift},pause,leave,choose:pickWagon,alarm,
+    car,city,roads,others,get names(){return names},get stops(){return stops},patrols,threats,patches:patchAt,get damage(){return wagons[wagon].worn},raid,arm,arrows,lights,view,startMission,chooseShift,chooser,dress,get shift(){return shift},life,pause,leave,choose:pickWagon,alarm,
     get route(){return route},
     stop(){ keys.clear(); last = 0; sound.quiet() },
     // The rules or the filter have changed.
