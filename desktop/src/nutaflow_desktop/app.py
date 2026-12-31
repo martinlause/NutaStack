@@ -4,6 +4,8 @@ import json
 from urllib.error import HTTPError, URLError
 
 import asyncio
+import base64
+import hashlib
 import hmac
 import logging
 import re
@@ -21,7 +23,15 @@ from nutaflow_desktop.ai_providers import ProviderConnection, ProviderError, cal
 from nutaflow_desktop.config_store import AIConnection, ConfigStore, PrismProfile
 from nutaflow_desktop.desktop_update import DesktopUpdate
 from nutaflow_desktop.prism import PrismError, import_prism_central
-from nutaflow_desktop.projects import ProjectStore, project_progress, sanitize_project
+from nutaflow_desktop.projects import ProjectConflict, ProjectStore, project_progress, sanitize_project
+
+
+# Turns on the transition between the tools. It stands inline at the top of every page: from a style sheet it can
+# arrive after the browser has looked for it, and Chromium then drops the transition with an error.
+TRANSITION_RULE = (
+    "@media (min-width:901px) and (prefers-reduced-motion:no-preference) {@view-transition {navigation:auto}}"
+)
+TRANSITION_HASH = base64.b64encode(hashlib.sha256(TRANSITION_RULE.encode()).digest()).decode()
 
 
 class ProjectInput(BaseModel):
@@ -32,6 +42,7 @@ class ProjectInput(BaseModel):
 class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     data: dict[str, Any] | None = None
+    base: str | None = None
 
 
 class ProfileInput(BaseModel):
@@ -185,6 +196,8 @@ def create_app(
             headers=dict(response.headers)
             headers.pop('content-length',None)
             headers['cache-control']='no-store'
+            # NutaLLM allows no inline styles. This one rule is let through by its hash.
+            headers['content-security-policy']=headers.get('content-security-policy','').replace("style-src 'self'",f"style-src 'self' 'sha256-{TRANSITION_HASH}'")
             return HTMLResponse(add_navigation(body,'nutallm',request),headers=headers)
 
         if request.url.path.rstrip("/") == "/nutadoc" and "text/html" in response.headers.get("content-type", ""):
@@ -241,7 +254,7 @@ def create_app(
         shell += '<link rel="expect" href="#stack-end" blocking="render">'
         start, end, rest = html.rpartition("</body>")
         html = start + ('<i id="stack-end" hidden></i>' if end else "") + end + rest
-        html = html.replace("<head>", "<head>" + language_script, 1).replace("</head>", shell + "</head>", 1)
+        html = html.replace("<head>", f"<head><style>{TRANSITION_RULE}</style>" + language_script, 1).replace("</head>", shell + "</head>", 1)
         return re.sub(r"<body(?:\s[^>]*)?>", lambda match: match[0] + nav, html, count=1)
 
     @app.get('/nutallm-desktop.js')
@@ -764,7 +777,9 @@ def create_app(
     @app.put("/api/desktop/projects/{project_id}")
     async def update_project(project_id: str, data: ProjectUpdate, request: Request) -> dict[str, Any]:
         try:
-            return request.app.state.project_store.update(project_id, name=data.name, data=data.data)
+            return request.app.state.project_store.update(project_id, name=data.name, data=data.data, base=data.base)
+        except ProjectConflict as exc:
+            raise HTTPException(409, "Projekt wurde in einem anderen Fenster geändert") from exc
         except KeyError as exc:
             raise HTTPException(404, "Projekt nicht gefunden") from exc
 
