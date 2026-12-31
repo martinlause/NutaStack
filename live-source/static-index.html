@@ -5819,9 +5819,14 @@ ${cssText}
       if(exact.length===1){
         row[side+'Group']=roleName(exact[0])
         row[side+'GroupVLAN']=vlanOfSide(exact[0])
+        row[side+'Key']=exact[0]
       }
     }
-    for(const row of rows){assign(row,'Source');assign(row,'Destination')}
+    for(const row of rows){
+      assign(row,'Source');assign(row,'Destination')
+      row.ServiceText=trText(row.Service||'')
+      row.NotesText=trText(row.Notes||'')
+    }
     const project={
       name:'Aktuelle Umgebung',ruleRows:rows,
       products:[...new Set(rows.map(r=>r.ProductId).filter(Boolean))],

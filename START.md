@@ -10,10 +10,20 @@ Im Flow-Diagramm **3D-Ansicht → Rundgang** wählen. Jedes Tor bündelt die gep
 
 Geschwungene Stege verbinden die Plattformen. Je größer die Portnummer, desto höher liegt die Plattform. Durch die logarithmische Skala sind auch 53, 443 und 9440 gut zu unterscheiden. Bei Bereichen zählt der erste Port. Regeln ohne numerischen Port liegen auf der Grundebene. Wähle einen anderen Port, um die Höhe des Pfads zu ändern. Auf größeren Bildschirmen zeigt der gelbe Punkt im Höhenprofil den aktuellen Pfad.
 
-- In die Szene klicken und mit WASD oder den Pfeiltasten laufen. Zum Umsehen ziehen oder mit Q und E drehen. Zum Zoomen das Mausrad oder zwei Finger verwenden.
+Du läufst als kleines Datenpaket durch die Szene. Tore öffnen sich, wenn du näher kommst, und die Anzeige zählt die besuchten Pfade.
+
+- In die Szene klicken und mit WASD oder den Pfeiltasten laufen. Die Leertaste springt, Umschalt sprintet. Zum Umsehen ziehen oder mit Q und E drehen. V wechselt zwischen Verfolgerkamera und Ich-Ansicht, F schaltet das Vollbild ein, N den Ton an oder aus.
 - Mit M die Karte öffnen und direkt zu einem Pfad springen. Bild auf und Bild ab wechseln die Station. Auf Touchscreens gibt es dafür Schaltflächen.
 - Einen Port wählen und über **Einzelpfad** die Verbindung isolieren. Orange Globen kennzeichnen Internetziele.
 - Mit 0 die Kamera zurücksetzen oder mit Escape zum Überblick zurückkehren.
+
+**Port-Mission starten** macht aus den Regeln ein Spiel. An bis zu zehn Firewalls stehen je drei Ports, nur einer ist zwischen den beiden Endpunkten freigegeben. Ein falscher Port kostet einen von drei Schilden. Die TTL läuft ab, richtige Antworten verlängern sie. Dazwischen liegen Lücken, Schranken und bewegliche Sperren. Das Ergebnis zeigt die Ports mit ihren Diensten. P oder Escape hält das Spiel an.
+
+**Real Game Mode** (G) macht daraus ein Jump-and-Run: Du kannst vom Pfad fallen, jeder Port hängt als ?-Block über dem Tor und wird von unten angesprungen, auf den Rampen liegen Münzen und laufen Bugs, und am Ende einer Mission steht eine Fahne. Ziggy, der Wächter an jeder Firewall, erklärt, wer mit wem spricht und wofür jeder Port gut ist (I). Drückst du in der Luft noch einmal die Leertaste, springst du ein zweites Mal. Das rettet dich auch, wenn du die Kante verpasst hast. Ein Ring auf dem Boden zeigt, wo du landest. Eine Mission beginnt mit 64 Sekunden TTL, ein Tipp von Ziggy kostet fünf davon.
+
+Der Real Game Mode spielt in einem tiefen Kanal in der Oberfläche eines riesigen Monolithen, am Himmel darüber tobt eine Raumschlacht. Mit R steigst du in einen Gleiter und wieder aus. **Kanalflug starten** ist die große Mission: drei Firewalls zu Fuß, dann der Flug durch den Kanal, vorbei an Balken, Spam-Kanonen und Bugs, durch den freigegebenen Port von sechs weiteren Firewalls, und am Ende der Schuss, der den Netzwerkstecker in den richtigen Port am Core bringt. Der Gleiter fliegt ruhig und wird vor jeder Firewall noch langsamer, damit du die Ports in Ruhe lesen kannst. Umschalt gibt Gas, T schaltet das Profi-Tempo ein, das ist doppelt so schnell. WASD steuert, die Leertaste schießt, Q und E rollen. Beim Einsteigen wird die TTL auf 255 Sekunden aufgefüllt. Ein falscher Port kostet einen von drei Schilden.
+
+Die Szene braucht WebGL. Ohne WebGL öffnet sich eine einfachere Fassung des Rundgangs ohne Mission.
 
 Der ASCII-Weihnachtsbaum steht auf der Startseite. Der Grinch-Modus blendet ihn aus. Bei reduzierter Bewegung bleibt der Baum statisch.
 

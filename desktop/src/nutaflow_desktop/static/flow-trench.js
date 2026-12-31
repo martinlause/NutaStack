@@ -1,0 +1,696 @@
+// Setting of the Real Game Mode: a deep trench in the surface of the Monolith, with a battle in the sky above it.
+// The trench follows the path of the game. Only the part around the player exists, in slices that are used again.
+import * as T from './three.min.js'
+
+const SLICE = 10, BEHIND = 6, AHEAD = 56, COUNT = BEHIND+AHEAD
+const PARTS = 2             // pieces of a slice, so bends look round
+const SUN = new T.Vector3(-.60,-.37,-.42).normalize().negate()
+// Cross-section of a wall: how far a point lies outside the clear width, and its share of the depth
+const PROFILE = [[0,0],[0,.28],[1.4,.3],[1.4,.52],[-.7,.54],[-.7,.64],[2.2,.67],[2.2,.97],[1.2,1],[60,1]]
+const ON_WALL = 10, ON_FLOOR = 5, ON_RIM = 2
+const BOXES = ON_WALL*2+ON_FLOOR+ON_RIM*2+1
+const random = n => { const v = Math.sin(n*127.1)*43758.5453; return v-Math.floor(v) }
+const smooth = v => { v = Math.max(0,Math.min(v,1)); return v*v*(3-2*v) }
+
+export const NOISE = `
+  float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+  float hash3(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+  float noise(vec3 x){
+    vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
+    return mix(mix(mix(hash3(i),hash3(i+vec3(1,0,0)),f.x),mix(hash3(i+vec3(0,1,0)),hash3(i+vec3(1,1,0)),f.x),f.y),
+      mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),hash3(i+vec3(1,1,1)),f.x),f.y),f.z);
+  }
+  float clouds(vec3 p){return noise(p)*.55+noise(p*2.1)*.28+noise(p*4.3)*.17;}`
+
+export function createTrench(kit){
+  const {scene,lens,time,fog,track,metal,lamp,box,reduce,glow} = kit
+  const {centre,bed,rim,wide,inside} = track
+  const root = new T.Group()
+  root.visible = false
+  scene.add(root)
+  const place = new T.Object3D(), spot = new T.Vector3()
+
+  /* Panels, vents and windows on everything that belongs to the Monolith, drawn in the shader */
+
+  const look = {
+    ...fog,time,sunDir:{value:SUN},
+    accent:{value:new T.Color('#3fe0cf')},second:{value:new T.Color('#ff9a3d')},alarm:{value:0}
+  }
+  function panelMaterial(kind){
+    return new T.ShaderMaterial({
+      uniforms:look,defines:{[kind]:1},
+      vertexShader:`
+        #if !defined(PLAIN)&&!defined(HAZARD)
+        attribute vec4 rel;
+        #endif
+        #ifdef STRIP
+        attribute float band; varying float vBand;
+        #endif
+        varying vec2 vP; varying vec3 vN; varying vec4 vRel; varying float vDepth; varying float vSeed; varying float vS;
+        void main(){
+          #ifdef STRIP
+            vec4 world=modelMatrix*vec4(position,1.);
+            vP=uv; vN=normal; vRel=rel; vBand=band; vSeed=0.;
+          #else
+            mat4 m=modelMatrix;
+            #ifdef USE_INSTANCING
+              m=m*instanceMatrix;
+            #endif
+            vec4 world=m*vec4(position,1.);
+            vec3 size=vec3(length(m[0].xyz),length(m[1].xyz),length(m[2].xyz));
+            vec3 local=position*size, a=abs(normal);
+            vP=a.x>.5?local.zy:a.y>.5?local.zx:local.xy;
+            vN=normalize(mat3(m)*normal);
+            vSeed=floor(fract(dot(m[3].xz,vec2(.137,.071)))*61.)+1.;
+            #ifndef HAZARD
+              vP+=vSeed*3.7;
+            #endif
+            #if defined(PLAIN)||defined(HAZARD)
+              vRel=vec4(30.,8.,.6,0.);
+            #else
+              vRel=rel+vec4(-local.x,-local.y,0.,0.);
+            #endif
+          #endif
+          vS=-world.z;
+          vec4 view=viewMatrix*world; vDepth=-view.z;
+          gl_Position=projectionMatrix*view;
+        }`,
+      fragmentShader:`
+        uniform float time, fogNear, fogFar, alarm; uniform vec3 fogColor, sunDir, accent, second;
+        varying vec2 vP; varying vec3 vN; varying vec4 vRel; varying float vDepth; varying float vSeed; varying float vS;
+        #ifdef STRIP
+        varying float vBand;
+        #endif
+        ${NOISE}
+        void main(){
+          // Interpolation leaves tiny errors that would turn into noise.
+          vec2 p=vP; float seed=floor(vSeed+.5);
+          float px=max(fwidth(p.x),fwidth(p.y));
+          // Large plates, some of them cut into smaller ones
+          vec2 g=vec2(7.,3.6), c=floor(p/g);
+          float k=hash(c+seed);
+          vec2 cut=k<.3?vec2(1.):k<.5?vec2(2.,1.):k<.7?vec2(1.,3.):k<.88?vec2(3.,2.):vec2(6.,1.);
+          vec2 q=fract(p/g)*cut, id=c*7.+floor(q)+seed, e=fract(q);
+          vec2 d=min(e,1.-e)*g/cut;
+          float edge=min(d.x,d.y), away=smoothstep(.2,.9,px);
+          float tone=mix(.42,1.3,hash(id+1.3));
+          tone=mix(tone,.92,away*.6)*mix(mix(.28,1.,smoothstep(.015,.07+px,edge)),.88,away);
+          tone*=1.+.18*(1.-away)*smoothstep(.16,.07,edge)*smoothstep(.05,.08,edge);
+          vec3 glow=vec3(0.);
+          float kind=hash(id+5.1);
+          if(kind>.82){
+            float s=abs(fract(p.y*2.4)-.5)*2.;
+            tone*=mix(mix(.4,1.,smoothstep(.3,.6,s)),.7,smoothstep(.04,.16,px));
+          }else if(kind<.15){
+            vec2 w=p*vec2(1.5,1.9), f=abs(fract(w)-.5);
+            float on=step(.5,hash(floor(w)+seed))*step(.2,edge);
+            float shape=mix(smoothstep(.36,.3,f.x)*smoothstep(.26,.2,f.y),.26,smoothstep(.1,.36,px));
+            on=mix(on,.5,smoothstep(.16,.45,px));
+            vec3 tint=hash(id+9.)>.45?vec3(1.,.8,.52):accent;
+            glow+=tint*on*shape*(.75+.25*sin(time*2.+k*60.));
+          }
+          vec3 base=vec3(.150,.166,.182)*tone;
+          #ifdef HAZARD
+            float bar=smoothstep(.5-px,.5+px,abs(fract((p.x+p.y)*.42)-.5)*2.);
+            base=vec3(.012); glow=mix(vec3(0.),vec3(1.,.42,.06)*1.25,bar);
+          #endif
+          float inner=clamp(vRel.w,0.,1.), high=clamp(vRel.z,0.,1.);
+          #ifdef STRIP
+            // Light conduits along the walls and the lane on the floor. Their pulses run ahead.
+            float run=fract((vS-time*70.)/46.);
+            float pulse=smoothstep(.55,1.,run)+.16;
+            if(vBand>4.5&&vBand<5.5){
+              float v=abs(vP.y-floor(vP.y/1000.)*1000.-500.);
+              float line=smoothstep(.34+px,.2,v);
+              glow+=mix(accent,vec3(1.),.25)*line*pulse*2.2;
+              base*=.55;
+            }
+            if(vBand<.5){
+              float u=abs(vP.y);
+              base*=mix(.35,1.,smoothstep(1.,1.3,u));
+              glow+=accent*smoothstep(.13+px,.04,abs(u-1.15))*(.35+pulse*.9);
+              glow+=accent*smoothstep(.34+px,.2,u)*step(.62,fract(vS/9.))*pulse*1.4;
+            }
+            // Ring lights of the tunnel
+            float ring=smoothstep(1.+px,.5,abs(fract(vS/18.)-.5)*18.);
+            float wave=.35+.65*smoothstep(.6,1.,fract((vS-time*120.)/144.));
+            glow+=mix(second,accent,step(.5,fract(vS/36.)))*ring*inner*wave*2.4;
+            glow+=second*alarm*smoothstep(.2,.0,edge)*.5;
+          #endif
+          // The rim throws its shadow into the trench
+          float jag=hash(vec2(floor(vS/3.),3.))*2.4+hash(vec2(floor(vS/13.),7.))*4.;
+          float lit=smoothstep(-.3,.3,vRel.x*${(SUN.y/SUN.x).toFixed(3)}-jag-vRel.y)*(1.-inner);
+          float sun=max(dot(vN,sunDir),0.)*lit;
+          vec3 light=vec3(1.,.88,.72)*sun*3.0;
+          light+=mix(vec3(.40,.50,.62),accent,.06)*(.42+.58*max(vN.y,0.)+.12*abs(vN.z))*mix(.5,1.,high)*(1.-.45*inner);
+          light+=accent*.09*(1.-high);
+          vec3 color=base*light+glow*1.25;
+          color=mix(color,fogColor,smoothstep(fogNear,fogFar,vDepth));
+          gl_FragColor=vec4(color,1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`
+    })
+  }
+  const plain = panelMaterial('PLAIN'), hazard = panelMaterial('HAZARD')
+
+  /* Walls, floor and roof */
+
+  const QUADS = (PROFILE.length-1)*2+2, CORNERS = QUADS*PARTS*6
+  const shell = new T.BufferGeometry()
+  const data = {}
+  for(const [name,size] of [['position',3],['normal',3],['uv',2],['band',1],['rel',4]]){
+    data[name] = new T.BufferAttribute(new Float32Array(CORNERS*COUNT*size),size)
+    shell.setAttribute(name,data[name])
+  }
+  const walls = new T.Mesh(shell,panelMaterial('STRIP'))
+  walls.frustumCulled = false
+  const unit = new T.BoxGeometry(1,1,1)
+  const crate = unit.clone(), crateRel = new T.InstancedBufferAttribute(new Float32Array(BOXES*COUNT*4),4)
+  crate.setAttribute('rel',crateRel)
+  const crates = new T.InstancedMesh(crate,panelMaterial('CRATE'),BOXES*COUNT)
+  crates.frustumCulled = false
+  const pipes = new T.InstancedMesh(new T.CylinderGeometry(1,1,1,10,1,true).rotateX(Math.PI/2),metal('#59646a',.45,.6),COUNT*4)
+  pipes.frustumCulled = false
+  root.add(walls,crates,pipes)
+
+  const a = new T.Vector3(), b = new T.Vector3(), normal = new T.Vector3()
+  let corner = 0
+  function vertex(p,n,s,v,band,r){
+    data.position.setXYZ(corner,p[0],p[1],p[2])
+    data.normal.setXYZ(corner,n.x,n.y,n.z)
+    data.uv.setXY(corner,s,v)
+    data.band.setX(corner,band)
+    data.rel.setXYZW(corner++,...r)
+  }
+  // Four corners [point, s, v, rel], counter-clockwise seen from inside the trench
+  function quad(band,p,q,r,o){
+    a.set(q[0][0]-p[0][0],q[0][1]-p[0][1],q[0][2]-p[0][2])
+    b.set(o[0][0]-p[0][0],o[0][1]-p[0][1],o[0][2]-p[0][2])
+    if(a.lengthSq()<1e-6||b.lengthSq()<1e-6) b.set(r[0][0]-p[0][0]+1e-5,r[0][1]-p[0][1],r[0][2]-p[0][2])
+    normal.crossVectors(a,b).normalize()
+    for(const c of [p,q,r,p,r,o]) vertex(c[0],normal,c[1],c[2],band,c[3])
+  }
+  const cut = s => ({s,x:centre(s),y:bed(s),w:wide(s),h:rim(s)-bed(s),in:inside(s)})
+  function layShell(slice,slot){
+    corner = slot*CORNERS
+    let from = cut(slice*SLICE)
+    for(let part=1;part<=PARTS;part++){
+      const to = cut((slice+part/PARTS)*SLICE)
+      const at = (c,side,out,up,v) => [
+        [c.x+side*(c.w+out),c.y+up*c.h,-c.s],c.s,v,
+        [c.w-side*(c.w+out),c.h*(1-up),up,c.in]
+      ]
+      // Floor, with the distance from the middle as second coordinate
+      quad(0,at(from,-1,0,0,-from.w),at(from,1,0,0,from.w),at(to,1,0,0,to.w),at(to,-1,0,0,-to.w))
+      for(const side of [-1,1]){
+        let v = 0
+        for(let n=0;n<PROFILE.length-1;n++){
+          const [o0,u0] = PROFILE[n], [o1,u1] = PROFILE[n+1]
+          const length = Math.hypot(o1-o0,(u1-u0)*24)
+          // The conduit band counts from its middle.
+          const v0 = n===4?500-length/2:v, v1 = v0+length
+          const p = at(from,side,o0,u0,v0), q = at(to,side,o0,u0,v0), r = at(to,side,o1,u1,v1), o = at(from,side,o1,u1,v1)
+          if(side<0) quad(n+1,p,q,r,o)
+          else quad(n+1,p,o,r,q)
+          v += length
+        }
+      }
+      // The roof has no width outside the tunnel.
+      const lid = c => c.in>.02?1:0, l0 = lid(from), l1 = lid(to)
+      const top = (c,side,l) => at(c,side*l,1.2,.985,side*c.w)
+      quad(10,top(from,1,l0),top(from,-1,l0),top(to,-1,l1),top(to,1,l1))
+      from = to
+    }
+  }
+  // Depth of the wall surface at a share of its height
+  function face(up){
+    const n = Math.max(1,PROFILE.findIndex(p=>p[1]>=up)), [o0,u0] = PROFILE[n-1], [o1,u1] = PROFILE[n]
+    return o0+(o1-o0)*(up-u0)/Math.max(.001,u1-u0)
+  }
+  function layBoxes(slice,slot){
+    let n = slot*BOXES
+    const put = (s,u,y,w,h,l,yaw=null) => {
+      const c = cut(s), turn = -Math.atan((centre(s+1)-centre(s-1))/2)
+      place.position.set(c.x+u,c.y+y,-s)
+      place.rotation.set(0,yaw??turn,0)
+      place.scale.set(Math.max(w,.001),Math.max(h,.001),Math.max(l,.001))
+      place.updateMatrix()
+      crates.setMatrixAt(n,place.matrix)
+      crateRel.setXYZW(n++,c.w-u,c.h-y,Math.max(0,Math.min(y/c.h,1)),c.in)
+    }
+    const s0 = slice*SLICE
+    for(const side of [-1,1]) for(let i=0;i<ON_WALL;i++){
+      const seed = slice*31+i*7+(side>0?3.7:0), r = k => random(seed+k)
+      const s = s0+r(.1)*SLICE, w = wide(s), depth = rim(s)-bed(s)
+      if(i===0){
+        // Pillars give the walls a rhythm that shows the speed.
+        const big = slice%3===0
+        put(s0+5,side*(w+.3),depth*.46,big?3.2:.01,depth*.92,big?2.4:.01)
+      }else if(i<3){
+        // Conduits run through from slice to slice.
+        const up = i===1?.17:.86
+        put(s0+5,side*(w+face(up)),depth*up,i===1?1.5:1.1,i===1?1:.7,SLICE+.6)
+      }else{
+        const up = .04+r(.2)*.9, d = .5+r(.3)*2, h = .5+r(.4)**2*4.4
+        put(s,side*(w+face(up)+.6-d/2),depth*up,d+1.2,h,.9+r(.5)**2*6.5)
+      }
+    }
+    for(let i=0;i<ON_FLOOR;i++){
+      const r = k => random(slice*17+i*5+k), s = s0+r(.1)*SLICE, w = wide(s), h = .3+r(.6)**2*1.1
+      const u = (i%2?1:-1)*(2.6+r(.2)*(w-4))
+      put(s,u,h/2-.05,.8+r(.3)*3.4,h,1+r(.4)*5)
+    }
+    for(const side of [-1,1]) for(let i=0;i<ON_RIM;i++){
+      const r = k => random(slice*13+i*3+(side>0?.7:0)+k), s = s0+r(.1)*SLICE, h = 1.5+r(.2)**3*15
+      put(s,side*(wide(s)+4+r(.3)*22),rim(s)-bed(s)+h/2,2+r(.4)*4,h,2+r(.5)*5)
+    }
+    // Now and then a bridge crosses the trench above the rim.
+    const bridge = slice%13===6&&inside(s0+5)<.02&&track.bridges(s0+5)
+    put(s0+5,0,rim(s0+5)-bed(s0+5)+(bridge?1.6:0),bridge?wide(s0+5)*2+9:.01,bridge?1.9:.01,bridge?4.6:.01)
+    for(const [i,[up,r]] of [[.03,.55],[.09,.32]].entries()) for(const side of [-1,1]){
+      const s = s0+5, k = slot*4+i*2+(side>0?1:0)
+      const dx = centre(s0+SLICE)-centre(s0), dy = bed(s0+SLICE)-bed(s0)
+      place.position.set((centre(s0)+centre(s0+SLICE))/2+side*(wide(s)-.9-i*.9),bed(s)+24*up,-s)
+      place.rotation.set(Math.atan2(dy,SLICE),-Math.atan2(dx,SLICE),0)
+      place.scale.set(r,r,Math.hypot(SLICE,dx,dy)+.1)
+      place.updateMatrix()
+      pipes.setMatrixAt(k,place.matrix)
+    }
+    place.rotation.set(0,0,0)
+    place.scale.set(1,1,1)
+  }
+  const held = new Array(COUNT).fill(null)
+  function lay(s){
+    const first = Math.floor(s/SLICE)-BEHIND
+    let changed = false
+    for(let slice=first;slice<first+COUNT;slice++){
+      const slot = ((slice%COUNT)+COUNT)%COUNT
+      if(held[slot]===slice) continue
+      held[slot] = slice
+      layShell(slice,slot)
+      layBoxes(slice,slot)
+      changed = true
+    }
+    if(!changed) return
+    for(const name in data) data[name].needsUpdate = true
+    crates.instanceMatrix.needsUpdate = crateRel.needsUpdate = pipes.instanceMatrix.needsUpdate = true
+  }
+
+  /* Sky: stars, a planet with a ring, a moon and thin clouds of gas */
+
+  const heaven = new T.Mesh(new T.SphereGeometry(900,40,24),new T.ShaderMaterial({
+    side:T.BackSide,depthWrite:false,
+    uniforms:{time,sunDir:look.sunDir,accent:look.accent,fogColor:fog.fogColor,haze:{value:1}},
+    // At the greatest depth and drawn last, so only the open sky costs anything
+    vertexShader:`varying vec3 vDir;void main(){vDir=position;gl_Position=(projectionMatrix*modelViewMatrix*vec4(position,1.)).xyww;}`,
+    fragmentShader:`uniform float time, haze; uniform vec3 sunDir, accent, fogColor; varying vec3 vDir;
+      ${NOISE}
+      vec3 stars(vec3 d,float scale,float limit){
+        vec3 a=abs(d); vec2 uv; float side;
+        if(a.z>=a.x&&a.z>=a.y){uv=d.xy/a.z;side=d.z>0.?1.:2.;}
+        else if(a.x>=a.y){uv=d.zy/a.x;side=d.x>0.?3.:4.;}
+        else{uv=d.xz/a.y;side=d.y>0.?5.:6.;}
+        vec2 g=uv*scale, c=floor(g)+side*37.;
+        float bright=hash(c);
+        if(bright<limit) return vec3(0.);
+        vec2 at=vec2(hash(c+1.7),hash(c+4.1))*.7+.15;
+        float r=length(fract(g)-at), px=length(fwidth(g))*.7;
+        // Where two faces of the cube meet, the size of a pixel is unknown.
+        if(px>.6) return vec3(0.);
+        float power=(bright-limit)/(1.-limit);
+        float size=max(.03+.05*power*power,px*.8);
+        return mix(vec3(.72,.84,1.),vec3(1.,.86,.68),hash(c+8.))*smoothstep(size,0.,r)*(.35+1.6*power*power)
+          *(.8+.2*sin(time*(1.+hash(c+3.)*3.)+bright*90.));
+      }
+      void main(){
+        vec3 d=normalize(vDir);
+        float gas=clouds(d*2.6+3.), veil=clouds(d*4.6+gas*2.2)*.72+clouds(d*17.+gas*4.)*.28;
+        float band=smoothstep(.75,0.,abs(dot(d,normalize(vec3(.35,.8,.25)))-.12));
+        vec3 c=vec3(.006,.010,.016);
+        c+=mix(vec3(.02,.10,.13),vec3(.17,.07,.035),smoothstep(.35,.7,gas))*band*pow(smoothstep(.36,.78,veil),1.5)*1.35;
+        c+=stars(d,46.,.80)+stars(d,105.,.86)*.6;
+        // Planet
+        vec3 at=normalize(vec3(-.30,.335,-1.)); float R=.205;
+        float b=dot(d,at), disc=b*b-(1.-R*R);
+        vec3 tilt=normalize(vec3(.32,.88,.38));
+        float hit=9.;
+        if(b>0.&&disc>0.){
+          hit=b-sqrt(disc);
+          vec3 n=(d*hit-at)/R;
+          float lat=dot(n,tilt), light=max(dot(n,sunDir)*1.1+.06,0.);
+          float swirl=clouds(vec3(lat*9.,n.x*2.+time*.004,n.z*2.))*1.1+.25*sin(lat*26.);
+          vec3 tone=mix(vec3(.10,.30,.38),vec3(.62,.70,.62),smoothstep(.25,.95,swirl));
+          float rim=pow(1.-clamp(dot(n,-d),0.,1.),2.6);
+          c=tone*light*1.25+vec3(.25,.75,.85)*rim*(light*1.6+.05);
+        }else c+=vec3(.2,.62,.72)*.16*exp(-max(0.,acos(clamp(b,-1.,1.))-asin(R))*26.);
+        float slope=dot(d,tilt), far=dot(at,tilt)/slope;
+        if(far>0.&&far<hit){
+          vec3 q=d*far-at; float r=length(q)/R;
+          if(r>1.32&&r<2.15){
+            float lane=.35+.65*noise(vec3(r*26.,0.,0.));
+            lane*=smoothstep(1.32,1.4,r)*smoothstep(2.15,2.02,r)*(1.-.8*smoothstep(.03,.0,abs(r-1.78)));
+            float shade=1.-.85*step(dot(q,sunDir),0.)*step(length(q-sunDir*dot(q,sunDir)),R);
+            c=mix(c,vec3(.72,.66,.55)*.62*shade,lane*.72);
+          }
+        }
+        // Moon
+        vec3 low=normalize(vec3(.52,.40,-1.)); float M=.045;
+        float mb=dot(d,low), md=mb*mb-(1.-M*M);
+        if(mb>0.&&md>0.){
+          vec3 n=(d*(mb-sqrt(md))-low)/M;
+          c=vec3(.62,.56,.5)*(.6+.5*noise(n*4.))*max(dot(n,sunDir),0.)*1.3+.004;
+        }
+        c=mix(c,fogColor,haze*smoothstep(.13,-.05,d.y));
+        gl_FragColor=vec4(c,1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  }))
+  heaven.renderOrder = 10
+  heaven.frustumCulled = false
+  root.add(heaven)
+
+  /* Traffic on the walls, searchlights, lightning and steam */
+
+  const life = new T.Group()
+  root.add(life)
+  const PODS = 26
+  const pods = new T.InstancedMesh(unit,metal('#8b979d',.4,.5),PODS), podLights = new T.InstancedMesh(unit,lamp('#ffd9a0',1.6),PODS)
+  pods.frustumCulled = podLights.frustumCulled = false
+  life.add(pods,podLights)
+  function rail(s){
+    for(let i=0;i<PODS;i++){
+      const side = i%2?1:-1, span = 420, way = i%4<2?1:-1
+      const at = s-40+(((random(i)*span+way*time.value*(20+random(i+.5)*30)-s)%span)+span)%span
+      const w = wide(at), up = .6
+      place.position.set(centre(at)+side*(w-1.5),bed(at)+(rim(at)-bed(at))*up,-at)
+      place.rotation.set(0,-Math.atan((centre(at+1)-centre(at-1))/2),0)
+      place.scale.set(1.3,1.25,4.4)
+      place.updateMatrix()
+      pods.setMatrixAt(i,place.matrix)
+      place.position.x -= side*.62
+      place.scale.set(.2,.3,3.4)
+      place.updateMatrix()
+      podLights.setMatrixAt(i,place.matrix)
+    }
+    place.rotation.set(0,0,0)
+    pods.instanceMatrix.needsUpdate = podLights.instanceMatrix.needsUpdate = true
+  }
+  // At the edge of a triangle seen from the side, the values between its corners can run far beyond them.
+  const beam = new T.CylinderGeometry(9,.7,150,20,1,true).translate(0,75,0)
+  const beamMaterial = new T.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,
+    vertexShader:`varying float vUp;varying vec3 vN;varying vec3 vView;void main(){vUp=uv.y;vec4 v=modelViewMatrix*vec4(position,1.);vView=normalize(v.xyz);vN=normalize(normalMatrix*normal);gl_Position=projectionMatrix*v;}`,
+    fragmentShader:`varying float vUp;varying vec3 vN;varying vec3 vView;void main(){vec2 c=clamp(vec2(1.-vUp,abs(dot(vN,vView))),0.,1.);float a=pow(c.x,1.6)*pow(c.y,1.5)*.17;gl_FragColor=vec4(vec3(.62,.86,1.)*a,a);}`
+  })
+  const beams = Array.from({length:6},()=>{
+    const mesh = new T.Mesh(beam,beamMaterial)
+    life.add(mesh)
+    return mesh
+  })
+  const ARC = 16
+  const arcs = Array.from({length:4},(_,i)=>{
+    const group = new T.Group(), shape = new T.BufferGeometry()
+    shape.setAttribute('position',new T.BufferAttribute(new Float32Array(ARC*6),3))
+    const line = new T.LineSegments(shape,new T.LineBasicMaterial({color:new T.Color('#9fe8ff').multiplyScalar(2.6)}))
+    line.frustumCulled = false
+    const posts = [-1,1].map(()=>{
+      const post = new T.Group()
+      box(post,plain,0,5,0,1.2,10,1.2)
+      box(post,lamp('#9fe8ff',1.6),0,10.4,0,.7,.8,.7)
+      group.add(post)
+      return post
+    })
+    group.add(line)
+    life.add(group)
+    return {group,line,posts,shift:i*.9}
+  })
+  const steam = Array.from({length:18},(_,i)=>{
+    const puff = new T.Sprite(new T.SpriteMaterial({map:glow,color:'#a9bcc4',transparent:true,depthWrite:false,opacity:0}))
+    life.add(puff)
+    return {puff,phase:random(i+.3),side:i%2?1:-1}
+  })
+  const cell = (s,every,k,shift=0) => (Math.floor((s-30-shift)/every)+k)*every+shift
+  function bustle(s){
+    beams.forEach((mesh,i)=>{
+      const at = cell(s,95,i+1), side = Math.round(at/95)%2?1:-1
+      mesh.position.set(centre(at)+side*(wide(at)+9),rim(at),-at)
+      mesh.rotation.z = side*-.25+Math.sin(time.value*.5+at)*.38
+      mesh.rotation.x = -.25+Math.cos(time.value*.37+at*2)*.3
+      mesh.visible = inside(at)<.02
+    })
+    arcs.forEach(({group,line,posts,shift},i)=>{
+      const at = cell(s,130,i,65), w = wide(at)+3, y = rim(at)
+      group.visible = inside(at)<.02
+      posts[0].position.set(centre(at)-w,y,-at)
+      posts[1].position.set(centre(at)+w,y,-at)
+      const beat = (time.value*.55+shift+random(at))%1
+      line.visible = beat<.24&&!reduce.matches
+      if(!line.visible) return
+      const points = line.geometry.attributes.position, tick = Math.floor(time.value*18)
+      const at3 = k => {
+        const q = k/ARC, r = n => (random(tick*3.1+k*1.7+n+i)-.5)*Math.sin(q*Math.PI)
+        return [centre(at)-w+q*2*w,y+10.4+r(.2)*6+Math.sin(q*Math.PI)*2,-at+r(.6)*4]
+      }
+      for(let k=0;k<ARC;k++){
+        points.setXYZ(k*2,...at3(k))
+        points.setXYZ(k*2+1,...at3(k+1))
+      }
+      points.needsUpdate = true
+    })
+    steam.forEach(({puff,phase,side},i)=>{
+      const at = cell(s,34,Math.floor(i/3)+1), age = (time.value*.42+phase)%1
+      puff.position.set(centre(at)+side*(wide(at)-2-age*3),bed(at)+1+age*15,-at)
+      puff.scale.setScalar(3+age*11)
+      puff.material.opacity = .13*Math.sin(age*Math.PI)
+    })
+  }
+
+  /* Battle above the trench */
+
+  const war = new T.Group()
+  root.add(war)
+  // Flat fighters from a few triangles: paper planes against bugs
+  function wedge(points){
+    const shape = new T.BufferGeometry()
+    shape.setAttribute('position',new T.BufferAttribute(new Float32Array(points.flat()),3))
+    shape.computeVertexNormals()
+    return shape
+  }
+  const nose = [0,0,-2.6], tail = [0,.9,1.5], keel = [0,-.35,1.3], left = [-2.1,0,1.7], right = [2.1,0,1.7]
+  const dart = wedge([nose,left,tail,nose,tail,right,nose,keel,left,nose,right,keel,left,keel,tail,right,tail,keel])
+  const PAIRS = 13
+  const friends = new T.InstancedMesh(dart,metal('#dfe6e8',.5,.2),PAIRS)
+  const foes = new T.InstancedMesh(new T.IcosahedronGeometry(1.5,0).scale(1.25,.7,1.1),metal('#b04bc0',.5,.2),PAIRS)
+  const jets = new T.InstancedMesh(unit,lamp('#7ff5e2',2),PAIRS), eyes = new T.InstancedMesh(unit,lamp('#ff5a48',2),PAIRS)
+  const SHOTS = 46
+  const shots = new T.InstancedMesh(unit,new T.MeshBasicMaterial(),SHOTS)
+  const green = new T.Color('#4ee08a').multiplyScalar(2.2), red = new T.Color('#ff4d3d').multiplyScalar(2.2)
+  for(let i=0;i<SHOTS;i++) shots.setColorAt(i,i%3?green:red)
+  for(const mesh of [friends,foes,jets,eyes,shots]){ mesh.frustumCulled = false; war.add(mesh) }
+  const flashes = Array.from({length:6},()=>{
+    const flash = new T.Sprite(new T.SpriteMaterial({map:glow,color:new T.Color('#ffc27a').multiplyScalar(2),transparent:true,depthWrite:false,blending:T.AdditiveBlending}))
+    war.add(flash)
+    return flash
+  })
+  const course = (i,q,s,out) => {
+    const r = k => random(i*3.3+k), way = r(.1)>.5?1:-1
+    const far = 90+r(.2)*250+Math.sin(q*6.3+r(.4)*6)*46
+    return out.set(centre(s+far*.8)+way*(q-.5)*(190+r(.3)*170)+Math.sin(q*9)*14,
+      rim(s+60)+16+r(.5)*70+Math.sin(q*6.3*(1+r(.6)))*17,-(s+far))
+  }
+  const ahead = new T.Vector3()
+  function battle(s){
+    for(let i=0;i<PAIRS;i++){
+      const turn = 6+random(i+.8)*6, q = (time.value/turn+random(i+.9))%1
+      for(const [mesh,light,delay] of i%2?[[friends,jets,0],[foes,eyes,.055]]:[[foes,eyes,0],[friends,jets,.055]]){
+        const k = Math.max(0,q-delay)
+        course(i,k,s,place.position)
+        course(i,k+.012,s,ahead)
+        place.scale.setScalar(1.5)
+        place.up.set(Math.sin(k*9)*.6,1,0)
+        place.lookAt(place.position.x*2-ahead.x,place.position.y*2-ahead.y,place.position.z*2-ahead.z)
+        place.updateMatrix()
+        mesh.setMatrixAt(i,place.matrix)
+        place.scale.set(1.1,.5,.9)
+        place.translateZ(mesh===friends?2.6:-1.9)
+        place.updateMatrix()
+        light.setMatrixAt(i,place.matrix)
+      }
+    }
+    place.up.set(0,1,0)
+    for(let i=0;i<SHOTS;i++){
+      // Heavy guns beside the trench fire into the sky, both sides at each other.
+      const beat = 1.1+random(i+.2)*1.7, n = Math.floor(time.value/beat+random(i)), q = (time.value/beat+random(i))%1
+      const r = k => random(i*1.9+n*7.7+k), side = i%2?1:-1
+      const far = 60+r(.1)*330, x = centre(s+far)+side*(40+r(.2)*90), y = rim(s+far)
+      spot.set(-side*(.5+r(.3)*1.3),.45+r(.4)*.7,(r(.5)-.5)*1.2).normalize()
+      place.position.set(x,y,-(s+far)).addScaledVector(spot,q*260)
+      ahead.copy(place.position).add(spot)
+      place.lookAt(ahead)
+      place.scale.set(.34,.34,9)
+      place.updateMatrix()
+      shots.setMatrixAt(i,place.matrix)
+    }
+    flashes.forEach((flash,i)=>{
+      const beat = 2.3+i*.63, n = Math.floor(time.value/beat), q = time.value/beat%1
+      const far = 110+random(n+i*5)*240
+      flash.position.set(centre(s+far)+(random(n*3+i)-.5)*240,rim(s+far)+22+random(n*5+i)*70,-(s+far))
+      flash.scale.setScalar(q<.2?6+q*110:0)
+      flash.material.opacity = Math.max(0,1-q*5)
+    })
+    place.rotation.set(0,0,0)
+    for(const mesh of [friends,foes,jets,eyes,shots]) mesh.instanceMatrix.needsUpdate = true
+  }
+
+  // A freighter as long as a train station passes slowly over the trench.
+  const freighter = new T.Group()
+  {
+    const parts = []
+    const add = (x,y,z,w,h,l) => parts.push([x,y,z,w,h,l])
+    add(0,0,0,40,9,210); add(0,-6,10,26,5,170); add(0,8,40,22,8,70); add(0,14,64,30,5,16); add(0,-1,-116,26,7,24); add(0,-1,-133,14,5,14)
+    for(let i=0;i<46;i++){
+      const r = k => random(i*2.3+k+400)
+      // Containers on both flanks and below
+      add((i%2?1:-1)*(12+r(.1)*9),i%3?6+r(.2)*3:-6-r(.2)*2,-90+r(.3)*180,4+r(.4)*8,3+r(.5)*4,6+r(.6)*20)
+    }
+    const shape = unit.clone(), rel = new Float32Array(parts.length*4)
+    for(let i=0;i<parts.length;i++) rel.set([60,0,.7,0],i*4)
+    shape.setAttribute('rel',new T.InstancedBufferAttribute(rel,4))
+    const hull = new T.InstancedMesh(shape,crates.material,parts.length)
+    parts.forEach(([x,y,z,w,h,l],i)=>{
+      place.position.set(x,y,z)
+      place.scale.set(w,h,l)
+      place.updateMatrix()
+      hull.setMatrixAt(i,place.matrix)
+    })
+    place.scale.set(1,1,1)
+    hull.frustumCulled = false
+    freighter.add(hull)
+    for(const x of [-13,0,13]) box(freighter,lamp('#7fd8ff',2.4),x,0,105.6,8,5,.6)
+    for(const x of [-9,9]) for(let z=-90;z<90;z+=20) box(freighter,lamp('#ffd9a0',1.7),x,-8.7,z,1,.3,5)
+    freighter.scale.setScalar(.8)
+    war.add(freighter)
+  }
+  let voyage = 13
+  function sail(dt,s){
+    voyage = (voyage+dt)%44
+    const far = -150+voyage*24
+    freighter.visible = voyage<30&&inside(s)<.5
+    freighter.position.set(centre(s+Math.max(0,far*.5))+Math.sin(voyage*.12)*16-8,rim(s+Math.max(0,far))+27,-(s+far))
+    freighter.rotation.set(0,.07,.03)
+  }
+
+  /* Colours change from one part of the level to the next */
+
+  const ZONES = {
+    steel:['#3fe0cf','#ff9a3d','#111a23',90,470],
+    amber:['#ffab45','#ff6b3d','#24160e',80,430],
+    ice:['#6fc3ff','#c6b8fb','#0d1830',90,470],
+    toxic:['#8be35a','#3fe0cf','#0e1d14',80,430],
+    tunnel:['#4fd6ff','#ff4fa0','#070b12',60,330],
+    core:['#4ee08a','#ffd873','#0a1c18',110,560],
+    space:['#3fe0cf','#ff9a3d','#04070b',900,1600]
+  }
+  const mood = {name:'steel',accent:new T.Color(),second:new T.Color(),fog:new T.Color(),near:0,far:0}
+  function zone(name,now){
+    if(mood.name!==name||now){
+      const [accent,second,haze,near,far] = ZONES[name]
+      mood.name = name
+      mood.accent.set(accent); mood.second.set(second); mood.fog.set(haze)
+      Object.assign(mood,{near,far})
+    }
+    if(now) blend(1)
+  }
+  function blend(q){
+    look.accent.value.lerp(mood.accent,q)
+    look.second.value.lerp(mood.second,q)
+    fog.fogColor.value.lerp(mood.fog,q)
+    fog.fogNear.value += (mood.near-fog.fogNear.value)*q
+    fog.fogFar.value += (mood.far-fog.fogFar.value)*q
+  }
+
+  /* The Monolith from outside: one solid block that turns into a cluster of many nodes */
+
+  const EDGE = 8, NODES = EDGE**3, NODE = 10
+  const monolith = new T.Group()
+  monolith.visible = false
+  const nodes = (()=>{
+    const shape = unit.clone(), rel = new Float32Array(NODES*4)
+    for(let i=0;i<NODES;i++) rel.set([60,0,.8,0],i*4)
+    shape.setAttribute('rel',new T.InstancedBufferAttribute(rel,4))
+    return new T.InstancedMesh(shape,crates.material,NODES)
+  })()
+  const leds = new T.InstancedMesh(unit,lamp('#4ee08a',2.2),NODES)
+  nodes.frustumCulled = leds.frustumCulled = false
+  const groove = new T.Group()
+  box(groove,lamp('#3fe0cf',2),0,4,NODE*EDGE/2+.05,NODE*EDGE+.2,.9,.4)
+  box(groove,lamp('#3fe0cf',2),NODE*EDGE/2+.05,4,0,.4,.9,NODE*EDGE+.2)
+  box(groove,lamp('#ff9a3d',2.4),12,4,NODE*EDGE/2+.3,3,3,.4)
+  const blastRing = new T.Mesh(new T.RingGeometry(.86,1,90),new T.MeshBasicMaterial({color:new T.Color('#bff8ff').multiplyScalar(2),transparent:true,side:T.DoubleSide,depthWrite:false,blending:T.AdditiveBlending}))
+  const blastLight = new T.Sprite(new T.SpriteMaterial({map:glow,color:new T.Color('#fff2d8').multiplyScalar(3),transparent:true,depthWrite:false,blending:T.AdditiveBlending}))
+  blastRing.rotation.x = -1.2
+  monolith.add(nodes,leds,groove,blastRing,blastLight)
+  scene.add(monolith)
+  /** t < 0: still in one piece. From 0 on it bursts and its parts line up as a cluster. */
+  function burstMonolith(t){
+    const fly = t<=0?0:1-Math.exp(-t*2.1), sort = smooth((t-1.5)/2.1)
+    for(let i=0;i<NODES;i++){
+      const x = i%EDGE-3.5, y = Math.floor(i/EDGE)%EDGE-3.5, z = Math.floor(i/EDGE/EDGE)-3.5, r = k => random(i*1.7+k)-.5
+      const reach = 1+fly*(1.5+r(.1)*1.6)
+      place.position.set((x*reach+r(.2)*fly*5)*NODE,(y*reach+r(.3)*fly*5)*NODE,(z*reach+r(.4)*fly*5)*NODE)
+      place.position.lerp(spot.set(x*NODE*1.5,y*NODE*1.5,z*NODE*1.5),sort)
+      const wild = Math.max(0,t)*(1-sort)
+      place.rotation.set(r(.5)*wild*3,r(.6)*wild*3,r(.7)*wild*3)
+      place.scale.setScalar(NODE*(1-.24*Math.min(1,fly*1.4)))
+      place.updateMatrix()
+      nodes.setMatrixAt(i,place.matrix)
+      // The nodes report ready one after the other.
+      const ready = t>3.1+(x+y*.6+7)*.09?1:0
+      place.translateZ(NODE*.39)
+      place.scale.set(NODE*.5*ready,NODE*.07*ready,.3*ready)
+      place.updateMatrix()
+      leds.setMatrixAt(i,place.matrix)
+    }
+    place.rotation.set(0,0,0)
+    place.scale.set(1,1,1)
+    nodes.instanceMatrix.needsUpdate = leds.instanceMatrix.needsUpdate = true
+    groove.visible = t<.12
+    blastRing.visible = blastLight.visible = t>0&&t<1.7
+    blastRing.scale.setScalar(20+Math.max(0,t)*190)
+    blastRing.material.opacity = Math.max(0,1-t/1.6)
+    blastLight.scale.setScalar(t>0?120+t*260:0)
+    blastLight.material.opacity = Math.max(0,1-t/.9)
+    monolith.rotation.y = -.55+Math.max(t,-8)*.05
+    monolith.rotation.x = .16
+  }
+
+  return {
+    plain,hazard,burstMonolith,zone,SUN,
+    // Whether the trench can be seen, and not the Monolith from outside
+    get open(){return root.visible&&walls.visible},
+    show(on){
+      root.visible = on
+      held.fill(null)
+    },
+    // The path has changed.
+    relay(){ held.fill(null) },
+    space(on){
+      for(const part of [walls,crates,pipes,life,war]) part.visible = !on
+      monolith.visible = on
+      heaven.material.uniforms.haze.value = on?0:1
+    },
+    animate(dt,s){
+      blend(1-Math.exp(-dt*1.6))
+      heaven.position.copy(lens.position)
+      if(!walls.visible) return
+      lay(s)
+      rail(s)
+      bustle(s)
+      battle(s)
+      sail(dt,s)
+    },
+    freighterNow(){ voyage = 4 }
+  }
+}

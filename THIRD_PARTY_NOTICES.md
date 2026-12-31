@@ -11,4 +11,8 @@ Font License 1.1. The license text is in licenses/SofiaSans.txt. Addresses,
 ports and code are set in Red Hat Mono under the same license, see
 licenses/RedHatMono.txt.
 
+The walkthrough in NutaFlow 3D bundles parts of three.js 0.188.0 under the MIT
+License, see licenses/three.txt. packaging/three/entry.js shows how the file
+is built.
+
 NutaLLM desktop integration includes the NutaLLM agent source from Martin Lause’s local NutaLLM project. Model weights and deployment credentials are not included.
