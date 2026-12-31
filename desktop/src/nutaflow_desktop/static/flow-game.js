@@ -523,7 +523,7 @@ export function createGame(page){
     bow.position.y = .92
     body.add(bow)
   }
-  const KNOTS = 9, scarf = Array.from({length:KNOTS},()=>new T.Vector3()), clothShape = new T.BufferGeometry(), clothAt = new Float32Array(KNOTS*6)
+  const KNOTS = 8, scarf = Array.from({length:KNOTS},()=>new T.Vector3()), clothShape = new T.BufferGeometry(), clothAt = new Float32Array(KNOTS*6)
   clothShape.setAttribute('position',new T.BufferAttribute(clothAt,3))
   clothShape.setAttribute('normal',new T.BufferAttribute(new Float32Array(KNOTS*6).map((_,i)=>i%3===1?1:0),3))
   clothShape.setIndex(Array.from({length:KNOTS-1},(_,i)=>[i*2,i*2+1,i*2+2,i*2+1,i*2+3,i*2+2]).flat())
@@ -541,12 +541,13 @@ export function createGame(page){
     const t_ = time.value
     for(let i=1;i<KNOTS;i++){
       const p = scarf[i], q = scarf[i-1]
-      p.y -= dt*1.5; p.x += Math.sin(t_*7+i*.8)*dt*.35+s*dt*.5; p.z += c*dt*.5; p.y += Math.cos(t_*8.3+i)*dt*.5
+      p.y -= dt*.9; p.x += Math.sin(t_*7+i*.8)*dt*.35+s*dt*.5; p.z += c*dt*.5; p.y += Math.cos(t_*8.3+i)*dt*.5
       const dx = p.x-q.x, dy = p.y-q.y, dz = p.z-q.z, l = Math.hypot(dx,dy,dz)||1
-      p.set(q.x+dx/l*.15,Math.max(q.y+dy/l*.15,hero.position.y+.1),q.z+dz/l*.15)
+      p.set(q.x+dx/l*.12,Math.max(q.y+dy/l*.12,hero.position.y+.1),q.z+dz/l*.12)
     }
     for(let i=0;i<KNOTS;i++) for(const k of [0,1]){
-      const w = (k?1:-1)*(.13-.004*i), n = (i*2+k)*3
+      // It flutters from side to side, more towards its end.
+      const w = (k?1:-1)*(.12-.009*i)+Math.sin(t_*9-i*.95)*.032*i, n = (i*2+k)*3
       clothAt[n] = scarf[i].x+c*w; clothAt[n+1] = scarf[i].y+(k?.03:-.03); clothAt[n+2] = scarf[i].z-s*w
     }
     clothShape.attributes.position.needsUpdate = true

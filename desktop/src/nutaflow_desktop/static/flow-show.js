@@ -180,14 +180,15 @@ export function createShow({scene,city}){
   /* Waves of light along the ground */
 
   const waves = Array.from({length:WAVES},()=>{
-    const tone = {value:new T.Color()}, age = {value:1}
+    const tone = {value:new T.Color()}, age = {value:1}, wide = {value:.16}
     const mesh = add(new T.Mesh(new T.PlaneGeometry(2,2).rotateX(-Math.PI/2),glowing('varying vec2 vAt;void main(){vAt=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      `uniform vec3 tone;uniform float age;varying vec2 vAt;
-       void main(){float r=length(vAt);if(r>1.) discard;float front=smoothstep(age-.16,age,r)*smoothstep(age+.02,age,r);
-         gl_FragColor=vec4(tone*(front*1.9+.035*step(r,age))*(1.-age)*1.3,1.);}`,{tone,age})))
+      `uniform vec3 tone;uniform float age,wide;varying vec2 vAt;
+       // Close to the camera it fades, so that it never floods the picture.
+       void main(){float r=length(vAt);if(r>1.) discard;float front=smoothstep(age-wide,age,r)*smoothstep(age+.02,age,r);
+         gl_FragColor=vec4(tone*(front*1.9+.035*step(r,age))*(1.-age)*smoothstep(3.,16.,1./gl_FragCoord.w),1.);}`,{tone,age,wide})))
     mesh.visible = false
     mesh.renderOrder = 2
-    return {mesh,tone,age,life:0,all:1}
+    return {mesh,tone,age,wide,life:0,all:1}
   })
   /** A ring that runs over the ground: place, reach in metres, seconds. */
   function wave(x,y,z,color,reach=26,seconds=.9){
@@ -195,6 +196,7 @@ export function createShow({scene,city}){
     w.life = w.all = seconds
     w.tone.value.set(color)
     w.mesh.position.set(x,y+.14,z)
+    w.wide.value = Math.min(.16,3/reach)
     w.mesh.scale.setScalar(reach)
   }
 
