@@ -169,6 +169,7 @@ body.walk footer,body.walk #detail{display:block}
 <link rel="stylesheet" href="/stack-shell.css">
 <link rel="stylesheet" href="flow-game.css">
 <link rel="stylesheet" href="flow-drive.css">
+<link rel="stylesheet" href="flow-levels.css">
 </head>
 <body>
 <div id="products" role="group"></div>
@@ -1889,13 +1890,14 @@ async function enterCity(){
     document.body.classList.remove('loading')
     cityButton()
     drawSoundButton()
-    canvas.focus({preventScroll:true})
+    if(!city?.chooser.open)canvas.focus({preventScroll:true})
   }
 }
 /** Back to the walkthrough. An order from the result opens its rule there. */
 function leaveCity(order){
   if(!city||tour!==city)return
-  if(city.mission)city.leave()
+  city.chooser.hide()
+  if(city.mission)city.leave(true)
   city.stop()
   tour=walkGame
   if(city.soundOn!==walkGame.soundOn)walkGame.toggleSound()

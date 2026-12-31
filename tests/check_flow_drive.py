@@ -121,6 +121,10 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
       let n=23757
       Math.random=()=>(n=n*16807%2147483647)/2147483647
     }""")
+    # The city opens with its five shifts. Behind them it waits for a free ride.
+    expect(frame.locator('.level')).to_have_count(5)
+    frame.locator('.levels').get_by_role('button',name='Frei fahren').click()
+    expect(frame.locator('.levels')).to_be_hidden()
     # Free ride: every firewall opens, and Ziggy explains it. Over the ramp, straight on and through the underpass.
     heights=scene.evaluate("""()=>[0,1,2].map(k=>{
       const {gate}=tour.stops[k],s=Math.sin(gate.h),c=Math.cos(gate.h),[x,z]=tour.roads.beside(gate,-40,(k-1)*11)
@@ -174,7 +178,13 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
 
     # The orders: an opening that any key skips, then three gates with one allowed port.
     frame.locator('#driveStart').click()
+    expect(frame.locator('.level')).to_have_count(5)
+    frame.locator('.level[data-level=blackout]').click()
+    expect(frame.locator('.levels')).to_be_hidden()
+    expect(frame.locator('#driveTitle h2')).to_have_text('Blackout')
     expect(frame.locator('#driveTitle')).to_be_visible()
+    # In a blackout only the firewalls that are done give light.
+    assert scene.evaluate("()=>[tour.city.mood.grid,tour.lights.cells.value.some(c=>c.goal)].join()")=='1,false'
     scene.press('x')
     expect(frame.locator('#driveTitle')).to_be_hidden()
     expect(frame.locator('#driveWagons div')).to_have_count(3)
@@ -325,6 +335,21 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     expect(frame.locator('#drivePanel h2')).to_have_text('Alle Pakete zugestellt')
     expect(frame.locator('#drivePanel li')).to_have_count(6)
     expect(frame.locator('.drive-rank')).to_have_text(re.compile('^[SAB]$'))
+    assert scene.evaluate("()=>tour.lights.cells.value.filter(c=>c.goal).length")==6
+    # The stars stay with their shift.
+    frame.locator('#drivePanel').get_by_role('button',name='Schichten').click()
+    expect(frame.locator('.level[data-level=blackout] .on')).to_have_count(frame.locator('#drivePanel .on').count())
+    expect(frame.locator('.level[data-level=night] .on')).to_have_count(0)
+    # Every shift has its own weather. Snow gives less grip, and the way can be driven all the same.
+    frame.locator('.level[data-level=snow]').click()
+    scene.press('x')
+    assert scene.evaluate("()=>[tour.city.grip<.7,tour.city.flakes.visible,tour.city.rain.visible].join()")=='true,true,false'
+    assert scene.evaluate("()=>tour.mission.orders.filter(o=>/AHV/.test(rows.find(r=>endpoint(r,'Source').id===o.link.a.id&&endpoint(r,'Destination').id===o.link.b.id&&channels(r).includes(o.answer)).Product)).length")>=4
+    result=ride(300)
+    print(result)
+    assert result['phase']=='finale' and result['first']==5, result
+    scene.evaluate("()=>go(11)")
+    expect(frame.locator('#drivePanel').get_by_role('button',name='Weiter: Blackout')).to_be_visible()
     # The choice of the picture quality reaches the city.
     button=frame.locator('#quality')
     expect(button).to_contain_text('Auto')
@@ -340,7 +365,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     page.set_viewport_size({'width':1366,'height':890})
     # The fifth DENY turns the car into scrap.
     result=scene.evaluate("""()=>{
-      tour.startMission()
+      tour.startMission('blackout')
       tour.mission.shields=1
       return tour.mission.phase
     }""")
@@ -361,7 +386,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     scene.evaluate("()=>{tour.frame=()=>{}}")
     frame.locator('#driveMode').click()
     expect(frame.locator('body')).to_have_class(re.compile(r'\bdrive\b'))
-    frame.locator('#driveStart').click()
+    frame.locator('.level').first.click()
     scene.evaluate("()=>{$('query').value='443';filter()}")
     expect(frame.locator('body')).not_to_have_class(re.compile(r'\bmission\b'))
     scene.press('Escape')

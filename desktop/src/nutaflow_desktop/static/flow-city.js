@@ -19,7 +19,32 @@ export const lights = {
   // Per place: distance to the edge of the street, place across it, light of lanterns, distance to a junction
   plan:{value:null},
   // Per place: metres along the street, openings, land, light of neon signs
-  soil:{value:null}
+  soil:{value:null},
+  // The mood of a level: light from the sky, haze, clouds, what is switched on, and what falls from above
+  sunCol:{value:new T.Color()},skyAmb:{value:new T.Color()},hazeLow:{value:new T.Color()},hazeHigh:{value:new T.Color()},
+  skyTop:{value:new T.Color()},skyLow:{value:new T.Color()},cloudCol:{value:new T.Color()},halo:{value:new T.Color()},
+  dense:{value:1},cover:{value:0},orb:{value:0},lampOn:{value:1},neonOn:{value:1},rooms:{value:1},shaft:{value:1},
+  snow:{value:0},canyon:{value:0},
+  // During a blackout the power comes back in circles: x, z, reach
+  grid:{value:0},cells:{value:Array.from({length:6},()=>new T.Vector3())}
+}
+/** What the levels look like. Colours above 1 are what the bloom picks up. `scene` is the light for cars and iron. */
+export const MOODS = {
+  night:{sun:['#aec8f9',1],from:[-.5,.42,-.76],sky:['#6f84a6',1],low:['#56473e',1],high:['#293546',1],top:['#1d2638',1],rim:['#4d4542',1],cloud:['#595250',1],halo:['#899cb4',1],
+    dense:1,cover:0,orb:0,lamps:1,neon:1,rooms:1,shaft:1,wet:1,rain:1,snow:0,canyon:0,storm:18,beam:1,exposure:1.15,
+    scene:{hemi:['#8fa6d0','#2a1d12',.8],moon:['#9db8ff',1.1],env:1,fog:'#12100f'},grade:[[.93,1,1.1],[1.06,1,.92],1]},
+  fog:{sun:['#9fc3c0',.5],from:[.3,.7,-.5],sky:['#6d8f94',1],low:['#5d7470',1],high:['#50666c',1],top:['#2f4147',1],rim:['#5d706f',1],cloud:['#40555a',1],halo:['#9ab0a8',.5],
+    dense:4.6,cover:.5,orb:0,lamps:1.25,neon:1.2,rooms:.8,shaft:2.6,wet:.8,rain:0,snow:0,canyon:0,storm:0,beam:1.1,exposure:1.2,
+    scene:{hemi:['#8fb0b4','#2c3630',1],moon:['#a9cfd0',.6],env:.8,fog:'#3b4d4e'},grade:[[.92,1.04,1.04],[1.05,1.01,.9],.9]},
+  gold:{sun:['#ffb067',4.6],from:[-.74,.2,-.64],sky:['#a79fc4',1.5],low:['#dd9c70',1],high:['#a58ba6',1],top:['#54669f',1],rim:['#f7ab6c',1],cloud:['#ff9d86',1],halo:['#ffb562',1.6],
+    dense:.85,cover:-.1,orb:1,lamps:.55,neon:.75,rooms:.8,shaft:.3,wet:.16,rain:0,snow:0,canyon:1,storm:0,beam:.3,exposure:1.02,
+    scene:{hemi:['#c3b6d8','#6a4a3a',1.5],moon:['#ffb877',3.2],env:1.7,fog:'#8a6a66'},grade:[[.98,.98,1.07],[1.07,1.,.9],1.08]},
+  snow:{sun:['#b5cdf5',1.35],from:[.42,.6,-.68],sky:['#8fa9cf',1.25],low:['#7d8ba3',1],high:['#5f7190',1],top:['#33435d',1],rim:['#76869f',1],cloud:['#6d7d99',1],halo:['#c2d3ee',.7],
+    dense:2.1,cover:.35,orb:0,lamps:1.1,neon:1,rooms:1.35,shaft:1.6,wet:.42,rain:0,snow:1,canyon:0,storm:0,beam:.9,exposure:1.06,
+    scene:{hemi:['#b9cdf0','#66748c',1.25],moon:['#cfe0ff',1.3],env:1.1,fog:'#4a5870'},grade:[[.94,1,1.09],[1.04,1,.95],.96]},
+  blackout:{sun:['#8c8fd8',.55],from:[-.5,.42,-.76],sky:['#5a5c86',.72],low:['#4a2630',1],high:['#2a2036',1],top:['#1a1626',1],rim:['#5e2a2f',1],cloud:['#6b3440',1],halo:['#a05058',.8],
+    dense:1.15,cover:.16,orb:0,lamps:.03,neon:.05,rooms:.05,shaft:1,wet:1,rain:.7,snow:0,canyon:0,storm:5,beam:1.35,exposure:1.2,grid:1,
+    scene:{hemi:['#7f80b4','#2a1216',.6],moon:['#9a9cf0',.75],env:.55,fog:'#150d12'},grade:[[1.02,.96,1.1],[1.08,.98,.92],1.05]}
 }
 const NOISE = `
   float hash(vec2 p){p=fract(p*vec2(.1031,.1130));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x*57.31);}
@@ -27,14 +52,29 @@ const NOISE = `
     return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
   float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*noise(p);p=p*2.03+17.;a*=.5;}return s;}`
 export const LIGHTS = `${NOISE}
-  uniform float time,flash,power,beam,wet; uniform vec3 carPos,carDir,glow,sirenColor,moon; uniform vec4 siren;
+  uniform float time,flash,power,beam,wet,dense,cover,orb,lampOn,neonOn,rooms,shaft,snow,canyon,grid; uniform vec3 carPos,carDir,glow,sirenColor,moon; uniform vec4 siren;
+  uniform vec3 sunCol,skyAmb,hazeLow,hazeHigh,skyTop,skyLow,cloudCol,halo; uniform vec3 cells[6];
   uniform sampler2D plan,soil;
   vec2 spot(vec3 w){return w.xz/920.+.5;}
+  // How much of the power is on. After a blackout it comes back around every firewall that has opened.
+  float live(vec3 w,float on){
+    if(grid<.5) return on;
+    float back=0.;
+    for(int i=0;i<6;i++){float d=distance(w.xz,cells[i].xy);back=max(back,smoothstep(cells[i].z,cells[i].z*.8,d)*step(1.,cells[i].z)*(1.+1.6*smoothstep(26.,0.,cells[i].z-d)));}
+    return max(on,back);
+  }
+  // A low sun only reaches the upper floors, and the streets that lie in its direction.
+  float sunlit(vec3 w){
+    if(canyon<.5) return 1.;
+    vec2 way=normalize(moon.xz);float along=dot(w.xz,way),line=dot(w.xz,vec2(-way.y,way.x));
+    float gap=smoothstep(.5,.6,noise(vec2(line*.045,along*.006)))*smoothstep(-2.,-1.,w.y);
+    return max(smoothstep(9.,34.,w.y+9.*noise(vec2(line*.09,3.))-along*.0),gap*.9);
+  }
   vec3 lamps(vec3 w,vec3 n){
     vec2 at=spot(w);float up=max(w.y-6.,0.),low=step(-1.5,w.y);
     float l=texture2D(plan,at).b,s=texture2D(soil,at).a;
     vec3 sign_=s>0.?vec3(1.,.16,.42)*s:vec3(.08,.62,1.)*-s;
-    return (vec3(1.,.56,.23)*l/(1.+up*up*.035)+sign_/(1.+up*up*.012))*(.55+.45*max(n.y,0.))*low;
+    return (vec3(1.,.56,.23)*l/(1.+up*up*.035)*live(w,lampOn)+sign_/(1.+up*up*.012)*live(w,neonOn))*(.55+.45*max(n.y,0.))*low;
   }
   vec3 carLights(vec3 w,vec3 n){
     vec3 d=w-carPos;float r=length(d);vec3 v=d/max(r,.01);
@@ -46,8 +86,10 @@ export const LIGHTS = `${NOISE}
   }
   vec3 haze(vec3 c,vec3 w){
     float d=distance(w,cameraPosition),low=exp(-max(w.y,0.)/60.);
-    float f=1.-exp(-pow(d*.0031,1.3)*(.3+.85*low));
-    vec3 h=mix(vec3(.022,.036,.062),vec3(.092,.064,.048),low*.75)*(1.+flash*2.5);
+    float f=1.-exp(-pow(d*.0031*dense,1.3)*(.3+.85*low));
+    vec3 h=mix(hazeHigh,hazeLow,low*.75)*(1.+flash*2.5);
+    // Towards the sun the haze itself shines.
+    h+=halo*orb*.55*pow(max(dot((w-cameraPosition)/max(d,.01),moon),0.),7.);
     return mix(c,h,f);
   }`
 export const END = `
@@ -76,6 +118,8 @@ function facadeMaterial(){
         float upright=step(abs(n.y),.5);
         if(kind==3.) c=vec3(.05,.055,.065);
         if(kind==5.) c=vec3(.045,.06,.075)*(.7+.6*step(.5,fract(p.y*1.4)));
+        float white=snow*smoothstep(.22,.5,n.y+.35*(noise(vWorld.xz*.9+vWorld.y*.3)-.5));
+        c=mix(c,vec3(.55,.6,.7),white*.92);
         if(upright>.5&&kind!=3.&&kind<5.){
           // Courses of stone, and soot that the rain has washed down
           float close=smoothstep(60.,15.,distance(vWorld,cameraPosition)),row=floor(p.y/.9);
@@ -101,7 +145,7 @@ function facadeMaterial(){
           }
           float bars=kind==2.?1.:smoothstep(.012,.03,fx)*smoothstep(.02,.035,abs(fy-.36))*smoothstep(.02,.035,abs(fy-.6));
           float chance=shop?.62:kind==2.?.24:.27;
-          float who=hash(id),on=step(who,chance+power*.6)*step(.03,hash(id+floor(time*.12+who*9.)));
+          float who=hash(id),there=live(vWorld,rooms),on=step(who,chance*min(1.4,rooms+grid)+power*.6)*step(.03,hash(id+floor(time*.12+who*9.)))*(grid>.5?min(there,1.6):1.);
           float tone=hash(id+9.);
           vec3 lampC=tone<.7?vec3(1.,.55,.2):tone<.88?vec3(1.,.8,.52):vec3(.4,.8,.95);
           // A room behind the pane: a bright ceiling lamp, furniture in front of the light, now and then a curtain
@@ -109,18 +153,20 @@ function facadeMaterial(){
           float things=smoothstep(.35,.6,noise(room*vec2(1.6,.9))+fy*.55-.12)*.75+.25;
           float curtain=mix(1.,.45+.3*step(.5,fract(fract(u)*17.)),step(.72,hash(id+2.))*smoothstep(.09,.13,fx));
           vec3 inside=lampC*(.3+.9*hash(id+5.))*(.3+1.1*exp(-4.*length(vec2(fx*1.4,fy-.62))))*things*curtain*(shop?1.9:1.45);
-          vec3 glass=vec3(.012,.018,.03)+flash*.12;
+          // The pane mirrors the sky, and a low sun flashes in it.
+          vec3 view=normalize(vWorld-cameraPosition),back=reflect(view,normalize(n+(hash(id+4.)-.5)*.05));
+          vec3 glass=vec3(.012,.018,.03)+flash*.12+mix(skyLow,skyTop,clamp(back.y*2.,0.,1.))*(.06+.5*pow(1.-abs(dot(view,n)),3.))+sunCol*orb*.35*pow(max(dot(back,moon),0.),40.)*sunlit(vWorld);
           vec3 near=mix(c,mix(glass,vec3(0.),0.),open);
           c=mix(near,c*.6,smoothstep(.3,.8,blur));
           vec3 lit=inside*on*open*mix(.25,1.,bars);
-          vec3 mean=lampC*.17*(chance+power*.6);
+          vec3 mean=lampC*.17*(chance*there+power*.6);
           light=mix(lit,mean*step(.35,hash(floor(id*.34))),smoothstep(.3,.8,blur));
         }
-        vec3 sky=vec3(.16,.23,.38)*(.55+.45*n.y);
-        vec3 l=sky+vec3(.42,.58,.95)*max(dot(n,moon),0.)*.9+flash*vec3(.75,.85,1.05)*(.4+.6*max(n.y,0.));
+        vec3 sky=skyAmb*(.55+.45*n.y);
+        vec3 l=sky+sunCol*max(dot(n,moon),0.)*.9*sunlit(vWorld)+flash*vec3(.75,.85,1.05)*(.4+.6*max(n.y,0.));
         l+=lamps(vWorld,n)*3.6;
         // The glow of the streets climbs the walls.
-        l+=vec3(.55,.3,.15)*exp(-max(vWorld.y,0.)/18.)*.55*smoothstep(-26.,0.,texture2D(plan,spot(vWorld)).r);
+        l+=vec3(.55,.3,.15)*exp(-max(vWorld.y,0.)/18.)*.55*smoothstep(-26.,0.,texture2D(plan,spot(vWorld)).r)*min(1.,live(vWorld,lampOn));
         l+=carLights(vWorld,n);
         c=c*l+light;
         gl_FragColor=vec4(haze(c,vWorld),1.);${END}
@@ -167,23 +213,34 @@ function groundMaterial(mirror,matrix){
           vec2 id=floor(w/31.),mh=(fract(w/31.)-.5)*31.-(vec2(hash(id),hash(id+7.))-.5)*16.;
           c=mix(c,vec3(.02),smoothstep(.56,.53,length(mh))*step(1.5,edge));
         }
-        float pool=smoothstep(.5,.63,fbm(w*.13+4.)+.12*fbm(w*.9))*(road<.5?1.:.55);
+        float pool=smoothstep(.5,.63,fbm(w*.13+4.)+.12*fbm(w*.9))*(road<.5?1.:.55)*smoothstep(.2,.7,wet);
+        // Snow lies on the pavement, and on the street where no wheels run.
+        float deep=0.;
+        if(snow>0.){
+          float off=abs(p.g),wide=off+edge,rut=min(abs(abs(off-wide*.3)-.85),abs(abs(off-wide*.72)-.85));
+          float bare=(1.-smoothstep(.25,.75,rut+.35*(noise(w*.8)-.5)))*step(4.,rest)+smoothstep(4.5,1.,rest)*.75;
+          deep=snow*(road>.5?.97:clamp(1.-bare*.94,0.,1.)*(.68+.32*smoothstep(.3,.6,fbm(w*.21))));
+          c=mix(c,vec3(.6,.65,.74)*(.86+.2*noise(w*3.))*(road>.5?1.:.86),deep);
+          pool*=1.-deep;
+        }
         vec3 n=vec3(0.,1.,0.);
         vec2 wave=(vec2(noise(w*5.+3.),noise(w*5.+31.))-.5)*mix(.05,.008,pool);
         float close=smoothstep(45.,8.,dist);
-        wave+=(drops(w*1.7)+drops(w*2.9+5.))*.035*close*(.35+pool);
+        if(wet>.6) wave+=(drops(w*1.7)+drops(w*2.9+5.))*.035*close*(.35+pool);
         if(land<.5&&edge<0.){
           c=vec3(.006,.012,.018);
           vec2 q=w*.09;wave=(vec2(fbm(q+time*.16),fbm(q*1.3-time*.13+9.))-.5)*.2+(vec2(noise(w*.7+time),noise(w*.8-time))-.5)*.05;pool=1.;
+          // Ice drifts on the river.
+          deep=snow*smoothstep(.5,.54,noise(w*.22+vec2(time*.05,0.))*.7+noise(w*.6)*.3);c=mix(c,vec3(.5,.56,.66),deep);pool*=1.-deep;
         }
         vec3 eye=normalize(cameraPosition-vWorld);
         float graze=pow(1.-max(eye.y,0.),4.);
-        float shine=(mix(.13,.34,pool)+mix(.5,.62,pool)*graze)*wet;
+        float shine=(mix(.13,.34,pool)+mix(.5,.62,pool)*graze)*(land<.5&&edge<0.?1.:wet)*(1.-deep*.94);
         if(road>.5) shine*=.6;
-        vec3 l=vec3(.16,.23,.38)+vec3(.42,.58,.95)*.35+flash*vec3(.6,.7,.9);
+        vec3 l=skyAmb+sunCol*(canyon>.5?max(moon.y,.3)*1.5*sunlit(vWorld):.35)+flash*vec3(.6,.7,.9);
         l+=lamps(vWorld,n)*4.4+carLights(vWorld,n);
         c*=l*mix(1.,.45,pool);
-        vec3 r=vec3(.02,.028,.045);
+        vec3 r=mix(skyLow,skyTop,.6);
         if(mirrored>.5){
           vec2 uv=vMirror.xy/vMirror.w;
           float rough=mix(.05,.008,pool)*clamp(18./dist,.25,1.);
@@ -231,13 +288,18 @@ function roadMaterial(){
           }
         }
         if(what==1.) c*=.6+.4*smoothstep(0.,.06,fract(vWorld.y*.9));
-        vec3 l=vec3(.16,.23,.38)*(.6+.4*n.y)*(1.-deep)+vec3(.42,.58,.95)*max(dot(n,moon),0.)*.7*(1.-deep)+flash*vec3(.6,.7,.9)*(1.-deep)*max(n.y,0.);
+        // Snow on the bridges, with two ruts in every lane
+        if(snow>0.&&deep<1.&&n.y>.4){
+          float off=abs(side),rut=min(abs(abs(off-wide*.3)-.85),abs(abs(off-wide*.72)-.85)),free_=what==0.?1.-smoothstep(.25,.75,rut+.35*(noise(w*.8)-.5)):0.;
+          c=mix(c,vec3(.58,.63,.72),snow*(1.-deep)*(what==5.?.35:what==0.?.85-.8*free_:.95));
+        }
+        vec3 l=skyAmb*(.6+.4*n.y)*(1.-deep)+sunCol*max(dot(n,moon),0.)*.7*(1.-deep)*sunlit(vWorld)+flash*vec3(.6,.7,.9)*(1.-deep)*max(n.y,0.);
         l+=lamps(vWorld,n)*2.2+carLights(vWorld,n);
         if(what==0.&&wide>4.&&vWorld.y>.3){
           // Lanterns stand on both sides in turn.
           float m=mod(run-14.,56.)-28.,m2=mod(run+14.,56.)-28.;
           vec2 a=vec2(side-wide+1.5,m),b=vec2(side+wide-1.5,m2);
-          l+=vec3(1.,.56,.23)*(1./(1.+dot(a,a)*.02)+1./(1.+dot(b,b)*.02))*3.*smoothstep(1.,5.,vWorld.y);
+          l+=vec3(1.,.56,.23)*(1./(1.+dot(a,a)*.02)+1./(1.+dot(b,b)*.02))*3.*smoothstep(1.,5.,vWorld.y)*live(vWorld,lampOn);
         }
         if(what==2.){
           // Tiles, a coloured stripe and light from the ceiling
@@ -265,7 +327,7 @@ function roadMaterial(){
         if((what==0.||what==5.)){
           vec3 eye=normalize(cameraPosition-vWorld);float graze=pow(1.-max(eye.y,0.),3.);
           float pool=smoothstep(.45,.65,fbm(w*.15+4.));
-          c+=(l*.05+vec3(.03,.045,.07)*(1.-deep))*graze*(.4+pool);
+          c+=(l*.05+mix(skyLow,skyTop,.5)*1.3*(1.-deep))*graze*(.4+pool)*wet;
         }
         gl_FragColor=vec4(haze(c,vWorld),1.);${END}
       }`
@@ -281,17 +343,19 @@ function skyMaterial(){
         vec3 d=normalize(vDir);float up=max(d.y,0.);
         vec2 q=d.xz/(up+.16);
         float c=fbm(q*1.1+time*.012),c2=fbm(q*2.6-time*.02+c*1.6);
-        float cloud=smoothstep(.28,.78,c*.65+c2*.5);
-        vec3 night=mix(vec3(.075,.06,.055),vec3(.012,.02,.04),smoothstep(0.,.42,up));
-        float m=dot(d,moon);
-        vec3 col=night+vec3(.10,.085,.08)*cloud*(1.-smoothstep(0.,.7,up))+vec3(.03,.045,.075)*cloud;
-        // The moon behind the clouds
-        float disc=smoothstep(.9965,.9969,m);
-        float craters=.72+.4*fbm(d.xy*60.);
-        col+=vec3(.25,.33,.46)*pow(max(m,0.),90.)*(.4+1.1*cloud)+vec3(.12,.17,.26)*pow(max(m,0.),12.)*.55;
-        col+=disc*vec3(1.05,1.08,1.)*craters*(1.-.75*cloud);
+        float cloud=smoothstep(.28-cover*.5,.78-cover*.5,c*.65+c2*.5);
+        float m=dot(d,moon),near=max(m,0.);
+        vec3 col=mix(skyLow,skyTop,smoothstep(0.,mix(.42,.62,orb),up));
+        // Clouds take the light of the city from below, or that of the sun.
+        vec3 lit=cloudCol*mix(1.,.45+1.5*pow(near,2.5)+.5*c2,orb);
+        col=mix(col+cloudCol*cloud*(1.-smoothstep(0.,.7,up))*.9+skyTop*.9*cloud,mix(col,lit,cloud*(.35+.5*pow(near,1.5))*smoothstep(0.,.12,up)),orb);
+        // The moon behind the clouds, or the sun above the roofs
+        float disc=mix(smoothstep(.9965,.9969,m),smoothstep(.9988,.9993,m),orb);
+        float craters=mix(.72+.4*fbm(d.xy*60.),1.,orb);
+        col+=halo*pow(near,90.)*(.4+1.1*cloud)+halo*pow(near,12.)*mix(.28,.5,orb);
+        col+=disc*mix(vec3(1.05,1.08,1.),vec3(6.,4.4,2.6),orb)*craters*(1.-mix(.75,.35,orb)*cloud)*(1.-smoothstep(.2,.5,cover));
         float bolt=pow(fbm(q*2.+7.),2.)*3.;
-        col+=flash*vec3(.45,.55,.85)*(.25+bolt*cloud);
+        col+=flash*mix(vec3(.45,.55,.85),vec3(.85,.45,.6),grid)*(.25+bolt*cloud);
         gl_FragColor=vec4(col,1.);${END}
       }`
   })
@@ -768,7 +832,9 @@ export function createCity(scene){
     [new T.ConeGeometry(.42,.6,6),'#1b1f24',-2.5,7.45],[new T.ConeGeometry(.12,.7,4),'#1b1f24',0,7.5]
   ])
   const lampHead = join([[new T.CylinderGeometry(.3,.19,.62,6),{color:'#ffb055',power:5},-2.5,6.85]])
-  const lampPosts = spread(lampPost,iron,posts), lampHeads = instances(lampHead,lit,posts)
+  const lampPosts = spread(lampPost,iron,posts), lampHeads = instances(lampHead,new T.ShaderMaterial({uniforms:lights,vertexColors:true,
+    vertexShader:'varying vec3 vC,vWorld;void main(){vC=color;vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);vWorld=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}',
+    fragmentShader:`${LIGHTS} varying vec3 vC,vWorld;void main(){gl_FragColor=vec4(haze(vC*(.04+min(1.6,live(vWorld,lampOn))),vWorld),1.);${END}}`}),posts)
   // A winged beast that looks down into the street
   const beast = join([
     [new T.SphereGeometry(.5,8,6),'#23272e',0,.55,-.1],[new T.SphereGeometry(.3,8,6),'#23272e',0,.95,-.75],
@@ -816,7 +882,7 @@ export function createCity(scene){
           vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);vWorld=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
       fragmentShader:`${LIGHTS} uniform sampler2D map;varying vec2 vUv;varying float vSeed;varying vec3 vWorld;
         void main(){float on=.75+.25*sin(time*50.*step(.8,vSeed))*step(.5,noise(vec2(time*3.,vSeed*40.)));
-          vec3 c=texture2D(map,vUv).rgb;gl_FragColor=vec4(haze(c*c*3.4*on+c*.15,vWorld),1.);${END}}`
+          vec3 c=texture2D(map,vUv).rgb;gl_FragColor=vec4(haze((c*c*3.4*on+c*.15)*min(1.5,live(vWorld,neonOn)),vWorld),1.);${END}}`
     }),list.length)
     list.forEach(([x,y,z,turn,w,h,name],i)=>{
       place.position.set(x,y,z); place.rotation.set(0,turn,0); place.scale.set(w,h,1); place.updateMatrix()
@@ -929,6 +995,50 @@ export function createCity(scene){
   }))
   rain.frustumCulled = false
   scene.add(sky,rain)
+
+  // Snow: big flakes that drift past the camera
+  const FLAKES = 3400, flakes = (()=>{
+    const at = new Float32Array(FLAKES*3), shape = new T.BufferGeometry()
+    for(let i=0;i<at.length;i++) at[i] = rand()*BOX
+    shape.setAttribute('position',new T.BufferAttribute(at,3))
+    const mesh = new T.Points(shape,new T.ShaderMaterial({
+      transparent:true,depthWrite:false,uniforms:{...lights,high:{value:700}},
+      vertexShader:`uniform float time,high;varying float vA;varying vec3 vWorld;void main(){
+        vec3 p=position+vec3(5.5,-4.2-fract(position.x*7.)*1.8,2.4)*time+vec3(sin(time*1.3+position.y),0.,cos(time*1.1+position.x))*.5;
+        p=mod(p-cameraPosition,${BOX}.)-${BOX/2}.+cameraPosition;vWorld=p;vec4 v=viewMatrix*vec4(p,1.);
+        vA=step(0.,p.y)*smoothstep(1.,3.5,-v.z)*smoothstep(${BOX/2}.,${BOX/2-8}.,-v.z);
+        gl_Position=projectionMatrix*v;gl_PointSize=clamp((.05+.08*fract(position.z*3.))*high/max(-v.z,1.),1.6,22.);}`,
+      fragmentShader:`${LIGHTS} varying float vA;varying vec3 vWorld;void main(){float d=length(gl_PointCoord-.5)*2.;
+        vec3 l=skyAmb*2.2+vec3(.10,.12,.16)+lamps(vWorld,vec3(0.,1.,0.))*1.6+min(carLights(vWorld,vec3(0.,1.,0.))*.35,vec3(1.6));
+        gl_FragColor=vec4(l,smoothstep(1.,.2,d)*vA*.9);${END}}`
+    }))
+    mesh.frustumCulled = false
+    scene.add(mesh)
+    return mesh
+  })()
+  /** Dresses the city for a level. */
+  let mood = null, storm = 18, rainy = 1
+  function dress(name){
+    if(mood===MOODS[name]) return mood
+    mood = MOODS[name]
+    const paint = (key,[color,power]) => lights[key].value.set(color).multiplyScalar(power)
+    paint('sunCol',mood.sun); paint('skyAmb',mood.sky); paint('hazeLow',mood.low); paint('hazeHigh',mood.high)
+    paint('skyTop',mood.top); paint('skyLow',mood.rim); paint('cloudCol',mood.cloud); paint('halo',mood.halo)
+    for(const [key,value] of Object.entries({dense:mood.dense,cover:mood.cover,orb:mood.orb,lampOn:mood.lamps,neonOn:mood.neon,rooms:mood.rooms,shaft:mood.shaft,wet:mood.wet,snow:mood.snow,canyon:mood.canyon,grid:mood.grid||0})) lights[key].value = value
+    lights.moon.value.set(...mood.from).normalize()
+    lights.flash.value = 0
+    storm = mood.storm
+    rainy = mood.rain
+    rain.visible = rainy>0
+    rainShape.setDrawRange(0,Math.round(RAIN*rainy)*2)
+    flakes.visible = mood.snow>0
+    dark()
+    return mood
+  }
+  /** Takes all power away. relight() brings it back around a place. */
+  let charged = 0
+  function dark(){ charged = 0; for(const c of lights.cells.value){ c.set(0,0,0); c.goal = 0 } }
+  function relight(x,z,reach=210){ const c = lights.cells.value[charged++%6]; c.set(x,z,2); c.goal = reach }
 
   // Our own signal: the shield of a firewall with a flame of bricks
   function signalTexture(){
@@ -1189,12 +1299,13 @@ export function createCity(scene){
     lights.time.value += dt
     const time = lights.time.value
     bolt -= dt
-    if(bolt<0){ bolt = 11+Math.random()*16; if(!still) lights.flash.value = 1 }
+    if(bolt<0){ bolt = Math.max(3,storm*(.6+Math.random()*.9)); if(!still&&storm) lights.flash.value = 1 }
+    for(const c of lights.cells.value) if(c.z&&c.z<c.goal) c.z = Math.min(c.goal,c.z+dt*(26+c.z*.9))
     const f = lights.flash
     f.value = f.value<.02?0:f.value*Math.exp(-dt*(f.value>.5?9:3.4))
     if(f.value>.2&&f.value<.32&&Math.random()<.2) f.value = .7
     drift.value.set(0,0,0)
-moveTrain(time)
+    moveTrain(time)
     wheel.rotation.z = time*.09
     const round = time*.018
     ship.position.set(Math.cos(round)*230,150,Math.sin(round)*230)
@@ -1215,7 +1326,7 @@ moveTrain(time)
   return {
     map,gates,posts,lampPosts,lampHeads,iron,lampPost,
     lights,heightAt:map.heightAt,collide,animate,reflect,shine,rain,signal,solids,clear,
-    fly:drift,fronts,
+    fly:drift,fronts,flakes,dress,relight,dark,grip:1,get mood(){return mood},
     get sight(){return sight},set sight(v){sight = v}
   }
 }

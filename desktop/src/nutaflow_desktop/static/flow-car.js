@@ -346,12 +346,14 @@ export function drive(car,input,city,dt){
   const flying = car.y>ground+.06||car.vy>.5
   car.boost = Boolean(input.nitro&&car.nitro>0&&!car.dead&&input.gas>0)
   if(!flying){
+    // On snow the tyres push, brake and turn less.
+    const hold = city.grip??1
     car.throttle = input.gas
     car.braking = input.gas<0&&f>1||input.hand
     const top = (input.top??TOP)*(car.boost?NITRO/TOP:1)
     if(car.dead) f *= Math.exp(-1.3*dt)
-    else if(input.gas>0) f += (f<0?34:(car.boost?36:20)*Math.max(0,1-(f/top)**2)*(1-.35*Math.min(1,Math.max(0,f)/top)))*input.gas*dt
-    else if(input.gas<0) f += (f>.5?-36:-11*Math.max(0,1+f/11))*-input.gas*dt
+    else if(input.gas>0) f += (f<0?34:(car.boost?36:20)*Math.max(0,1-(f/top)**2)*(1-.35*Math.min(1,Math.max(0,f)/top))*mix(.45,1,hold))*input.gas*dt
+    else if(input.gas<0) f += (f>.5?-36*mix(.4,1,hold):-11*Math.max(0,1+f/11))*-input.gas*dt
     else f *= Math.exp(-.42*dt)
     if(f>top) f += (top-f)*Math.min(1,1.6*dt)
     if(input.hand) f *= Math.exp(-.75*dt)
@@ -363,8 +365,8 @@ export function drive(car,input,city,dt){
     const pace = back?mix(9,5.5,smooth(v/40)):mix(4.8,2.7,smooth(v/40))
     car.steer += clamp(gap*Math.min(1,14*dt),-dt*pace,dt*pace)
     const turn = car.dead?car.spin*.99:f*Math.tan(car.steer*lock)/AXLE
-    car.spin += (clamp(turn,-3,3)-car.spin)*Math.min(1,(car.dead?.8:input.hand?6:9)*dt)
-    const grip = car.dead?1:input.hand?1.5:Math.abs(r)>7?3.6:8.5
+    car.spin += (clamp(turn,-3,3)-car.spin)*Math.min(1,(car.dead?.8:(input.hand?6:9)*mix(.55,1,hold))*dt)
+    const grip = (car.dead?1:input.hand?1.5:Math.abs(r)>7?3.6:8.5)*hold
     const before = Math.hypot(f,r)
     r *= Math.exp(-grip*dt)
     // Tyres turn most of the sideways movement into forward movement, so a drift keeps its speed.

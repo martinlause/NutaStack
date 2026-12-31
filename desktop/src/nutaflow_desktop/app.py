@@ -534,12 +534,22 @@ def create_app(
     @app.get("/nutaflow/3d/flow-quality.js")
     @app.get("/nutaflow/3d/flow-car.js")
     @app.get("/nutaflow/3d/flow-drive-sound.js")
+    @app.get("/nutaflow/3d/flow-levels.js")
+    @app.get("/nutaflow/3d/flow-levels.css")
     @app.get("/nutaflow/3d/flow-drive.css")
     @app.get("/nutaflow/3d/three.min.js")
     async def flow_game(request: Request) -> Response:
         path = request.app.state.assets_path / request.url.path.rpartition("/")[2]
         kind = "text/css" if path.suffix == ".css" else "application/javascript"
         return Response(path.read_bytes(), media_type=kind, headers={"Cache-Control": "no-cache"})
+
+    @app.get("/nutaflow/3d/levels/{name}.webp")
+    async def flow_level(name: str, request: Request) -> Response:
+        path = request.app.state.assets_path / "levels" / f"{name}.webp"
+        # Only names of levels, so nobody reaches other files.
+        if not name.isalnum() or not path.is_file():
+            raise HTTPException(404)
+        return Response(path.read_bytes(), media_type="image/webp", headers={"Cache-Control": "no-cache"})
 
     @app.get("/nutaflow/nutaflow-logo-full.webp")
     async def nutaflow_logo(request: Request) -> Response:
