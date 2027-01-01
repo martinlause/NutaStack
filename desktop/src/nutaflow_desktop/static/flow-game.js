@@ -53,7 +53,7 @@ const mono = '"Red Hat Mono",ui-monospace,Menlo,monospace'
 
 /* Ports */
 
-function parseChannel(name){
+export function parseChannel(name){
   const m = name.match(/^(\S+)\s+(\d{1,5})(?:\s*[-–:]\s*(\d{1,5}))?$/)
   return m && {protocol:m[1].toUpperCase(),from:+m[2],to:+(m[3]??m[2])}
 }
