@@ -19,7 +19,7 @@ function curve(points){
 // width, top line of the body, roof line; l is the length, axles the places of the wheels
 export const MODELS = {
   // Low and wide, for the first choice
-  viper:{l:4.62,wheel:.37,axles:[-1.4,1.36],track:.9,floor:.15,hump:.115,sport:true,
+  viper:{l:4.62,wheel:.37,axles:[-1.4,1.36],track:.9,floor:.15,hump:[.215,.115],sport:true,
     width:[[-2.31,.78],[-2,.95],[-1.35,1.02],[-.3,.9],[.25,.91],[1.25,1.07],[1.95,1.05],[2.31,.97]],
     top:[[-2.31,.44],[-1.95,.54],[-1.3,.64],[-.6,.76],[.4,.84],[1.3,.86],[1.95,.87],[2.31,.84]],
     roof:[[-.98,.7],[-.2,1.1],[.3,1.17],[.9,1.1],[1.9,.88]],cabin:[-.98,1.9],glassy:[-.1,.66],lean:.66,narrow:.8,wing:1.17},
@@ -53,7 +53,7 @@ function shell(m,steps=56){
   const ring = z => {
     const w = width(z), t = top(z), low = Math.max(m.floor,arch(z)), round = smooth((half-Math.abs(z))/.35)
     // Shoulders rise above the wheels.
-    const hump = m.hump?m.hump*m.axles.reduce((sum,a)=>sum+Math.exp(-(((z-a)/.5)**2)),0):0
+    const hump = m.hump?m.axles.reduce((sum,a,i)=>sum+m.hump[i]*Math.exp(-(((z-a)/.5)**2)),0):0
     const mid = Math.max(low+.02,mix(m.floor,t,.62)), side = Math.max(low,mix(m.floor,t,.3))
     return [[0,t+.035*round],[w*.5,t+.025*round+hump*.1],[w*.84,t-.015+hump],[w*.96,t-.07+hump*.75],[w,Math.min(t-.075,mid)],[w*.975,Math.min(mid,side)],[w*.955,low]]
       .map(([x,y])=>[x,y,z])
