@@ -8,10 +8,11 @@ import { createGuide } from './flow-guide.js'
 import { createDriveSound } from './flow-drive-sound.js'
 import { createCity, seeded, join, cuboid, TONE } from './flow-city.js'
 import { SPAN, LANES, LIFT } from './flow-map.js'
-import { createGarage, newCar, drive, MODELS, TOP } from './flow-car.js'
+import { createGarage, createCockpit, newCar, drive, MODELS, TOP } from './flow-car.js'
 import { createThreats, KINDS, PULSE } from './flow-threats.js'
 import { createShow } from './flow-show.js'
 import { createPace } from './flow-quality.js'
+import { createNeon } from './flow-neon.js'
 import { createLife } from './flow-life.js'
 import { SHIFTS, createProgress, createChooser, starsOf, starRow } from './flow-levels.js'
 
@@ -19,7 +20,7 @@ const SHIELDS = 5   // five times DENY and the car is scrap
 const TOW = 3, WON = 25, HINT = 5, CAUGHT = 12, STUNG = 4
 const QUIET = 85, SIGHT = 150   // metres in front of a firewall: nobody attacks, the ports appear large
 const SLOW = 18   // below this speed (65 km/h) the attackers take notice
-const WAGONS = [['viper','#1a2740','#39d8ff','Viper'],['bruiser','#4a1013','#ff5a3c','Bruiser'],['courier','#1d2b24','#6affc0','Courier']]
+const WAGONS = [['viper','#ff6a0c','#39e6ff','Viper'],['bruiser','#4a1013','#ff5a3c','Bruiser'],['courier','#1d2b24','#6affc0','Courier']]
 const FLOW = 6, MOST = 8   // seconds until a chain of tricks ends, its highest factor
 const AMBER = '#ffb03a', RED = '#ff4d3d', GREEN = '#4ee08a', TEAL = '#39d8ff'
 const COUNT = {sedan:36,van:12,patrol:4}, USUALLY = 25   // the most cars there can be, and how many are on their way on a usual night
@@ -27,6 +28,7 @@ const PAINTS = ['#d79a16','#d79a16','#2b3038','#5a6068','#3b1518','#16283a','#8b
 const USUAL = {'TCP 22':'SSH','TCP 25':'SMTP','UDP 53':'DNS','TCP 80':'HTTP','UDP 123':'NTP','UDP 161':'SNMP','TCP 389':'LDAP','TCP 443':'HTTPS',
   'UDP 514':'Syslog','TCP 636':'LDAPS','TCP 2049':'NFS','TCP 3260':'iSCSI','TCP 3389':'RDP','TCP 8443':'HTTPS','TCP 9440':'Prism'}
 const TALK = {
+  daemon:['Keine Panik, der Drache da oben ist nur der Daemon. Der läuft hier immer im Hintergrund.','Do not panic, that dragon up there is just the daemon. It always runs in the background.'],
   chase:['Das IDS hält dich für einen Portscan! Häng die Streife ab, dann beruhigt es sich.','The IDS takes you for a port scan! Lose the patrol and it will calm down.'],
   wrong:['Die Firewall hat dich gemeldet. Streife ist unterwegs, gib Gas!','The firewall has reported you. A patrol is on its way, step on it!'],
   clear:['Streife abgehängt. Im Log steht nur noch Rauschen.','You lost the patrol. The log shows nothing but noise.'],
@@ -79,10 +81,11 @@ export function createDrive(page){
       add(0,0,0,100,100,100,'#6b6590',1,T.BackSide); add(-30,3,-26,30,12,1,'#ffb26a',7); add(-20,14,-34,60,8,1,'#ff9c84',2.2); add(0,-6,0,80,.5,80,'#3a2c28',1)
       for(const s of [-1,1]) for(let i=-3;i<=3;i++) add(s*24,2,i*13,1,12+(i*i*7)%9,9,'#2a2430',1)
     }else{
-    add(0,0,0,100,100,100,'#0a0f1a',1,T.BackSide)
-    for(let i=-3;i<=3;i++) for(const s of [-1,1]) add(s*9,7,i*9,1.2,.5,3,'#ffa04a',14)
-    add(-24,16,-30,14,8,1,'#a9c4ff',5); add(24,18,26,14,6,1,'#8fb0f0',2.4); add(0,-6,0,80,.5,80,'#1a1410',1)
-    for(const s of [-1,1]) for(let i=-2;i<=2;i++) add(s*20,2.4,i*12,1,3,6,'#ffb873',1.5)
+    add(0,0,0,100,100,100,'#141a33',1,T.BackSide); add(0,-6,0,80,.5,80,'#14121c',1)
+    // White lamps above, lit shop windows and coloured signs on both sides
+    for(let i=-3;i<=3;i++) for(const s of [-1,1]) add(s*8,8,i*8,3,.3,1,'#e6f0ff',16)
+    add(-24,20,-34,26,7,1,'#8ea4ff',2.6); add(24,18,30,20,6,1,'#b08cff',2)
+    for(const s of [-1,1]) for(let i=-3;i<=3;i++){ add(s*20,1.6,i*9,1,2.6,6.5,i%2?'#ffe2b8':'#cfeaff',2.1); add(s*19,5.2,i*9+2,1,1,5,['#ff3d8e','#2fe6dc','#ffc22e'][(i+3+(s>0))%3],5); add(s*18,11,i*9,.6,6,1.4,['#ffd02a','#ff4d5e','#39d8ff','#b06cff'][(i+5-(s>0))%4],4) }
     }
     const maker = new T.PMREMGenerator(renderer)
     mirrored[warm] = maker.fromScene(room,.02).texture
@@ -92,8 +95,8 @@ export function createDrive(page){
     return mirrored[warm]
   }
   const city = createCity(scene), {lights,map:roads,gates} = city
-  const garage = createGarage(scene), show = createShow({scene,city}), life = createLife({scene,city,garage})
-  const wagons = WAGONS.map(([model,color,accent,name])=>Object.assign(garage.build(model,color,accent),{title:name}))
+  const garage = createGarage(scene), show = createShow({scene,city}), life = createLife({scene,city,garage}), neon = createNeon({scene,city})
+  const cockpit = createCockpit(scene), wagons = WAGONS.map(([model,color,accent,name])=>Object.assign(garage.build(model,color,accent),{title:name}))
   const fleets = {
     sedan:garage.fleet('sedan',COUNT.sedan),
     van:garage.fleet('van',COUNT.van),
@@ -105,7 +108,7 @@ export function createDrive(page){
   for(let i=0;i<COUNT.patrol;i++) fleets.patrol.color(i,i%2?'#e6e8ea':'#10131a')
 
   /** Puts the city, the light on the cars and the colours of the picture in the mood of a level. */
-  let mood = null
+  let mood = null, daemon = false
   function dress(shift){
     mood = city.dress(shift.mood)
     const {hemi,moon:pale,env,fog} = mood.scene, [low,high,strong] = mood.grade
@@ -116,6 +119,7 @@ export function createDrive(page){
     renderer.toneMappingExposure = mood.exposure
     grade.uniforms.low.value.set(...low); grade.uniforms.high.value.set(...high); grade.uniforms.strong.value = strong
     city.grip = shift.grip
+    neon.release(Boolean(mood.daemon))
     crowd(Math.round(USUALLY*shift.traffic))
   }
 
@@ -264,7 +268,7 @@ export function createDrive(page){
   scene.add(trails)
   function layTrails(){
     const s = Math.sin(car.h), c = Math.cos(car.h), m = wagons[wagon].m, half = m.l/2, wide = 1.62
-    const now = [car.x-s*half,car.y+.72,car.z+c*half,c,s,view.near||car.dead||reduce.matches?0:clamp((car.speed-19)/22,0,1)*(car.boost?1.5:.8)]
+    const now = [car.x-s*half,car.y+.72,car.z+c*half,c,s,view.near||car.dead||reduce.matches?0:clamp((car.speed-22)/24,0,1)*(car.boost?1.1:car.braking?.5:.16)]
     if(!trail.length||Math.hypot(now[0]-trail[0][0],now[2]-trail[0][2])>30) trail.length = 0
     if(trail.length<2||Math.hypot(now[0]-trail[1][0],now[2]-trail[1][2])>.95) trail.unshift(now)
     else trail[0] = now
@@ -314,7 +318,7 @@ export function createDrive(page){
   const car = newCar()
   let wagon = 0, swapped = 0, roll = 0, tumble = 0
     let names = ['','','']   // the ports of the three gates
-  const view = {show:0,yaw:0,turn:0,far:7,high:2.15,y:0,fov:62,shake:0,near:false,back:false,orbit:0}
+  const view = {show:0,yaw:0,turn:0,far:7,high:2.15,y:0,fov:62,shake:0,cam:0,get near(){ return this.cam>1 },back:false,orbit:0}
   const keys = new Set()
   let slow = 1, wantSlow = 1
   // Every wrong gate leaves a dent.
@@ -443,7 +447,7 @@ export function createDrive(page){
       // Every fourth one is a van.
       if((o.kind==='van'?o.i*4+3:o.i+Math.floor(o.i/3))<count){ others.push(o); return }
       fleets[o.kind].put(o.i,0,-99,0,0,0)
-      Object.assign(o,{x:0,y:-99,z:0})
+      Object.assign(o,{x:0,y:-99,z:0,edge:null,free:false,turning:false})
     })
   }
   const TRIM = 15
@@ -477,7 +481,7 @@ export function createDrive(page){
   function moveTraffic(dt){
     for(const o of others){
       const away = Math.hypot(o.x-car.x,o.z-car.z)
-      if(away>250||o.free&&(o.rest += dt)>6&&away>70){ settle(o,150,245); continue }
+      if(!o.edge||away>250||o.free&&(o.rest += dt)>6&&away>70){ settle(o,150,245); continue }
       if(o.free){
         o.x += o.vx*dt; o.z += o.vz*dt; o.h += o.spin*dt
         const calm = Math.exp(-1.5*dt)
@@ -1436,6 +1440,7 @@ export function createDrive(page){
   }
   function look(dt,real){
     const p = car, phase = mission?.phase
+    cockpit.group.visible = false
     if(chooser.open) return hover(real)
     if(phase==='intro') return opening(real)
     if(phase==='finale'&&ending(real)) return
@@ -1460,11 +1465,20 @@ export function createDrive(page){
     else view.orbit = ease(view.orbit,0,4,real)
     const s = Math.sin(p.h), c = Math.cos(p.h)
     if(view.near&&!crashed&&phase!=='over'){
-      const nod = p.pitch*1.4
-      lens.position.set(p.x+s*.15,p.y+1.32,p.z-c*.15)
-      const a = p.h+game.angle+(keys.has('c')?Math.PI:0)
-      lens.lookAt(p.x+Math.sin(a)*20,p.y+1.2+nod*8+(game.horizon-.44)*20,p.z-Math.cos(a)*20)
-      wagons[wagon].group.visible = false
+      const nod = p.pitch*1.4, inside = view.cam===3&&!keys.has('c'), at = (x,y,z) => [p.x+c*x-s*z,p.y+y,p.z+s*x+c*z]
+      wagons[wagon].group.visible = !inside
+      cockpit.group.visible = inside
+      if(inside){
+        // From the dashboard back to whoever drives; the city passes behind the windows.
+        cockpit.group.position.copy(wagons[wagon].group.position); cockpit.group.rotation.copy(wagons[wagon].group.rotation)
+        cockpit.move(p,real)
+        const sway = clamp(p.slip*.008-p.spin*.03,-.07,.07)
+        lens.position.set(...at(.5+sway,1.09+nod*.05,-.74)); lens.lookAt(...at(-.3+sway*.4,.97,.5))
+      }else{
+        const a = p.h+game.angle+(keys.has('c')?Math.PI:0), ahead = keys.has('c')?-1.9:.42, high = wagons[wagon].m.sport?1.12:1.62
+        lens.position.set(p.x+s*ahead,p.y+high+nod*.4,p.z-c*ahead)
+        lens.lookAt(p.x+Math.sin(a)*20,p.y+high-1.1+nod*8+(game.horizon-.44)*20,p.z-Math.cos(a)*20)
+      }
     }else{
       wagons[wagon].group.visible = true
       // The camera hangs on a soft arm and looks where the car slides.
@@ -1477,12 +1491,12 @@ export function createDrive(page){
       const a = view.yaw+game.angle+view.orbit+(keys.has('c')&&!crashed?Math.PI:0)
       view.y = ease(view.y,p.y,p.air?3.5:8,dt)
       const tilt = clamp((game.horizon-.44)*4,-.9,2.4)
-      let far = (crashed?8.5:6.9+p.speed*.034)/zoom
+      let far = (crashed?8.5:(view.cam===1?8.6:5.7)+p.speed*.026)/zoom
       // Never behind a wall
       for(;far>2.2;far -= .5) if(city.clear(p.x-Math.sin(a)*far,p.z+Math.cos(a)*far,p.y+2.4)) break
       // It comes closer at once and moves away again slowly, and it climbs over a kerb instead of jumping.
       far = view.far = ease(view.far,far,far<view.far?12:2.4,real)
-      const deck = city.heightAt(p.x-Math.sin(a)*far,p.z+Math.cos(a)*far,view.y+2), high = Math.max((crashed?1.7:2.15)+tilt,deck+.8-view.y)
+      const deck = city.heightAt(p.x-Math.sin(a)*far,p.z+Math.cos(a)*far,view.y+2), high = Math.max((crashed?1.7:view.cam===1?3:1.95)+tilt,deck+.8-view.y)
       view.high = ease(view.high,high,high>view.high?10:4,real)
       lens.position.set(p.x-Math.sin(a)*far,view.y+view.high,p.z+Math.cos(a)*far)
       lens.lookAt(p.x+Math.sin(a)*3.4,view.y+1.25-tilt*.15+(crashed?0:.1),p.z-Math.cos(a)*3.4)
@@ -1496,7 +1510,7 @@ export function createDrive(page){
     }
     view.shake = ease(view.shake,0,6,real)
     const fast = reduce.matches?0:clamp((p.speed-12)/50,0,1)
-    view.fov = ease(view.fov,crashed?52:60+fast*22+(p.boost?11:0),p.boost?5.5:3.4,real)
+    view.fov = ease(view.fov,crashed?52:(view.cam===3?56:view.near?68:57)+(view.cam===3?0:fast*20+(p.boost?11:0)),p.boost?5.5:3.4,real)
   }
   let zoom = 1
   function animate(dt,real){
@@ -1593,6 +1607,8 @@ export function createDrive(page){
     if(Math.abs(lens.fov-view.fov)>.01){ lens.fov = view.fov; lens.updateProjectionMatrix() }
     const flashBefore = lights.flash.value
     city.animate(real,lens,still)
+    neon.animate(dt,car)
+    if(!daemon&&mission?.phase==='drive'&&radioTime<=0&&neon.flying.on&&Math.hypot(neon.flying.x-car.x,neon.flying.z-car.z)<80){ daemon = true; radio(say('daemon'),6) }
     if(lights.flash.value>.9&&flashBefore<.5) sound.thunder()
     if(radioTime>0&&(radioTime -= real)<=0) radio('')
     dash()
@@ -1669,10 +1685,10 @@ export function createDrive(page){
     <div id="driveCard"><span class="drive-count"></span><strong></strong><span class="drive-ask"></span>
       <span class="game-buttons"><button id="driveHint"></button><button id="driveRescue" hidden></button><button id="driveStart"></button><button id="driveLeave"></button></span></div>
     <div id="driveScore"><span id="driveStars" role="img"></span><span><b></b> <i></i></span><div id="driveFlow" hidden><b></b><span></span></div></div>
-    <div id="driveMap"><canvas width="400" height="300" aria-hidden="true"></canvas><div id="driveTtl"><span id="driveShields" role="img"></span><i>TTL</i><b></b></div><div id="driveClock"><span></span></div></div>
+    <div id="driveMap"><div class="drive-round"><canvas width="320" height="320" aria-hidden="true"></canvas><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48.4"/><g class="north"><circle cx="50" cy="2" r="5"/><path d="M48 4.2V-.2L52 4.2V-.2"/></g></svg></div><div id="drivePlace"></div><div id="driveTtl"><span id="driveShields" role="img"></span><i>TTL</i><b></b></div><div id="driveClock"><span></span></div></div>
     <div id="driveWagons"></div><div id="driveFar"></div>
     <div id="driveArms"><button data-arm="fire"><kbd>E</kbd><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M27 5c-8 0-14 5-17 11l-5 2 4 1 4 4 1 4 2-5c6-3 11-9 11-17z" fill="currentColor"/></svg><b></b><small>DROP</small></button><button data-arm="build"><kbd>Q</kbd><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 7h12v7H3zM17 7h12v7H17zM3 16h6v7H3zM11 16h10v7H11zM23 16h6v7h-6z" fill="currentColor"/></svg><b></b><small></small></button></div>
-    <div id="driveSpeed"><svg viewBox="0 0 200 176" aria-hidden="true"></svg><b></b><i>km/h</i><em></em></div>
+    <div id="driveSpeed"><svg viewBox="0 0 200 176" aria-hidden="true"></svg><p><s></s><b></b></p><i>km/h</i><em></em></div>
     <div id="driveState"></div>
     <div id="driveNear" aria-hidden="true"></div>
     <div id="driveRadio" aria-live="polite"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="12" width="22" height="17" rx="4" fill="#c25a41"/><path d="M5 21h22M12 25v4M20 25v4" stroke="#8f3627"/><path d="M4 13a12 9 0 0 1 24 0z" fill="#ffbb58"/><circle cx="12" cy="17" r="2.4" fill="#fff"/><circle cx="20" cy="17" r="2.4" fill="#fff"/><circle cx="12.5" cy="17.3" r="1.1"/><circle cx="19.5" cy="17.3" r="1.1"/></svg><p></p></div>
@@ -1696,8 +1712,11 @@ export function createDrive(page){
   {
     const arc = (r,name) => `<path class="${name}" pathLength="100" d="M${dial(r,0)}A${r} ${r} 0 1 1 ${dial(r,1)}"/>`
     let ticks = ''
-    for(let v=0;v<=FULL;v+=20) ticks += `<path class="tick${v>=180?' hot':''}" d="M${dial(v%40?70:66,v/FULL)}L${dial(76,v/FULL)}"/>`+(v%40||v%FULL===0?'':`<text x="${dial(54,v/FULL).split(' ')[0]}" y="${dial(54,v/FULL).split(' ')[1]}">${v}</text>`)
-    part('#driveSpeed svg').innerHTML = arc(82,'rim')+arc(82,'fast')+arc(93,'tank')+arc(93,'nitro')+ticks+'<path class="needle" d="M97 104L100 30L103 104Z"/><circle cx="100" cy="100" r="7"/>'
+    // Revs in thousands, and a ring of fine bars that fills up
+    for(let v=0;v<=8;v++) ticks += `<text x="${dial(64,v/8).split(' ')[0]}" y="${dial(64,v/8).split(' ')[1]}">${v}</text>`
+    let bars = ''
+    for(let i=0;i<=62;i++) bars += `M${dial(75,i/62)}L${dial(87,i/62)}`
+    part('#driveSpeed svg').innerHTML = `<defs><mask id="driveBars"><path d="${bars}" stroke="#fff" stroke-width="2.6"/></mask></defs><g mask="url(#driveBars)">`+arc(81,'rim')+arc(81,'redline')+arc(81,'fast')+'</g>'+arc(94,'tank')+arc(94,'nitro')+ticks+`<path class="needle" d="M98.6 27L100 8L101.4 27Z"/>`
   }
   const dialFast = part('#driveSpeed .fast'), dialNitro = part('#driveSpeed .nitro'), needle = part('#driveSpeed .needle')
   for(const button of hud.querySelectorAll('[data-arm]')) button.onclick = () => { arm(button.dataset.arm); $('scene').focus({preventScroll:true}) }
@@ -1826,7 +1845,7 @@ export function createDrive(page){
     const {SIZE,fields} = roads, g = plan.getContext('2d')
     plan.width = plan.height = SIZE
     const picture = g.createImageData(SIZE,SIZE)
-    for(let i=0;i<SIZE*SIZE;i++) picture.data.set(fields.land[i]<0?[13,30,46,255]:fields.road[i]>0?[93,104,116,255]:[29,35,43,255],i*4)
+    for(let i=0;i<SIZE*SIZE;i++) picture.data.set(fields.land[i]<0?[9,26,40,255]:fields.road[i]>0?[196,206,226,255]:fields.road[i]>-3?[34,52,66,255]:[20,38,50,255],i*4)
     g.putImageData(picture,0,0)
     g.scale(SIZE/(2*SPAN),SIZE/(2*SPAN)); g.translate(SPAN,SPAN)
     g.lineCap = 'round'
@@ -1834,7 +1853,7 @@ export function createDrive(page){
       if(strip.kind!=='high') continue
       const below = strip.road==='tunnel'
       g.setLineDash(below?[10,12]:[])
-      for(const [wide,colour] of below?[[8,'#3f7f97']]:[[19,'#0f1318'],[14,'#b08a4e']]){
+      for(const [wide,colour] of below?[[8,'#3f7f97']]:[[19,'#0f1318'],[13,'#e0a860']]){
         g.lineWidth = wide; g.strokeStyle = colour
         g.beginPath(); strip.pts.forEach((p,i)=>i?g.lineTo(p.x,p.z):g.moveTo(p.x,p.z)); g.stroke()
       }
@@ -1891,19 +1910,24 @@ export function createDrive(page){
     const text = goal?close?t(`Firewall in ${Math.round(long/10)*10} m: Welches Tor?`,`Firewall in ${Math.round(long/10)*10} m: which gate?`):t(`Noch ${Math.round(long/10)*10} m`,`${Math.round(long/10)*10} m to go`):''
     if(text!==farther){ farther = text; $('driveFar').textContent = text }
   }
-  let drawn = false
+  let drawn = false, revs = 0, district = ''
+  const GEARS = [9,17,26,36,48]
+  const DISTRICTS = {docks:['Hafen','Docks'],centre:['Core','Core'],'old town':['Altstadt','Old town'],neon:['Neon-Viertel','Neon quarter'],north:['Nordstadt','North end']}
   function dash(){
     showDanger()
     showPorts()
     const p = car, m = mission
     const speed = String(Math.round(p.speed*3.6))
-    if(speed!==shown){ shown = speed; part('#driveSpeed b').textContent = speed }
-    const pace = clamp(p.speed*3.6/FULL,0,1)
+    if(speed!==shown){ shown = speed; part('#driveSpeed b').textContent = speed; part('#driveSpeed s').textContent = '000'.slice(speed.length) }
+    // The needle shows the revs: they climb within a gear and fall with the next one.
+    const gear = GEARS.filter(v=>p.speed>v).length, low = GEARS[gear-1]||0, high = GEARS[gear]||66
+    revs = ease(revs,clamp(.14+(p.speed<.5?Math.max(0,p.throttle)*.1:.2+.58*(p.speed-low)/(high-low))+(p.air?.16:0),0,1),.16,1)
+    const pace = revs
     dialFast.style.strokeDasharray = `${(pace*100).toFixed(1)} 200`
     dialNitro.style.strokeDasharray = `${(p.nitro*100).toFixed(1)} 200`
     needle.style.transform = `rotate(${(-135+pace*270).toFixed(1)}deg)`
     $('driveSpeed').classList.toggle('locked',Boolean(threats.state.locked))
-    part('#driveSpeed em').textContent = p.vx*Math.sin(p.h)-p.vz*Math.cos(p.h)<-.5?'R':p.speed<.5?'N':String(1+[9,17,26,36,48].filter(v=>p.speed>v).length)
+    part('#driveSpeed em').textContent = p.vx*Math.sin(p.h)-p.vz*Math.cos(p.h)<-.5?'R':p.speed<.5?'N':String(1+gear)
     $('driveSpeed').classList.toggle('boost',p.boost)
     if(m){
       const left = Math.max(0,Math.ceil(m.ttl))
@@ -1923,10 +1947,13 @@ export function createDrive(page){
     // The map needs only every other picture.
     if(drawn = !drawn) return
     pen.setTransform(1,0,0,1,0,0)
-    pen.fillStyle = '#0d1a26'
-    pen.fillRect(0,0,400,300)
+    pen.fillStyle = '#0c1c2a'
+    pen.fillRect(0,0,320,320)
+    part('#driveMap .north').style.transform = `rotate(${(-view.yaw*57.2958).toFixed(1)}deg)`
+    const name = t(...DISTRICTS[city.quarter(p.x,p.z).name])
+    if(name!==district) $('drivePlace').textContent = district = name
     const size = 1.35-Math.min(.45,p.speed*.009)
-    pen.translate(200,205)
+    pen.translate(160,172)
     pen.scale(size,size)
     pen.rotate(-view.yaw)
     pen.translate(-p.x,-p.z)
@@ -1964,7 +1991,7 @@ export function createDrive(page){
   let last = 0, ready = false
   const game = {
     keys,angle:0,horizon:.44,current:null,lift:null,visited:()=>false,
-    show,lens,get mission(){return mission},get gates(){return gates},get stars(){return stars},get wagon(){return wagon},
+    show,neon,lens,get mission(){return mission},get gates(){return gates},get stars(){return stars},get wagon(){return wagon},
     get info(){return renderer.info},
     car,city,roads,others,get names(){return names},get stops(){return stops},patrols,threats,patches:patchAt,get damage(){return wagons[wagon].worn},raid,arm,arrows,lights,view,startMission,chooseShift,chooser,dress,get shift(){return shift},life,pause,leave,choose:pickWagon,alarm,
     get route(){return route},
@@ -1986,7 +2013,7 @@ export function createDrive(page){
       else if(k==='e'){ if(!e.repeat) arm('fire') }
       else if(k==='q'){ if(!e.repeat) arm('build') }
       else if(k==='i'){ if(!e.repeat) hint() }
-      else if(k==='v') view.near = !view.near
+      else if(k==='v'){ if(!e.repeat) this.nextView() }
       else if(k==='n') $('sound').click()
       else if(k==='f') $('full').click()
       else if(k==='-'||k==='+'||k==='=') this.zoom(k==='-'?.85:1.18)
@@ -1995,6 +2022,8 @@ export function createDrive(page){
       else return
       e.preventDefault()
     },
+    /** Behind the car, farther away, on the bonnet, or at the driver. */
+    nextView(){ view.cam = (view.cam+1)%4; toast([t('Verfolger','Chase'),t('Weit','Wide'),t('Haube','Bonnet'),t('Fahrer','Driver')][view.cam],'#eef1f1') },
     // The jump key of the touch controls
     jump(){ sound.wake(); keys.add('shift'); setTimeout(()=>keys.delete('shift'),1500) },
     move(){},

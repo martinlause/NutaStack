@@ -22,7 +22,7 @@ export function createLife({scene,city,garage}){
 
   /* Trees and awnings stand still */
 
-  const lamps = [], trees = [], awnings = [[],[],[]]
+  const trees = [], awnings = [[],[],[]]
   for(const edge of streets) for(let s=14;s<edge.long-12;s+=28) for(const side of [-1,1]){
     // Lanterns stand every 28 metres, the trees in the gaps between them.
     const at = s+(side>0?0:14), p = at<edge.long-10&&beside(edge,at,side,1.45,1.6)
@@ -30,30 +30,30 @@ export function createLife({scene,city,garage}){
     trees.push([p.x,0,p.z,rand()*6,.82+rand()*.4])
     city.solid(p.x,p.z,.5,.5,0,6)
   }
-  // Leaves: a ball with a rough skin, lighter on top
-  const leaves = [0,1,2].map(()=>{
-    const g = new T.IcosahedronGeometry(1,1), at = g.attributes.position.array, seen = new Map()
-    for(let i=0;i<at.length;i+=3){
-      const key = [at[i],at[i+1],at[i+2]].map(v=>Math.round(v*50)).join()
-      if(!seen.has(key)) seen.set(key,.74+rand()*.44)
-      for(let k=0;k<3;k++) at[i+k] *= seen.get(key)
-    }
-    g.computeVertexNormals()
-    return g
-  }), glow = new T.OctahedronGeometry(.042)
+  // A crown of many small leaves around a few branches; the light of the lanterns shines through the blossoms.
   {
-    const crown = [[0,4.6,0,1.4],[1.05,4.1,.35,.95],[-.95,4.2,-.5,1],[.1,5.7,-.3,1],[-.35,3.9,1.05,.85],[.55,5,-.95,.85],[-.75,5.1,.55,.8],[.75,5.15,.6,.75],[.3,3.75,-1.05,.7]], GREENS = ['#5d6f42','#4c6140','#6e7746']
-    for(let i=0;i<34;i++){
-      const [x,y,z,r] = crown[i%9], a = rand()*pi*2, up = rand()*1.7-.8, c = Math.sqrt(1-Math.min(.95,Math.abs(up))**2)
-      lamps.push([glow,{color:'#ffb45a',power:3.4},x+Math.cos(a)*c*r*1.03,y+up*r*1.03,z+Math.sin(a)*c*r*1.03])
+    const tree = (tones,wide,full) => {
+      const parts = [[new T.CylinderGeometry(.1,.2,2.7,7),'#2b211c',0,1.35],[new T.CylinderGeometry(.7,.7,.1,14),'#20242a',0,.05],[new T.TorusGeometry(.72,.05,5,18),'#3a4048',0,.1,0,pi/2]], puffs = []
+      for(let i=0;i<7;i++){ const a = i/7*pi*2+rand(), l = .8+rand()*.9, up = .5+rand()*.5; parts.push([new T.CylinderGeometry(.03,.075,l*1.7,5).translate(0,l*.85,0),'#2b211c',0,2.45,0,Math.sin(a)*(1.25-up),0,Math.cos(a)*(1.25-up)]) }
+      for(let i=0;i<11;i++){ const a = i*2.4, r = i?(.55+.85*((i*.37)%1))*wide:0; puffs.push([Math.cos(a)*r,3.75+(i%4)*.42+rand()*.35+(i?0:.7),Math.sin(a)*r,.72+rand()*.38]) }
+      const leaf = new T.PlaneGeometry(1,1,1,1), list = []
+      for(let i=0;i<full;i++){
+        const [x,y,z,r] = puffs[i%11], a = rand()*pi*2, up = rand()*1.9-.85, c = Math.sqrt(Math.max(0,1-up*up)), k = r*(.72+rand()*.42), nx = Math.cos(a)*c, ny = up, nz = Math.sin(a)*c
+        const size = .2+rand()*.2, high = Math.min(1,Math.max(0,(y+up*r-3)/2.6)), tone = new T.Color(tones[Math.floor(rand()*tones.length)]).multiplyScalar(.62+.55*high)
+        const g = leaf.toNonIndexed(), m = new T.Object3D()
+        m.position.set(x+nx*k,y+ny*k*.82,z+nz*k); m.rotation.set(rand()*6,rand()*6,rand()*6); m.scale.set(size,size*(.6+rand()*.4),1); m.updateMatrix(); g.applyMatrix4(m.matrix)
+        // All leaves are lit as if they were the skin of the crown.
+        const n = new T.Vector3(x*.35+nx,(y-3.9)*.35+ny,z*.35+nz).normalize()
+        for(let v=0;v<g.attributes.normal.count;v++) g.attributes.normal.setXYZ(v,n.x,n.y,n.z)
+        list.push([g,tone])
+      }
+      const dark = new T.Color(tones[0]).multiplyScalar(.34)
+      return join([...parts,...puffs.map(([x,y,z,r])=>[new T.IcosahedronGeometry(r*.74,1),dark,x,y,z]),...list])
     }
-    const tree = join([
-      [new T.CylinderGeometry(.11,.19,3.4,7),'#2d241d',0,1.7],[new T.CylinderGeometry(.62,.62,.08,12),'#20242a',0,.05],
-      ...crown.map(([x,y,z,r],i)=>[leaves[i%3].clone().scale(r,r*.86,r),GREENS[i%3],x,y,z,0,i*1.3]),...lamps,
-      ...Array.from({length:8},(_,i)=>[cuboid(.03,.95,.03),'#15181c',Math.cos(i/8*pi*2)*.5,.5,Math.sin(i/8*pi*2)*.5]),
-      [new T.TorusGeometry(.5,.025,4,16),'#15181c',0,.98,0,pi/2]
-    ])
-    city.spread(tree,plain,trees)
+    const leafy = stuffMaterial({both:true,leaves:true})
+    const kinds = [tree(['#e58aa6','#f2a9bf','#d86f93','#f7c6d4'],1.25,430),tree(['#3f7a4a','#56935a','#2f6340','#79ad62'],1.15,400)], split = [[],[]]
+    trees.forEach(p=>split[rand()<.5?0:1].push(p))
+    split.forEach((list,i)=>{ if(list.length) city.spread(kinds[i],leafy,list) })
   }
   {
     // Over some of the shop windows on the ground floor

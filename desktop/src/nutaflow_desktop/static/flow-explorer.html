@@ -1926,7 +1926,7 @@ async function loadGame(){
     tour=walkGame=createGame(world)
     const walkSound=$('sound').onclick,walkView=$('firstPerson').onclick
     $('sound').onclick=()=>{if(tour!==city||!city){walkSound();return}city.toggleSound();drawSoundButton()}
-    $('firstPerson').onclick=()=>{if(tour!==city||!city){walkView();return}city.view.near=!city.view.near;canvas.focus({preventScroll:true})}
+    $('firstPerson').onclick=()=>{if(tour!==city||!city){walkView();return}city.nextView();canvas.focus({preventScroll:true})}
     showGame('ready')
   }catch(error){
     console.warn('NutaFlow 3D: canvas walkthrough in use.',error)

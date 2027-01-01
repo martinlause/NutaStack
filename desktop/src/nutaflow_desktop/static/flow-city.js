@@ -1,12 +1,14 @@
 // The city of the drive in NutaFlow 3D: an island at night with gothic towers, wet streets and a signal in the clouds.
 // Everything is made in code. flow-map.js says where the streets lie, this file builds the houses, bridges and tunnels on it.
 import * as T from './three.min.js'
+import { shopBoards, bladeBoards, posterBoards, bladeTone, SHOPS } from './flow-signs.js'
 import { createMap, SPAN, LANES, LIFT, HALF } from './flow-map.js'
 
 const clamp = (v,lo,hi) => Math.max(lo,Math.min(v,hi))
 const smooth = v => { v = clamp(v,0,1); return v*v*(3-2*v) }
 const mix = (a,b,q) => a+(b-a)*q
 const mono = '"Red Hat Mono",ui-monospace,Menlo,monospace'
+const SHOPTONES = SHOPS.map(([,back,ink])=>parseInt(back.slice(1,3),16)>150||parseInt(back.slice(3,5),16)>100?back:ink)
 export const TONE = ['#ffb03a','#b4c4d0','#39d8ff']   // over the ramp, straight on, through the underpass
 
 /* Shaders. All of them share the lights of the city, which lie in a map of the ground and need no light objects. */
@@ -25,24 +27,26 @@ export const lights = {
   skyTop:{value:new T.Color()},skyLow:{value:new T.Color()},cloudCol:{value:new T.Color()},halo:{value:new T.Color()},
   dense:{value:1},cover:{value:0},orb:{value:0},lampOn:{value:1},neonOn:{value:1},rooms:{value:1},shaft:{value:1},
   snow:{value:0},canyon:{value:0},
+  // The colour of the lanterns, and the line of light along the kerb
+  lampCol:{value:new T.Color()},kerb:{value:0},kerbCol:{value:new T.Color()},
   // During a blackout the power comes back in circles: x, z, reach
   grid:{value:0},cells:{value:Array.from({length:6},()=>new T.Vector3())}
 }
 /** What the levels look like. Colours above 1 are what the bloom picks up. `scene` is the light for cars and iron. */
 export const MOODS = {
-  night:{sun:['#aec8f9',1],from:[-.5,.42,-.76],sky:['#6f84a6',1],low:['#56473e',1],high:['#293546',1],top:['#1d2638',1],rim:['#4d4542',1],cloud:['#595250',1],halo:['#899cb4',1],
+  night:{daemon:true,lamp:['#c9dcff',.8],kerb:['#22e6d2',1],sun:['#aec8f9',1],from:[-.5,.42,-.76],sky:['#7c83b4',1.1],low:['#4a4a78',1],high:['#2b3358',1],top:['#1c2244',1],rim:['#4a4470',1],cloud:['#5c4f78',1],halo:['#899cb4',1],
     dense:1,cover:0,orb:0,lamps:1,neon:1,rooms:1,shaft:1,wet:1,rain:1,snow:0,canyon:0,storm:18,beam:1,exposure:1.15,
-    scene:{hemi:['#8fa6d0','#2a1d12',.8],moon:['#9db8ff',1.1],env:1,fog:'#12100f'},grade:[[.93,1,1.1],[1.06,1,.92],1]},
-  fog:{sun:['#9fc3c0',.5],from:[.3,.7,-.5],sky:['#6d8f94',1],low:['#5d7470',1],high:['#50666c',1],top:['#2f4147',1],rim:['#5d706f',1],cloud:['#40555a',1],halo:['#9ab0a8',.5],
+    scene:{hemi:['#98a6dc','#2a2438',1],moon:['#a9bcff',1.2],env:1,fog:'#1c1e38'},grade:[[.96,.99,1.08],[1.04,1,.97],1.08]},
+  fog:{lamp:['#ffc98f',.8],kerb:['#3ce0d8',1],sun:['#9fc3c0',.5],from:[.3,.7,-.5],sky:['#6d8f94',1],low:['#5d7470',1],high:['#50666c',1],top:['#2f4147',1],rim:['#5d706f',1],cloud:['#40555a',1],halo:['#9ab0a8',.5],
     dense:4.6,cover:.5,orb:0,lamps:1.25,neon:1.2,rooms:.8,shaft:2.6,wet:.8,rain:0,snow:0,canyon:0,storm:0,beam:1.1,exposure:1.2,
     scene:{hemi:['#8fb0b4','#2c3630',1],moon:['#a9cfd0',.6],env:.8,fog:'#3b4d4e'},grade:[[.92,1.04,1.04],[1.05,1.01,.9],.9]},
-  gold:{sun:['#ffb067',4.6],from:[-.74,.2,-.64],sky:['#a79fc4',1.5],low:['#dd9c70',1],high:['#a58ba6',1],top:['#54669f',1],rim:['#f7ab6c',1],cloud:['#ff9d86',1],halo:['#ffb562',1.6],
+  gold:{lamp:['#ffb46e',.9],kerb:['#ff9a4a',.35],sun:['#ffb067',4.6],from:[-.74,.2,-.64],sky:['#a79fc4',1.5],low:['#dd9c70',1],high:['#a58ba6',1],top:['#54669f',1],rim:['#f7ab6c',1],cloud:['#ff9d86',1],halo:['#ffb562',1.6],
     dense:.85,cover:-.1,orb:1,lamps:.55,neon:.75,rooms:.8,shaft:.3,wet:.16,rain:0,snow:0,canyon:1,storm:0,beam:.3,exposure:1.02,
     scene:{hemi:['#c3b6d8','#6a4a3a',1.5],moon:['#ffb877',3.2],env:1.7,fog:'#8a6a66'},grade:[[.98,.98,1.07],[1.07,1.,.9],1.08]},
-  snow:{sun:['#b5cdf5',1.35],from:[.42,.6,-.68],sky:['#8fa9cf',1.25],low:['#7d8ba3',1],high:['#5f7190',1],top:['#33435d',1],rim:['#76869f',1],cloud:['#6d7d99',1],halo:['#c2d3ee',.7],
-    dense:2.1,cover:.35,orb:0,lamps:1.1,neon:1,rooms:1.35,shaft:1.6,wet:.42,rain:0,snow:1,canyon:0,storm:0,beam:.9,exposure:1.06,
+  snow:{lamp:['#ffdcae',.85],kerb:['#39d8ff',.9],sun:['#b5cdf5',1.35],from:[.42,.6,-.68],sky:['#8fa9cf',1.25],low:['#7d8ba3',1],high:['#5f7190',1],top:['#33435d',1],rim:['#76869f',1],cloud:['#6d7d99',1],halo:['#c2d3ee',.7],
+    dense:2.1,cover:.35,orb:0,lamps:.62,neon:.9,rooms:1.1,shaft:1.6,wet:.42,rain:0,snow:1,canyon:0,storm:0,beam:.6,exposure:.86,
     scene:{hemi:['#b9cdf0','#66748c',1.25],moon:['#cfe0ff',1.3],env:1.1,fog:'#4a5870'},grade:[[.94,1,1.09],[1.04,1,.95],.96]},
-  blackout:{sun:['#8c8fd8',.55],from:[-.5,.42,-.76],sky:['#5a5c86',.72],low:['#4a2630',1],high:['#2a2036',1],top:['#1a1626',1],rim:['#5e2a2f',1],cloud:['#6b3440',1],halo:['#a05058',.8],
+  blackout:{daemon:true,lamp:['#ffd0b0',.9],kerb:['#ff3d6e',1],sun:['#8c8fd8',.55],from:[-.5,.42,-.76],sky:['#5a5c86',.72],low:['#4a2630',1],high:['#2a2036',1],top:['#1a1626',1],rim:['#5e2a2f',1],cloud:['#6b3440',1],halo:['#a05058',.8],
     dense:1.15,cover:.16,orb:0,lamps:.03,neon:.05,rooms:.05,shaft:1,wet:1,rain:.7,snow:0,canyon:0,storm:5,beam:1.35,exposure:1.2,grid:1,
     scene:{hemi:['#7f80b4','#2a1216',.6],moon:['#9a9cf0',.75],env:.55,fog:'#150d12'},grade:[[1.02,.96,1.1],[1.08,.98,.92],1.05]}
 }
@@ -53,7 +57,7 @@ const NOISE = `
   float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*noise(p);p=p*2.03+17.;a*=.5;}return s;}`
 export const LIGHTS = `${NOISE}
   uniform float time,flash,power,beam,wet,dense,cover,orb,lampOn,neonOn,rooms,shaft,snow,canyon,grid; uniform vec3 carPos,carDir,glow,sirenColor,moon; uniform vec4 siren;
-  uniform vec3 sunCol,skyAmb,hazeLow,hazeHigh,skyTop,skyLow,cloudCol,halo; uniform vec3 cells[6];
+  uniform vec3 lampCol,kerbCol; uniform float kerb; uniform vec3 sunCol,skyAmb,hazeLow,hazeHigh,skyTop,skyLow,cloudCol,halo; uniform vec3 cells[6];
   uniform sampler2D plan,soil;
   vec2 spot(vec3 w){return w.xz/920.+.5;}
   // How much of the power is on. After a blackout it comes back around every firewall that has opened.
@@ -74,7 +78,7 @@ export const LIGHTS = `${NOISE}
     vec2 at=spot(w);float up=max(w.y-6.,0.),low=step(-1.5,w.y);
     float l=texture2D(plan,at).b,s=texture2D(soil,at).a;
     vec3 sign_=s>0.?vec3(1.,.16,.42)*s:vec3(.08,.62,1.)*-s;
-    return (vec3(1.,.56,.23)*l/(1.+up*up*.035)*live(w,lampOn)+sign_/(1.+up*up*.012)*live(w,neonOn))*(.55+.45*max(n.y,0.))*low;
+    return (lampCol*l/(1.+up*up*.035)*live(w,lampOn)+sign_*(1.-.62*snow)/(1.+up*up*.012)*live(w,neonOn))*(.55+.45*max(n.y,0.))*low;
   }
   vec3 carLights(vec3 w,vec3 n){
     vec3 d=w-carPos;float r=length(d);vec3 v=d/max(r,.01);
@@ -96,7 +100,8 @@ export const END = `
   #include <tonemapping_fragment>
   #include <colorspace_fragment>`
 
-// Kinds of masonry: 0 plain stone, 1 gothic windows, 2 narrow bands of windows, 3 iron, 4 shops, 5 slate
+// Kinds of masonry: 0 plain stone, 1 gothic windows, 2 narrow bands of windows, 3 iron, 4 shops, 5 slate,
+// 6 a tower of glass and panels, 7 a modern shop front, 8 a line of light
 function facadeMaterial(){
   return new T.ShaderMaterial({
     uniforms:lights,
@@ -110,12 +115,51 @@ function facadeMaterial(){
         gl_Position=projectionMatrix*viewMatrix*w;
       }`,
     fragmentShader:`${LIGHTS} varying vec3 vPos,vN,vNw,vWorld,vEye; flat varying vec3 vSize; flat varying vec2 vStyle;
+      // A shop of our time: shelves full of bright goods, tubes on the ceiling, a shining floor and customers
+      vec3 arcade(vec3 o,vec3 ray,vec3 size,vec2 id,vec3 lampC,vec3 t,float q,vec3 h){
+        float who=hash(id+11.);vec3 trade=.5+.5*cos(6.283*(who+vec3(0.,.33,.67))),c;
+        float tubes=.35+.9*exp(-abs(fract(h.x/2.2)-.5)*2.5);
+        if(q==t.y){
+          if(ray.y<0.) c=vec3(.3,.31,.34)*(.55+.45*step(.5,fract(h.x*.8+floor(h.z*1.25)*.5)))*.8;
+          else c=vec3(.16)+vec3(3.)*step(abs(fract(h.x/2.2)-.5),.05)*step(.12,fract(h.z*.45));
+        }else{
+          float u=q==t.z?h.x:h.z+7.;vec2 b=vec2(u*5.2,h.y*2.3),k=floor(b),f=fract(b);
+          vec3 good=.5+.5*cos(6.283*(hash(vec2(floor(k.x/3.),k.y)+id)+vec3(0.,.33,.67)));good=mix(good,vec3(.55,.5,.46),.5+.3*hash(k+5.));
+          float full=step(.08,f.x)*step(f.x,.92)*step(f.y,.45+.4*hash(k+2.))*step(h.y,2.75);
+          c=mix(vec3(.04,.045,.06),good*(.35+.45*hash(k+7.)),full)+lampC*.34*smoothstep(.9,1.,f.y)*step(h.y,2.9);
+          if(who<.38){
+            // A kitchen instead: wood, a board with the menu, small lanterns
+            c=vec3(.34,.17,.08)*(.6+.5*step(.12,fract(u*1.6)))*(.7+.4*step(1.1,h.y));
+            vec2 m=vec2(fract(u/1.5)-.5,h.y-2.2);
+            c=mix(c,vec3(.95,.86,.62)*(.5+.5*step(.3,fract(m.y*9.))),step(abs(m.x),.3)*step(abs(m.y),.42));
+            c+=vec3(2.6,.7,.2)*smoothstep(.17,.13,length(vec2((fract(u/1.1)-.5)*1.1,(h.y-3.25)*.8)));
+          }else if(who<.58){
+            // A bar: dark, bottles in front of a shining wall
+            c=vec3(.03,.02,.045)+trade*trade*(.9*smoothstep(.0,.9,fract(h.y*1.1))*step(1.,h.y)*step(h.y,2.8));
+            c*=1.-.75*step(.3,f.x)*step(f.x,.7)*step(f.y,.75)*step(h.y,2.6)*step(1.,h.y);
+          }
+          // Above the shelves runs a band in the colour of the shop.
+          c=mix(c,trade*.9,step(3.,h.y));
+        }
+        c*=lampC*tubes*1.15/(1.+.02*h.z*h.z);
+        // A counter, and somebody in front of it
+        float bar=size.z*.42/ray.z;
+        if(bar<q){ vec2 m=(o+ray*bar).xy;float in_=step(abs(m.x-size.x*(.25+.5*who)),1.1)*step(m.y,1.05);c=mix(c,mix(trade*.5,vec3(.9,.95,1.)*1.1,step(.97,m.y)),in_); }
+        float far=size.z*.3/ray.z;
+        if(far<q&&hash(id+31.)>.3){
+          vec2 m=(o+ray*far).xy-vec2(size.x*(.5+.34*sin(time*.2*(.5+who)+who*40.)),0.);
+          float body=smoothstep(.02,-.02,abs(m.x)-.25+.09*smoothstep(1.1,1.5,m.y))*step(m.y,1.48);
+          c=mix(c,vec3(.03,.03,.045),max(body,smoothstep(.17,.14,length(m-vec2(0.,1.68)))));
+        }
+        return c;
+      }
       // What one sees in a room of this size through the pane at o: walls, a lamp, shelves and somebody who lives there
       vec3 chamber(vec3 o,vec3 ray,vec3 size,vec2 id,vec3 lampC,float shop){
         ray+=vec3(1e-4);
         vec3 t=(step(0.,ray)*size-o)/ray;float q=min(t.x,min(t.y,t.z));
         vec3 h=o+ray*q,lamp=vec3(size.x*.5,min(size.y*.86,4.),size.z*.45);
         float who=hash(id+11.);
+        if(shop>1.5) return arcade(o,ray,size,id,lampC,t,q,h);
         vec3 c=mix(vec3(.62,.44,.28),mix(vec3(.3,.42,.46),vec3(.55,.3,.3),step(.72,who)),step(.45,who));
         if(q==t.y) c=ray.y<0.?vec3(.26,.16,.1)*(.7+.5*step(.12,fract(h.x*2.6))):vec3(.72,.68,.62);
         else if(q==t.z){
@@ -146,6 +190,8 @@ function facadeMaterial(){
         vec3 c=mix(vec3(.062,.068,.084),vec3(.105,.088,.074),hash(vec2(seed*91.,3.)))*(.6+.7*fbm(vWorld.xz*.35+vWorld.y*.4));
         float upright=step(abs(n.y),.5);
         if(kind==3.) c=vec3(.05,.055,.065);
+        if(kind>5.5) c=mix(vec3(.05,.056,.082),vec3(.082,.076,.1),hash(vec2(seed*71.,5.)))*(.8+.3*noise(vec2(p.x*.7+seed*9.,p.y*.05)));
+        vec3 trade=.5+.5*cos(6.283*(hash(vec2(seed*33.,1.))+vec3(0.,.33,.67)));
         if(kind==5.) c=vec3(.045,.06,.075)*(.7+.6*step(.5,fract(p.y*1.4)));
         float white=snow*smoothstep(.22,.5,n.y+.35*(noise(vWorld.xz*.9+vWorld.y*.3)-.5));
         c=mix(c,vec3(.55,.6,.7),white*.92);
@@ -156,6 +202,49 @@ function facadeMaterial(){
           c*=mix(1.,(.72+.5*hash(floor(q)+seed*50.))*(.6+.4*smoothstep(0.,.05,fract(q.y))*smoothstep(0.,.025,fract(q.x))),close);
           c*=.62+.5*noise(vec2(p.x*1.6+seed*40.,p.y*.12));
         }
+        if(upright>.5&&kind>5.5&&kind<7.5){
+          bool shop=kind==7.;
+          float high=shop?vSize.y:3.5,bays=max(1.,floor(span/(shop?6.2:2.7))),u=(p.x/span+.5)*bays,v=p.y/high;
+          vec2 id=vec2(floor(u),floor(v))+floor(seed*997.)+(side?41.:0.)+dot(face,vec3(7.,0.,13.));
+          float fx=abs(fract(u)-.5),fy=fract(v),blur=max(fwidth(u),fwidth(v));
+          // One tenant has several windows side by side.
+          vec2 flat_=shop?id:vec2(floor(u/3.),floor(v))+floor(seed*997.)+(side?41.:0.)+dot(face,vec3(7.,0.,13.));
+          float open=shop?smoothstep(.478,.468,fx)*smoothstep(.05,.06,fy)*smoothstep(.625,.615,fy):smoothstep(.46,.445,fx)*smoothstep(.24,.27,fy)*smoothstep(.93,.9,fy);
+          // Panels with dark joints, a bright edge on every ceiling
+          c*=(.72+.4*hash(vec2(floor(u*2.),floor(v*2.))+seed*9.))*(.55+.45*smoothstep(.0,.03,abs(fract(u*2.)-.5)*.5));
+          if(!shop) c+=vec3(.03,.034,.05)*smoothstep(.05,.02,fy);
+          float bars=shop?smoothstep(.004,.012,abs(fract(u*3.)-.5)*.33)*smoothstep(.004,.012,abs(fy-.5)):smoothstep(.01,.03,fx);
+          float chance=shop?.94:.34+.2*step(.55,hash(vec2(seed*17.,floor(v/5.))));
+          float who=hash(flat_),there=live(vWorld,rooms),on=step(who,chance*min(1.4,rooms+grid)+power*.6)*(grid>.5?min(there,1.6):1.);
+          float tone=hash(flat_+9.);
+          vec3 lampC=shop?mix(vec3(1.,.82,.58),vec3(.78,.94,1.),step(.45,tone)):tone<.4?vec3(1.,.66,.34):tone<.75?vec3(.86,.9,1.):tone<.9?vec3(.35,.8,.95):vec3(.85,.35,.8);
+          float things=smoothstep(.35,.6,noise(vec2(fract(u)*4.+hash(id)*30.,fy*5.))+fy*.55-.12)*.7+.3;
+          float blind=mix(1.,.5+.25*step(.5,fract(fy*18.)),step(.66,hash(id+2.))*step(hash(id+6.),fy));
+          vec3 inside=lampC*(.3+.7*hash(id+5.))*(.35+.9*fy)*things*(shop?1.5:.95*blind);
+          float dist=distance(vWorld,cameraPosition);
+          if(dist<78.&&on*open>.01){
+            vec3 size=vec3(span/bays,shop?vSize.y*.72:high,shop?6.5:4.5);
+            vec3 ray=normalize(vec3(side?vEye.z:vEye.x,vEye.y,abs(side?vEye.x:vEye.z)+.02));
+            inside=mix(inside,chamber(vec3(fract(u)*size.x,fy*high,0.),ray,size,id,lampC*(shop?1.25:.6),shop?2.:0.)*(shop?.95:.8*blind),smoothstep(78.,48.,dist));
+          }
+          vec3 view=normalize(vWorld-cameraPosition),back=reflect(view,normalize(n+(hash(id+4.)-.5)*.03));
+          float fres=pow(1.-abs(dot(view,n)),3.);
+          vec3 glass=vec3(.01,.014,.028)+flash*.12+mix(skyLow,skyTop,clamp(back.y*2.,0.,1.))*(.16+.7*fres)+lamps(vWorld,vec3(0.,1.,0.))*fres*.5+sunCol*orb*.5*pow(max(dot(back,moon),0.),30.)*sunlit(vWorld);
+          c=mix(mix(c,glass,open),mix(c,glass,.6),smoothstep(.3,.8,blur));
+          light=mix(inside*on*open*mix(.2,1.,bars),lampC*.14*(chance*there+power*.6)*step(.3,hash(floor(flat_*.5))),smoothstep(.3,.8,blur));
+          if(shop){
+            // A lit frieze above the windows, and a line of light below the ceiling
+            float panel=smoothstep(.485,.475,fx)*smoothstep(.66,.67,fy)*smoothstep(.95,.94,fy);
+            vec3 own=.5+.5*cos(6.283*(hash(id+14.)+vec3(0.,.33,.67)));
+            c=mix(c,vec3(.03,.032,.045)*(.6+.8*step(.5,fract(p.x*3.))),panel*.8);light+=panel*own*own*.1*min(1.5,live(vWorld,neonOn));
+            light+=vec3(.9,.95,1.)*smoothstep(.012,.0,abs(fy-.64))*1.3*min(1.5,live(vWorld,neonOn));
+          }else{
+            // Some towers carry a line of light along their edges.
+            float edge=span*.5-abs(p.x),line=smoothstep(.2,.1,abs(edge-.34))*step(.5,hash(vec2(seed*7.,2.)));
+            light+=line*trade*trade*1.5*min(1.5,live(vWorld,neonOn));
+          }
+        }
+        if(kind==8.) light=mix(vec3(.16,.95,.95),mix(vec3(1.,.25,.6),vec3(1.,.62,.2),step(.66,seed)),step(.33,seed))*1.9*min(1.5,live(vWorld,neonOn));
         if(upright>.5&&(kind==1.||kind==2.||kind==4.)){
           bool shop=kind==4.&&p.y<5.;
           float wide=kind==2.?2.3:shop?5.4:3.4,high=kind==2.?3.6:shop?5.:7.4;
@@ -202,7 +291,7 @@ function facadeMaterial(){
         vec3 l=sky+sunCol*max(dot(n,moon),0.)*.9*sunlit(vWorld)+flash*vec3(.75,.85,1.05)*(.4+.6*max(n.y,0.));
         l+=lamps(vWorld,n)*3.6;
         // The glow of the streets climbs the walls.
-        l+=vec3(.55,.3,.15)*exp(-max(vWorld.y,0.)/18.)*.55*smoothstep(-26.,0.,texture2D(plan,spot(vWorld)).r)*min(1.,live(vWorld,lampOn));
+        l+=mix(vec3(.3,.2,.34),lampCol*.5,.6)*exp(-max(vWorld.y,0.)/18.)*.55*smoothstep(-26.,0.,texture2D(plan,spot(vWorld)).r)*min(1.,live(vWorld,lampOn));
         l+=carLights(vWorld,n);
         c=c*l+light;
         gl_FragColor=vec4(haze(c,vWorld),1.);${END}
@@ -214,7 +303,7 @@ function facadeMaterial(){
  * Small things in the street: figures, trees, awnings. White parts take the colour of their copy, colours above 1 shine.
  * With `walks` the parts below the hip swing; every copy then brings its `gait`: phase and how far it reaches.
  */
-export function stuffMaterial({walks=false,both=false}={}){
+export function stuffMaterial({walks=false,both=false,leaves=false}={}){
   return new T.ShaderMaterial({
     uniforms:lights,vertexColors:true,side:both?T.DoubleSide:0,
     vertexShader:`${walks?'attribute vec2 gait;':''}varying vec3 vC,vN,vWorld;
@@ -233,14 +322,14 @@ export function stuffMaterial({walks=false,both=false}={}){
       }`,
     fragmentShader:`${LIGHTS} varying vec3 vC,vN,vWorld;
       void main(){
-        vec3 n=normalize(vN);${both?'if(!gl_FrontFacing) n=-n;':''}
+        vec3 n=normalize(vN);${both&&!leaves?'if(!gl_FrontFacing) n=-n;':''}
         vec3 c=vC;
         if(max(c.r,max(c.g,c.b))>1.05){
           // What runs on a battery shines in a blackout, too.
           c*=c.b>c.r?1.:min(1.4,live(vWorld,neonOn));
         }else{
           c=mix(c*c,vec3(.55,.6,.7),snow*smoothstep(.3,.6,n.y+.3*(noise(vWorld.xz*4.)-.5))*.9);
-          vec3 l=skyAmb*(.62+.38*n.y)+sunCol*max(dot(n,moon),0.)*.9*sunlit(vWorld)+flash*vec3(.7,.8,1.)*.6;
+          vec3 l=skyAmb*(.62+.38*n.y)+${leaves?'lamps(vWorld,vec3(0.,1.,0.))*2.4+kerbCol*kerb*live(vWorld,neonOn)*.22*max(0.,1.-n.y)*smoothstep(7.,2.,vWorld.y)+':''}sunCol*max(dot(n,moon),0.)*.9*sunlit(vWorld)+flash*vec3(.7,.8,1.)*.6;
           l+=lamps(vWorld,n)*(2.6+1.6*max(n.y,0.))+carLights(vWorld,n);
           // A rim of light from behind lifts the shape off the street.
           vec3 eye=normalize(cameraPosition-vWorld);
@@ -290,7 +379,10 @@ function groundMaterial(mirror,matrix){
           vec2 id=floor(w/31.),mh=(fract(w/31.)-.5)*31.-(vec2(hash(id),hash(id+7.))-.5)*16.;
           c=mix(c,vec3(.02),smoothstep(.56,.53,length(mh))*step(1.5,edge));
         }
-        float pool=smoothstep(.5,.63,fbm(w*.13+4.)+.12*fbm(w*.9))*(road<.5?1.:.55)*smoothstep(.2,.7,wet);
+        // A line of light runs along the kerb.
+        float rim=land*(band(edge-.16,.045)+.16*exp(-abs(edge-.16)*1.9))*step(3.2,rest)*kerb*min(1.5,live(vWorld,neonOn));
+        vec3 rimC=mix(kerbCol,kerbCol.zxy,smoothstep(.56,.6,noise(w*.011+7.)));
+        float pool=smoothstep(.46,.6,fbm(w*.11+4.)+.1*fbm(w*.9))*(road<.5?1.:.55)*smoothstep(.2,.7,wet);
         // Snow lies on the pavement, and on the street where no wheels run.
         float deep=0.;
         if(snow>0.){
@@ -301,9 +393,9 @@ function groundMaterial(mirror,matrix){
           pool*=1.-deep;
         }
         vec3 n=vec3(0.,1.,0.);
-        vec2 wave=(vec2(noise(w*5.+3.),noise(w*5.+31.))-.5)*mix(.05,.008,pool);
+        vec2 wave=(vec2(noise(w*3.+3.),noise(w*3.+31.))-.5)*mix(.026,.006,pool);
         float close=smoothstep(45.,8.,dist);
-        if(wet>.6) wave+=(drops(w*1.7)+drops(w*2.9+5.))*.035*close*(.35+pool);
+        if(wet>.6) wave+=(drops(w*1.7)+drops(w*2.9+5.))*.017*close*(.35+pool);
         if(land<.5&&edge<0.){
           c=vec3(.006,.012,.018);
           vec2 q=w*.09;wave=(vec2(fbm(q+time*.16),fbm(q*1.3-time*.13+9.))-.5)*.2+(vec2(noise(w*.7+time),noise(w*.8-time))-.5)*.05;pool=1.;
@@ -312,7 +404,7 @@ function groundMaterial(mirror,matrix){
         }
         vec3 eye=normalize(cameraPosition-vWorld);
         float graze=pow(1.-max(eye.y,0.),4.);
-        float shine=(mix(.13,.34,pool)+mix(.5,.62,pool)*graze)*(land<.5&&edge<0.?1.:wet)*(1.-deep*.94);
+        float shine=(mix(.17,.46,pool)+mix(.55,.5,pool)*graze)*(land<.5&&edge<0.?1.:wet)*(1.-deep*.94);
         if(road>.5) shine*=.6;
         vec3 l=skyAmb+sunCol*(canyon>.5?max(moon.y,.3)*1.5*sunlit(vWorld):.35)+flash*vec3(.6,.7,.9);
         l+=lamps(vWorld,n)*4.4+carLights(vWorld,n);
@@ -320,17 +412,19 @@ function groundMaterial(mirror,matrix){
         vec3 r=mix(skyLow,skyTop,.6);
         if(mirrored>.5){
           vec2 uv=vMirror.xy/vMirror.w;
-          float rough=mix(.05,.008,pool)*clamp(18./dist,.25,1.);
+          float rough=mix(.05,.007,pool)*clamp(18./dist,.25,1.);
           r=vec3(0.);
-          // Wet asphalt draws lights out towards the eye.
-          for(int i=0;i<6;i++){
-            float k=(float(i)-1.5+hash(gl_FragCoord.xy+float(i)))/5.;
-            r+=min(texture2D(mirror,uv+wave*vec2(.6,1.)*clamp(14./dist,.12,1.)+vec2((hash(gl_FragCoord.yx+float(i)*3.)-.5)*rough*.35,k*rough*2.2)).rgb,vec3(6.));
+          // Wet asphalt draws lights out towards the eye: soft steps of a small picture, so nothing flickers.
+          vec2 at_=uv+wave*vec2(.55,.8)*clamp(14./dist,.12,1.);
+          float blurry=mix(2.3,.35,pool),sum=0.,jitter=hash(gl_FragCoord.xy)-.5;
+          for(int i=0;i<5;i++){
+            float k=(float(i)-1.+jitter*.7)/4.,much=1.-.16*float(i);
+            r+=min(textureLod(mirror,at_+vec2(0.,k*rough*2.4),blurry).rgb,vec3(5.))*much;sum+=much;
           }
-          r/=6.;
+          r/=sum;
         }else r+=lamps(vWorld,n)*.35;
         // Highlights of the lanterns when there is no mirror, and a little on top of it otherwise
-        c=mix(c,r,clamp(shine,0.,.95));
+        c=mix(c,r,clamp(shine,0.,.95))+rimC*rim*1.9*(1.-deep*.5);
         gl_FragColor=vec4(haze(c,vWorld),1.);${END}
       }`
   })
@@ -376,7 +470,7 @@ function roadMaterial(){
           // Lanterns stand on both sides in turn.
           float m=mod(run-14.,56.)-28.,m2=mod(run+14.,56.)-28.;
           vec2 a=vec2(side-wide+1.5,m),b=vec2(side+wide-1.5,m2);
-          l+=vec3(1.,.56,.23)*(1./(1.+dot(a,a)*.02)+1./(1.+dot(b,b)*.02))*3.*smoothstep(1.,5.,vWorld.y)*live(vWorld,lampOn);
+          l+=lampCol*(1./(1.+dot(a,a)*.02)+1./(1.+dot(b,b)*.02))*3.*smoothstep(1.,5.,vWorld.y)*live(vWorld,lampOn);
         }
         if(what==2.){
           // Tiles, a coloured stripe and light from the ceiling
@@ -499,6 +593,29 @@ export function createCity(scene){
 
   const boxes = [], roofs = [], beacons = [], beasts = []
   /** A house with its middle at a place. Its front lies along the direction `turn`. */
+  /** A tower of our time: a glazed shop floor, bands of windows, set-backs, edges of light and a roof full of machines. */
+  function highrise(cx,cz,w,d,h,turn){
+    const first = boxes.length, lights_ = beacons.length, seed = rand(), base = 5.8, tone = rand()
+    boxes.push([0,0,0,w,base,d,7,seed],[0,base,0,w+1.5,.34,d+1.5,0,seed],[0,base+.34,0,w+1.56,.1,d+1.56,8,tone])
+    let y = base+.34, tw = w-.6, td = d-.6
+    const tiers = h>90?[.5,.3,.2]:h>48?[.64,.36]:[1]
+    tiers.forEach((share,k)=>{
+      const th = Math.max(7,(h-base)*share)
+      boxes.push([0,y,0,tw,th,td,6,(seed+k*.17)%1],[0,y+th,0,tw+.5,.7,td+.5,0,seed])
+      if(k===0&&rand()<.5) boxes.push([0,y+th+.7,0,tw+.55,.12,td+.55,8,tone])
+      // Fins and a shaft give the front depth.
+      const fins = Math.max(1,Math.round(tw/7))
+      if(k<2&&rand()<.6) for(let i=0;i<=fins;i++) for(const s of [-1,1]) boxes.push([(i/fins-.5)*tw*.98,y,s*(td/2+.22),.34,th+(k?0:1.1),.6,0,seed])
+      else if(k===0){ const side = rand()<.5?-1:1; boxes.push([side*(tw/2-2.4),y,td/2+.5,4.2,th+3,1.4,2,(seed+.4)%1]) }
+      y += th+.7
+      if(k<tiers.length-1){ const shift = (rand()-.5)*tw*.12; tw *= .74+rand()*.1; td *= .74+rand()*.1; boxes.push([shift,y,0,tw*1.05,1.4,td*1.05,0,seed]) }
+    })
+    boxes.push([tw*.2,y,-td*.1,tw*.34,3.6,td*.36,0,seed],[-tw*.22,y,td*.2,tw*.22,2.2,td*.26,3,seed])
+    if(h>52){ const mast = 9+rand()*16; boxes.push([tw*.2,y+3.6,-td*.1,.34,mast,.34,3,seed]); beacons.push([tw*.2,y+3.6+mast,-td*.1]) }
+    const c = Math.cos(turn), s = Math.sin(turn)
+    for(const [list,from] of [[boxes,first],[beacons,lights_]]) for(let i=from;i<list.length;i++){ const p = list[i], px = p[0], pz = p[2]; p[0] = cx+px*c+pz*s; p[2] = cz-px*s+pz*c; if(list===boxes) p[8] = turn }
+    return y
+  }
   function tower(cx,cz,w,d,h,turn,open=true,style=rand()<.62?1:2){
     const marks = [boxes.length,roofs.length,beacons.length,beasts.length], x = 0, z = 0
     const seed = rand(), foot = Math.min(h*.5,9+rand()*4)
@@ -590,17 +707,24 @@ export function createCity(scene){
   function quarter(x,z){
     const middle = Math.hypot(x-10,z+20)
     if(x>238) return {name:'docks',high:()=>9+rand()*9,wide:[20,34],signs:.12,style:2}
-    if(middle<165) return {name:'centre',high:()=>62+rand()*95,wide:[18,30],signs:.4}
+    if(middle<165) return {name:'centre',high:()=>62+rand()*95,wide:[18,30],signs:.6,modern:.72}
     if(x<-60&&z<30) return {name:'old town',high:()=>15+rand()*20,wide:[11,18],signs:.3,style:1}
-    if(x>-40&&z>60) return {name:'neon',high:()=>24+rand()*46,wide:[13,22],signs:.95}
-    return {name:'north',high:()=>30+rand()*52,wide:[15,26],signs:.4}
+    if(x>-40&&z>60) return {name:'neon',high:()=>24+rand()*46,wide:[13,22],signs:1,modern:1}
+    return {name:'north',high:()=>30+rand()*52,wide:[15,26],signs:.45,modern:.5}
   }
   const fronts = []
   // A steep roof needs room as well.
   const over = (h,w) => h>14?h+w*2.4+12:h+2
   function house(x,z,w,d,turn,h,area,front){
     let tall = false
-    if(h<=14&&area.name!=='docks'){
+    const modern = rand()<(area.modern||0)
+    if(modern&&h>14){ highrise(x,z,w,d,h,turn) }
+    else if(modern){
+      // Low shops with one floor above them
+      const seed = rand(), tone = rand()
+      boxes.push([x,0,z,w,Math.min(h,5.8),d,7,seed,turn],[x,Math.min(h,5.8),z,w+1.2,.3,d+1.2,0,seed,turn],[x,Math.min(h,5.8)+.3,z,w+1.25,.1,d+1.25,8,tone,turn])
+      if(h>7) boxes.push([x,6.1,z,w-.8,h-6.1,d-.8,6,seed,turn],[x,h,z,w-.4,.5,d-.4,0,seed,turn])
+    }else if(h<=14&&area.name!=='docks'){
       // Low arcades with a flat roof fit below the bridges.
       const seed = rand()
       boxes.push([x,0,z,w,h,d,4,seed,turn],[x,h,z,w+.8,.8,d+.8,0,seed,turn],[x,h+.8,z,w*.4,1.6,d*.4,0,seed,turn])
@@ -618,7 +742,7 @@ export function createCity(scene){
       if(rand()<.35){ boxes.push([x+c*w*.35,0,z-s*w*.35,2.6,34+rand()*14,2.6,0,seed,turn]) }
     }else{ tower(x,z,w-1.4,d-1.4,h,turn,true,area.style); tall = true }
     solid(x,z,w,d,turn,h<=14?h+1:h+8)
-    if(front!=null) fronts.push({x,z,w,d,h,turn,front,area,...tall?{span:w-1.4,face:d/2-.7}:{span:w,face:d/2}})
+    if(front!=null) fronts.push({x,z,w,d,h,turn,front,area,modern,...tall?{span:w-1.4,face:d/2-.7}:{span:w,face:d/2}})
   }
   const place_ = {}
   // First along the streets, wall to wall
@@ -798,6 +922,7 @@ export function createCity(scene){
       instanceMatrix:{}
     }
   }
+  const nearest = (x,z) => { let near = null, far = 1e9; for(const block of blocks.values()){ const d = Math.hypot(block.x-x,block.z-z); if(d<far){ far = d; near = block } } return near }
   let sight = 330
   /** Hides the small parts of blocks that are farther away than `sight`, and for the mirror whole blocks as well. */
   function thinOut(x,z,mirrored){
@@ -904,15 +1029,16 @@ export function createCity(scene){
   }
   // Floodlights in front of the firewalls
   for(const g of map.gates) for(const a of [-46,-22,22,46]) for(const c of [-15,0,15]){ const [x,z] = map.beside(g,a,c); map.shed(map.fields.lamp,x,z,30,.55,9) }
+  // A slender mast, an arm with a bend, a flat head full of light, and a line of light towards the street
   const lampPost = join([
-    [new T.CylinderGeometry(.32,.42,.7,8),'#1b1f24',0,.35],[new T.CylinderGeometry(.09,.15,6.6,8),'#1b1f24',0,3.9],
-    [cuboid(2.4,.1,.1),'#1b1f24',-1.25,7.15],[new T.TorusGeometry(.55,.05,5,12,Math.PI/2),'#1b1f24',-.62,6.55],
-    [new T.ConeGeometry(.42,.6,6),'#1b1f24',-2.5,7.45],[new T.ConeGeometry(.12,.7,4),'#1b1f24',0,7.5]
+    [new T.CylinderGeometry(.26,.34,.5,8),'#23272e',0,.25],[new T.CylinderGeometry(.085,.13,6.5,8),'#2c323a',0,3.7],
+    [new T.TorusGeometry(.62,.075,6,8,Math.PI/2).rotateY(Math.PI),'#2c323a',-.62,6.9],[cuboid(1.5,.12,.14),'#2c323a',-1.3,7.52],
+    [cuboid(1.5,.12,.42),'#23272e',-2.5,7.5,0,0,0,.05],[cuboid(.2,.5,.26),'#23272e',-.05,1.5]
   ])
-  const lampHead = join([[new T.CylinderGeometry(.3,.19,.62,6),{color:'#ffb055',power:5},-2.5,6.85]])
+  const lampHead = join([[cuboid(1.3,.06,.32),{color:'#ffffff',power:5.5},-2.5,7.41,0,0,0,.05],[cuboid(.05,4.1,.07),{color:'#18e0cc',power:1.5},-.14,4.3]])
   const lampPosts = spread(lampPost,iron,posts), lampHeads = instances(lampHead,new T.ShaderMaterial({uniforms:lights,vertexColors:true,
     vertexShader:'varying vec3 vC,vWorld;void main(){vC=color;vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);vWorld=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}',
-    fragmentShader:`${LIGHTS} varying vec3 vC,vWorld;void main(){gl_FragColor=vec4(haze(vC*(.04+min(1.6,live(vWorld,lampOn))),vWorld),1.);${END}}`}),posts)
+    fragmentShader:`${LIGHTS} varying vec3 vC,vWorld;void main(){vec3 c=vC.r>3.?vC*lampCol/max(lampCol.r,max(lampCol.g,lampCol.b)):vC.g>0.?mix(kerbCol,vC,.15)*1.5*kerb:vC;gl_FragColor=vec4(haze(c*(.04+min(1.6,live(vWorld,lampOn))),vWorld),1.);${END}}`}),posts)
   // A winged beast that looks down into the street
   const beast = join([
     [new T.SphereGeometry(.5,8,6),'#23272e',0,.55,-.1],[new T.SphereGeometry(.3,8,6),'#23272e',0,.95,-.75],
@@ -924,43 +1050,21 @@ export function createCity(scene){
   spread(beast,iron,beasts)
   scene.add(lampHeads,beacon)
 
-  const NAMES = ['HOTEL PING','CAFÉ CACHE','TTL PFANDHAUS','404 MOTEL','DNS DINER','ROOT BAR','PROXY CLUB','RAID & SÖHNE'], TALL = ['HOTEL','KABEL','RADIO','PORT 80','KINO','LAN BAR','OPER','SWITCH']
-  const TONES = ['#ff5a3c','#39d8ff','#ffb03a','#ff4f9a','#6affc0','#ffd76a','#b18cff','#ff7a3a']
-  function atlas(names,tall){
-    const canvas = document.createElement('canvas'), g = canvas.getContext('2d')
-    canvas.width = canvas.height = 1024
-    g.textAlign = 'center'; g.textBaseline = 'middle'
-    names.forEach((name,i)=>{
-      g.save()
-      if(tall) g.translate(i*128+64,512)
-      else g.translate(512,i*128+64)
-      g.fillStyle = '#0c0e13'
-      if(tall) g.fillRect(-60,-508,120,1016)
-      else g.fillRect(-508,-60,1016,120)
-      g.strokeStyle = g.fillStyle = g.shadowColor = TONES[(i+(tall?3:0))%8]
-      g.lineWidth = 6; g.shadowBlur = 18
-      if(tall) g.strokeRect(-50,-498,100,996)
-      else g.strokeRect(-498,-50,996,100)
-      g.font = `700 ${tall?96:84}px ${mono}`
-      if(tall) [...name].forEach((letter,k,all)=>g.fillText(letter,0,(k-(all.length-1)/2)*Math.min(150,930/all.length)))
-      else g.fillText(name,0,6,960)
-      g.restore()
-    })
-    const map = new T.CanvasTexture(canvas)
-    map.colorSpace = T.SRGBColorSpace
-    map.anisotropy = 4
-    return map
-  }
-  function signs(names,tall,list){
+  /** Lit boards from one picture with `across` by `down` fields. Each is [x, y, z, turn, width, height, field]. */
+  function signs(map_,across,down,list,power){
     const shape = new T.PlaneGeometry(1,1), cell = new Float32Array(list.length*2)
     const mesh = new T.InstancedMesh(shape,new T.ShaderMaterial({
-      uniforms:{...lights,map:{value:atlas(names,tall)}},
+      uniforms:{...lights,map:{value:map_}},
       vertexShader:`attribute vec2 cell;varying vec2 vUv;varying float vSeed;varying vec3 vWorld;
-        void main(){vUv=${tall?'vec2((uv.x+cell.x)/8.,uv.y)':'vec2(uv.x,1.-(cell.x+1.-uv.y)/8.)'};vSeed=cell.y;
+        void main(){float col=mod(cell.x,${across}.),row=floor(cell.x/${across}.);vUv=vec2((uv.x*.996+.002+col)/${across}.,1.-(row+.002+(1.-uv.y)*.996)/${down}.);vSeed=cell.y;
           vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);vWorld=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
       fragmentShader:`${LIGHTS} uniform sampler2D map;varying vec2 vUv;varying float vSeed;varying vec3 vWorld;
-        void main(){float on=.75+.25*sin(time*50.*step(.8,vSeed))*step(.5,noise(vec2(time*3.,vSeed*40.)));
-          vec3 c=texture2D(map,vUv).rgb;gl_FragColor=vec4(haze((c*c*3.4*on+c*.15)*min(1.5,live(vWorld,neonOn)),vWorld),1.);${END}}`
+        void main(){
+          // A few of them have a loose contact.
+          float on=1.-.55*step(.93,vSeed)*step(.62,noise(vec2(time*7.,vSeed*40.)));
+          vec3 c=texture2D(map,vUv).rgb;float bright=max(c.r,max(c.g,c.b));
+          c=c*(.42+.78*bright)*${power.toFixed(2)}*on*min(1.5,live(vWorld,neonOn))+c*skyAmb*.25;
+          gl_FragColor=vec4(haze(c,vWorld),1.);${END}}`
     }),list.length)
     list.forEach(([x,y,z,turn,w,h,name],i)=>{
       place.position.set(x,y,z); place.rotation.set(0,turn,0); place.scale.set(w,h,1); place.updateMatrix()
@@ -971,23 +1075,63 @@ export function createCity(scene){
     mesh.frustumCulled = false
     return mesh
   }
-  const flat = [], upright = [], tinted = {1:-1,4:-1,0:.8,3:1,6:.9}
+  const flat = [], upright = [], large = [], frames = []
+  /** Warm and pink light falls to one side of a scale, cold light to the other. */
+  const shade = tone => { const c = new T.Color(tone); return c.r>c.b*1.05?.85:-.85 }
   for(const f of fronts){
-    const nx = Math.sin(f.front), nz = Math.cos(f.front), tx = nz, tz = -nx
-    const glow = (name,x,z,power) => { if(tinted[name]) map.shed(map.fields.neon,x+nx*3,z+nz*3,24,tinted[name]*power,5) }
-    if(rand()<f.area.signs*.8){
-      const name = Math.floor(rand()*8), wide = Math.min(8.4,f.w*.8), y = Math.min(f.h-1,6.4)
-      flat.push([f.x+nx*(f.d/2+.75),y,f.z+nz*(f.d/2+.75),f.front,wide,wide/8,name]); glow(name,f.x+nx*f.d/2,f.z+nz*f.d/2,.7)
+    const nx = Math.sin(f.front), nz = Math.cos(f.front), tx = nz, tz = -nx, out = f.d/2, turn = f.front
+    const at = (along,far) => [f.x+nx*(out+far)+tx*along,f.z+nz*(out+far)+tz*along]
+    const glow = (tone,along,power) => { const [x,z] = at(along,3); map.shed(map.fields.neon,x,z,24,shade(tone)*power,5) }
+    const busy = f.area.signs
+    if(f.modern){
+      // A board above every shop window
+      const bays = Math.max(1,Math.floor(f.w/6.2)), wide = f.w/bays
+      for(let i=0;i<bays;i++){
+        if(rand()>.45+busy*.5) continue
+        const along = ((i+.5)/bays-.5)*f.w, name = Math.floor(rand()*16), [x,z] = at(along,.34), w = Math.min(wide-.5,7.4)
+        flat.push([x,4.66,z,turn,w,w/5.33,name]); frames.push([x-nx*.17,4.66-w/10.66-.06,z-nz*.17,w+.16,w/5.33+.12,.3,3,.5,turn])
+        glow(SHOPTONES[name],along,.5)
+      }
+    }else if(rand()<busy*.7){
+      const name = Math.floor(rand()*16), w = Math.min(7.6,f.w*.72), [x,z] = at(0,.75)
+      flat.push([x,Math.min(f.h-1,6.2),z,turn,w,w/5.33,name]); glow(SHOPTONES[name],0,.6)
     }
-    if(f.h>20&&rand()<f.area.signs){
-      const name = Math.floor(rand()*8), along = (rand()-.5)*f.w*.7, x = f.x+nx*(f.d/2+1.9)+tx*along, z = f.z+nz*(f.d/2+1.9)+tz*along, y = 12+rand()*Math.min(9,f.h-19)
-      upright.push([x,y,z,f.front+Math.PI/2,1.5,9,name],[x,y,z,f.front-Math.PI/2,1.5,9,name]); glow((name+3)%8,x,z,1)
+    // Blades stand out from the houses, above each other and side by side.
+    if(f.h>17){
+      const many = f.modern?Math.max(1,Math.round(f.w/8.5*busy)):Number(rand()<busy)
+      for(let i=0;i<many;i++){
+        const along = many===1?(rand()-.5)*f.w*.7:((i+.5)/many-.5)*f.w+(rand()-.5)*2, high = Math.min(f.h-9,7.5+rand()*7), rows = f.h>34&&rand()<busy*.6?2:1
+        for(let k=0,y=high;k<rows;k++){
+          const name = Math.floor(rand()*12), h = 6.6+rand()*4.4, w = h/6, [x,z] = at(along,w/2+.55)
+          if(y+h>f.h-2) break
+          for(const s of [-1,1]) upright.push([x+tx*s*.13,y+h/2,z+tz*s*.13,turn+s*Math.PI/2,w,h,name])
+          frames.push([x,y-.06,z,.24,h+.12,w+.12,3,.5,turn],[x-nx*(w/2+.3),y+h*.2,z-nz*(w/2+.3),.1,.1,.7,3,.5,turn],[x-nx*(w/2+.3),y+h*.8,z-nz*(w/2+.3),.1,.1,.7,3,.5,turn])
+          if(!k) glow(bladeTone(name),along,.9)
+          y += h+1.4+rand()*3
+        }
+      }
     }
-    // Large boards on the roofs of the neon quarter
-    if(f.area.name==='neon'&&f.h>26&&rand()<.4){ const name = Math.floor(rand()*8); flat.push([f.x+nx*f.d*.42,f.h+4,f.z+nz*f.d*.42,f.front,15,1.9,name]) }
+    // Large pictures on the walls and on the roofs
+    if(f.modern&&f.h>26&&rand()<busy*.42){
+      const size = Math.min(9.5,f.w*.5), side = rand()<.5?-1:1, [x,z] = at(side*(f.w/2-size/2-1),.5), y = Math.min(f.h-size/2-2,17+rand()*9)
+      large.push([x,y,z,turn,size,size,Math.floor(rand()*8)]); frames.push([x-nx*.2,y-size/2-.15,z-nz*.2,size+.3,size+.3,.3,3,.5,turn])
+    }
+    if(f.area.name==='neon'&&f.h>26&&f.h<62&&rand()<.3){
+      const name = Math.floor(rand()*16), w = Math.min(17,f.w*.9), [x,z] = at(0,-1.2)
+      flat.push([x,f.h+3.6,z,turn,w,w/5.33,name]); for(const k of [-.4,0,.4]) frames.push([x+tx*w*k-nx*.5,f.h-1,z+tz*w*k-nz*.5,.18,6,.18,3,.5,turn])
+    }
   }
-  const neon = [signs(NAMES,false,flat),signs(TALL,true,upright)]
+  const neon = [signs(shopBoards(),2,8,flat,1.5),signs(bladeBoards(),12,1,upright,1.55),signs(posterBoards(),4,2,large,1.2)]
   scene.add(...neon)
+  for(const block of blocks.values()){
+    // The boxes behind the boards join the small parts of their block.
+    const own = frames.filter(p=>nearest(p[0],p[2])===block)
+    if(!own.length) continue
+    const mesh = masonry(own)
+    mesh.computeBoundingSphere(); mesh.frustumCulled = true
+    if(block.meshes.length%2===0) block.meshes.push(null)
+    block.meshes.push(mesh); scene.add(mesh)
+  }
 
   // The map of the ground becomes two pictures for the shaders.
   {
@@ -1006,7 +1150,7 @@ export function createCity(scene){
 
   /* Streets with a mirror */
 
-  const mirror = new T.WebGLRenderTarget(4,4,{type:T.HalfFloatType}), mirrorMatrix = new T.Matrix4()
+  const mirror = new T.WebGLRenderTarget(4,4,{type:T.HalfFloatType,generateMipmaps:true,minFilter:1008}), mirrorMatrix = new T.Matrix4()
   const ground = groundMaterial(mirror.texture,mirrorMatrix)
   const plain = new T.Mesh(new T.PlaneGeometry(2600,2600).rotateX(-Math.PI/2),ground)
   plain.frustumCulled = false
@@ -1101,7 +1245,7 @@ export function createCity(scene){
     mood = MOODS[name]
     const paint = (key,[color,power]) => lights[key].value.set(color).multiplyScalar(power)
     paint('sunCol',mood.sun); paint('skyAmb',mood.sky); paint('hazeLow',mood.low); paint('hazeHigh',mood.high)
-    paint('skyTop',mood.top); paint('skyLow',mood.rim); paint('cloudCol',mood.cloud); paint('halo',mood.halo)
+    paint('skyTop',mood.top); paint('skyLow',mood.rim); paint('cloudCol',mood.cloud); paint('halo',mood.halo); paint('lampCol',mood.lamp); lights.kerbCol.value.set(mood.kerb[0]); lights.kerb.value = mood.kerb[1]
     for(const [key,value] of Object.entries({dense:mood.dense,cover:mood.cover,orb:mood.orb,lampOn:mood.lamps,neonOn:mood.neon,rooms:mood.rooms,shaft:mood.shaft,wet:mood.wet,snow:mood.snow,canyon:mood.canyon,grid:mood.grid||0})) lights[key].value = value
     lights.moon.value.set(...mood.from).normalize()
     lights.flash.value = 0

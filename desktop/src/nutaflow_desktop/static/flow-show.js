@@ -25,7 +25,7 @@ export function createShow({scene,city}){
     `${LIGHTS} varying vec2 vUv;varying vec3 vN,vV,vWorld;
     void main(){float d=distance(vWorld,cameraPosition),edge=pow(abs(dot(vN,vV)),1.8);
       float rain=.65+.5*noise(vec2(vUv.x*26.,vUv.y*2.2+time*3.1));
-      gl_FragColor=vec4(vec3(1.,.58,.25)*edge*pow(vUv.y,1.7)*rain*.17*shaft*min(1.5,live(vWorld,lampOn))*smoothstep(150.,70.,d)*smoothstep(2.,9.,d),1.);}`)
+      gl_FragColor=vec4(lampCol*edge*pow(vUv.y,1.7)*rain*.17*shaft*min(1.5,live(vWorld,lampOn))*smoothstep(150.,70.,d)*smoothstep(2.,9.,d),1.);}`)
   const cones = add(new T.InstancedMesh(new T.ConeGeometry(3.1,CONE,14,1,true).translate(0,-CONE/2,0),beam,city.posts.length))
   function setCone(i,on=true){
     const [x,y,z,turn] = city.posts[i]
