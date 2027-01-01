@@ -148,9 +148,10 @@ function rackMaterial(time){
 function floorMaterial(){
   return new T.ShaderMaterial({
     uniforms:fogUniforms,
-    vertexShader:`varying vec2 vPos; varying float vDepth;
-      void main(){vec4 w=modelMatrix*vec4(position,1.);vPos=w.xz;vec4 v=viewMatrix*w;vDepth=-v.z;gl_Position=projectionMatrix*v;}`,
-    fragmentShader:`uniform vec3 fogColor; uniform float fogNear; uniform float fogFar; varying vec2 vPos; varying float vDepth;
+    vertexShader:`varying vec2 vPos; varying vec3 vSpot; varying float vDepth;
+      void main(){vec4 w=modelMatrix*vec4(position,1.);vPos=w.xz;vSpot=w.xyz;vec4 v=viewMatrix*w;vDepth=-v.z;gl_Position=projectionMatrix*v;}`,
+    fragmentShader:`uniform vec3 fogColor; uniform float fogNear; uniform float fogFar; varying vec2 vPos; varying vec3 vSpot; varying float vDepth;
+      float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
       void main(){
         vec2 g=abs(fract(vPos/6.)-.5)/fwidth(vPos/6.);
         float l=1.-min(min(g.x,g.y),1.);
@@ -160,7 +161,30 @@ function floorMaterial(){
         vec3 tint=mix(vec3(.1,.75,.6),vec3(.95,.55,.2),step(.82,fract(streak*7.3)));
         vec3 shine=tint*step(.62,streak)*(smoothstep(23.,3.,side)*.5+smoothstep(12.,0.,abs(side-34.))*.6)*.16*smoothstep(.5,.1,abs(fract(vPos.y/.7)-.5));
         shine+=vec3(.16,.22,.26)*smoothstep(3.4,.4,abs(fract(vPos.y/24.+.5)-.5)*24.)*smoothstep(26.,4.,side)*.22;
-        gl_FragColor=vec4(vec3(.014,.018,.021)+shine+l*vec3(.05,.065,.07),1.);${shaderEnd}
+        // A polished floor: it shows the racks beside it and the lamps under the ceiling, a little blurred.
+        vec3 view=normalize(vSpot-cameraPosition); vec2 tile=floor(vPos/6.), e=abs(fract(vPos/6.)-.5);
+        vec2 askew=(vec2(hash(tile),hash(tile+7.))-.5)*.012;
+        vec3 r=reflect(view,normalize(vec3(askew.x,1.,askew.y)));
+        float facing=clamp(-view.y,0.,1.), fresnel=.10+.90*pow(1.-facing,3.);
+        float way=r.x>0.?1.:-1., toWall=max((25.5-way*vPos.x)/max(abs(r.x),.001),0.), toLamp=41.6/max(r.y,.001);
+        if(side>25.) toWall=max((42.-way*vPos.x)/max(abs(r.x),.001),0.);
+        float go=min(toWall,toLamp), far=go+vDepth; vec3 hit=vec3(vPos.x,0.,vPos.y)+r*go, seen=vec3(0.);
+        if(toWall<toLamp){
+          float soft=1.+hit.y*.05, rack=floor(hit.z/8.+.5), gap=smoothstep(.5,.40,abs(fract(hit.z/8.)-.5)), high=26.+hash(vec2(rack,way))*22.;
+          float unit_=floor(hit.y/.62), kind=hash(vec2(unit_,rack*3.+way));
+          vec2 led=vec2(hit.z*3.2,hit.y/.62);
+          float on=step(.72,hash(floor(led)+way))*smoothstep(.5,.1,abs(fract(led.x)-.5))/soft;
+          vec3 tone_=mix(vec3(.18,.95,.62),vec3(.35,.68,1.),step(.6,hash(floor(led)+3.))); tone_=mix(tone_,vec3(1.,.62,.2),step(.9,hash(floor(led)+5.)));
+          float fine=max(fwidth(led.x),fwidth(led.y)); on=mix(on,.07,smoothstep(.35,1.1,fine));
+          seen=vec3(.022,.028,.032)*(.6+.8*kind)+mix(vec3(.05,.42,.36),vec3(.1,.28,.55),hash(vec2(unit_,rack)))*step(.9,kind)*.5/soft+tone_*on*.55;
+          seen*=gap*smoothstep(high+2.,high-2.,hit.y);
+        }else{
+          float row=abs(fract(hit.z/24.+.5)-.5)*24.;
+          seen=vec3(.87,.95,1.)*smoothstep(1.3,.2,row)*smoothstep(7.4,5.6,abs(abs(hit.x)-11.))*1.5;
+        }
+        seen=mix(seen,fogColor,smoothstep(fogNear,fogFar,far));
+        float clean=smoothstep(.5,.485,max(e.x,e.y));
+        gl_FragColor=vec4(vec3(.012,.016,.019)+shine*.45+seen*fresnel*clean*1.5+l*vec3(.03,.045,.05),1.);${shaderEnd}
       }`
   })
 }
@@ -462,7 +486,7 @@ export function createGame(page){
 
   const hero = new T.Group(), body = new T.Group(), feet = []
   {
-    const shell = new T.Mesh(new T.RoundedBoxGeometry(.95,.86,.82,4,.16),metal('#e9edee',.4,.1))
+    const shell = new T.Mesh(new T.RoundedBoxGeometry(.95,.86,.82,4,.16),new T.MeshPhysicalMaterial({color:'#eef1f2',roughness:.32,metalness:.08,clearcoat:1,clearcoatRoughness:.07,envMapIntensity:1.5}))
     shell.position.y = .78
     const visor = new T.Mesh(new T.RoundedBoxGeometry(.74,.46,.1,3,.05),metal('#111416',.2,.6))
     visor.position.set(0,.84,-.4)
@@ -663,11 +687,27 @@ export function createGame(page){
     return onTop?top:height(s)
   }
 
-  const deckMaterial = metal('#23282b',.7,.3)
+  // Plates of dark metal with grooves and a grip in the middle. The lights along both edges shine on them.
+  const deckMaterial = new T.MeshStandardMaterial({color:'#2a3036',roughness:.36,metalness:.5,envMapIntensity:1.5})
+  deckMaterial.onBeforeCompile = shader => {
+    shader.vertexShader = 'attribute vec4 lane;attribute vec3 tint;varying vec3 vLane,vTint;varying float vEdge;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvLane=lane.xyz;vEdge=lane.w;vTint=tint;')
+    shader.fragmentShader = 'varying vec3 vLane,vTint;varying float vEdge;float dHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}\n'+shader.fragmentShader
+      .replace('#include <color_fragment>',`
+        float u=vLane.x,px=fwidth(vLane.y)+fwidth(u)+.0001,far_=smoothstep(.03,.22,px),top_=vLane.z;
+        vec2 q=vec2(u/1.15+.5,vLane.y/2.3),id=floor(q),e=min(fract(q),1.-fract(q))*vec2(1.15,2.3);
+        float joint=smoothstep(.016+px*.6,.0,min(e.x,e.y))*(1.-far_)*top_;
+        float bolt=smoothstep(.045,.03,length(e-.13))*(1.-far_)*top_;
+        float grip=step(abs(u),1.05)*top_*(1.-far_)*smoothstep(.28,.36,abs(fract((u+vLane.y)*3.1)-.5)*2.)*smoothstep(.28,.36,abs(fract((u-vLane.y)*3.1)-.5)*2.);
+        diffuseColor.rgb*=mix(1.,.72+.5*dHash(id),top_*(1.-far_*.6));
+        diffuseColor.rgb*=1.-.8*joint;diffuseColor.rgb+=vec3(.05)*bolt;diffuseColor.rgb*=1.+.28*grip;`)
+      .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor+(dHash(id+4.)-.5)*.16*(1.-far_),.7,max(joint,grip*.5));')
+      .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+        totalEmissiveRadiance+=vTint*top_*(.30*exp(-max(vEdge,0.)*3.2)+.055*exp(-max(vEdge,0.)*.7))*(1.-.6*joint);`)
+  }
   const edgeMaterial = new T.MeshBasicMaterial({vertexColors:true})
   // A strip of deck between s0 and s1 with side walls. Colours of the edge lights run from one path to the next.
   function deck(group,s0,s1,y,from,to){
-    const n = Math.max(2,Math.ceil((s1-s0)/1.1)), top = [], glowing = [], colors = []
+    const n = Math.max(2,Math.ceil((s1-s0)/1.1)), top = [], lanes = [], tints = [], glowing = [], colors = []
     const a = new T.Color(from).multiplyScalar(1.45), b = new T.Color(to).multiplyScalar(1.45)
     const cut = []
     for(let i=0;i<=n;i++){
@@ -679,12 +719,21 @@ export function createGame(page){
       const p = cut[i], q = cut[i+1]
       if(inGap((p.s+q.s)/2)) continue
       const at = (c,u,h) => [c.x+u*c.w,c.y+h,-c.s]
-      quad(top,at(p,-1,0),at(p,1,0),at(q,1,0),at(q,-1,0))
+      // The distance to the nearest edge has its crest in the middle, so the top consists of two halves.
+      for(const [l,r] of [[-1,0],[0,1]]){
+        quad(top,at(p,l,0),at(p,r,0),at(q,r,0),at(q,l,0))
+        const mark = (c,u) => [u*c.w,c.s,1,(1-Math.abs(u))*c.w]
+        quad(lanes,mark(p,l),mark(p,r),mark(q,r),mark(q,l))
+        tints.push(...[p,p,q,p,q,q].flatMap(({c})=>[c.r,c.g,c.b]))
+      }
       quad(top,at(p,1,-.55),at(q,1,-.55),at(q,1,0),at(p,1,0))
       quad(top,at(q,-1,-.55),at(p,-1,-.55),at(p,-1,0),at(q,-1,0))
       quad(top,at(p,-1,-.55),at(q,-1,-.55),at(q,1,-.55),at(p,1,-.55))
       if(i===0||inGap(p.s-1)) quad(top,at(p,-1,-.55),at(p,1,-.55),at(p,1,0),at(p,-1,0))
       if(i===n-1||inGap(q.s+1)) quad(top,at(q,1,-.55),at(q,-1,-.55),at(q,-1,0),at(q,1,0))
+      // Sides and bottom have no pattern.
+      while(lanes.length/4<top.length/3) lanes.push(0,0,0,9)
+      while(tints.length<top.length) tints.push(0,0,0)
       for(const side of [-1,1]){
         const line = (c,o,h) => [c.x+side*(c.w-o),c.y+h,-c.s]
         const strip = side<0
@@ -696,6 +745,8 @@ export function createGame(page){
     }
     const surface = new T.BufferGeometry()
     surface.setAttribute('position',new T.BufferAttribute(new Float32Array(top),3))
+    surface.setAttribute('lane',new T.BufferAttribute(new Float32Array(lanes),4))
+    surface.setAttribute('tint',new T.BufferAttribute(new Float32Array(tints),3))
     surface.computeVertexNormals()
     const edges = new T.BufferGeometry()
     edges.setAttribute('position',new T.BufferAttribute(new Float32Array(glowing),3))
@@ -1630,6 +1681,7 @@ export function createGame(page){
       <span id="gameShields"></span><span id="gameTtl"><i>TTL</i><b></b></span>
       <span id="gameScore"><b></b><i></i></span><span id="gameDots"></span>
     </div>
+    <div id="gameSpeed" aria-hidden="true"><svg viewBox="0 0 200 176"></svg><p></p><i>Mbit/s</i><em></em></div>
     <div id="gameRadio" aria-live="polite"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#ziggy"/></svg><p></p></div>
     <svg hidden><g id="packet"><path d="M16 9V4" stroke="#8b979d" stroke-width="2"/><circle cx="16" cy="4" r="2.4" fill="#4ee08a"/><rect x="4" y="9" width="24" height="20" rx="5" fill="#e9edee"/><rect x="7.5" y="13" width="17" height="10" rx="3" fill="#14181a"/><path d="M12.5 16v4M19.5 16v4" stroke="#7ff5e2" stroke-width="2.6"/></g></svg>
     <div id="gameDuel" hidden><b></b><span aria-hidden="true"></span></div>
@@ -1644,6 +1696,22 @@ export function createGame(page){
     <div id="gameStory" hidden><div></div><button></button></div>
     <div id="gamePanel" role="dialog" aria-modal="true" hidden><div></div><p></p></div>`
   const part = selector => hud.querySelector(selector)
+  // Speed of the glider: a ring of fine bars like in Firewall City
+  {
+    const dot = (r,q) => { const a = (-212+q*244)*Math.PI/180; return `${(100+Math.cos(a)*r).toFixed(1)} ${(100+Math.sin(a)*r).toFixed(1)}` }
+    const arc = (r,name) => `<path class="${name}" pathLength="100" d="M${dot(r,0)}A${r} ${r} 0 1 1 ${dot(r,1)}"/>`
+    const bars = Array.from({length:61},(_,i)=>`M${dot(74,i/60)}L${dot(i%10?86:91,i/60)}`).join('')
+    part('#gameSpeed svg').innerHTML = `<defs><mask id="gameBars"><path d="${bars}"/></mask></defs><g mask="url(#gameBars)">${arc(81,'rim')}${arc(81,'fast')}</g>${arc(95,'tank')}`
+  }
+  let shownSpeed = ''
+  function drawSpeed(){
+    const speed = String(Math.round(Math.max(0,player.vs)*10)), q = clamp(player.vs/(flight.state.pro?150:80),0,1)
+    if(speed===shownSpeed) return
+    shownSpeed = speed
+    part('#gameSpeed p').textContent = speed
+    part('#gameSpeed em').textContent = flight.state.pro?'PRO':player.boost>0?'QoS':'IP'
+    part('#gameSpeed .fast').style.strokeDasharray = `${q*100} 200`
+  }
   $('missionStart').onclick = () => begin()
   $('flyButton').onclick = () => { takeOff(); $('scene').focus({preventScroll:true}) }
   $('proSpeed').onclick = () => { switchSpeed(); $('scene').focus({preventScroll:true}) }
@@ -1868,7 +1936,7 @@ export function createGame(page){
       $('gameTtl').style.setProperty('--left',clamp(ttl/(player.fly?255:rules().ttl),0,1))
       $('gameTtl').classList.toggle('low',ttl<=10)
     }
-    if(player.fly&&!flight.showing) flight.drawComputer($('gameComputer'))
+    if(player.fly&&!flight.showing){ flight.drawComputer($('gameComputer')); drawSpeed() }
     const duel = player.fly&&mission.phase==='run'?flight.duel:null, line = duel?duel.name+duel.pips.map(Number).join(''):''
     if(line!==shownDuel){
       shownDuel = line

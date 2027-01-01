@@ -5,7 +5,7 @@ const SPACE = ['#3fe0cf','#ff9a3d','#04070b',900,1600]
 export const WORLDS = {
   // A machine as large as a moon. This is where everything began.
   monolith:{
-    albedo:['#2b3034',1],albedo2:['#2b3034',1],cap:['#ffffff',0],rock:0,city:0,works:0,wires:1,
+    albedo:['#2b3034',1],albedo2:['#2b3034',1],cap:['#ffffff',0],rock:0,city:0,works:0,wires:1,gloss:.85,
     sun:['#ffe0b7',3],from:[.60,.37,.42],ambient:['#6680a0',1],
     sky:{day:0,top:'#000000',low:'#000000',planet:['#1a4c60','#9eb29e'],at:[-.30,.335,-1],size:.205,ring:1,suns:0,skyline:0},
     air:null,traffic:1,war:1,form:'cluster',
@@ -14,7 +14,7 @@ export const WORLDS = {
   },
   // Ice as far as one can see, and machines with four legs that carry backups through the snow
   ice:{
-    albedo:['#a9c4d8',.62],albedo2:['#4f7ba3',.6],cap:['#eef5ff',.9],rock:1,city:0,works:0,wires:.25,
+    albedo:['#a9c4d8',.62],albedo2:['#4f7ba3',.6],cap:['#eef5ff',.9],rock:1,city:0,works:0,wires:.25,gloss:.6,
     sun:['#ffe6c4',1.0],from:[.55,.42,.35],ambient:['#86acd6',.78],
     sky:{day:1,top:'#5f86b4',low:'#d3e0ec',planet:['#8fa6bd','#c3d2df'],at:[-.34,.40,-1],size:.13,ring:0,suns:1,skyline:0},
     air:{kind:'snow',color:'#ffffff',size:.11,fall:3.4,drift:7,alpha:.9},traffic:0,war:1,form:'discs',
@@ -23,7 +23,7 @@ export const WORLDS = {
   },
   // Red rock below two suns. Whoever is slow eats sand here.
   desert:{
-    albedo:['#b8683a',.62],albedo2:['#e0a565',.7],cap:['#e8b878',.85],rock:1,city:0,works:0,wires:.12,
+    albedo:['#b8683a',.62],albedo2:['#e0a565',.7],cap:['#e8b878',.85],rock:1,city:0,works:0,wires:.12,gloss:0,
     sun:['#ffd9a0',1.75],from:[.45,.52,.30],ambient:['#c08a78',.72],
     sky:{day:1,top:'#4f86b8',low:'#f3d2a0',planet:['#c98a5e','#e8c49a'],at:[.40,.44,-1],size:.09,ring:0,suns:2,skyline:0},
     air:{kind:'sand',color:'#f0c88e',size:.07,fall:.4,drift:26,alpha:.55},traffic:0,war:0,form:'key',
@@ -32,7 +32,7 @@ export const WORLDS = {
   },
   // A planet that is one single city, at night in the rain. Everybody looks the same here.
   city:{
-    albedo:['#1d2430',1],albedo2:['#1d2430',1],cap:['#ffffff',0],rock:0,city:1,works:0,wires:1.15,
+    albedo:['#1d2430',1],albedo2:['#1d2430',1],cap:['#ffffff',0],rock:0,city:1,works:0,wires:1.15,gloss:1.15,
     sun:['#8f9fff',.7],from:[-.45,.40,.40],ambient:['#6a5fa8',.8],
     sky:{day:.92,top:'#151230',low:'#5b2f66',planet:['#6a5a86','#a58fb8'],at:[-.32,.42,-1],size:.10,ring:0,suns:0,skyline:1},
     air:{kind:'rain',color:'#a9c0ff',size:.34,fall:46,drift:3,alpha:.34},traffic:2,war:0,form:'globe',
@@ -41,7 +41,7 @@ export const WORLDS = {
   },
   // The second station. It is not finished yet, one can see right through it, but its cannons work.
   works:{
-    albedo:['#3a3f45',1],albedo2:['#3a3f45',1],cap:['#ffffff',0],rock:0,city:0,works:1,wires:1,
+    albedo:['#3a3f45',1],albedo2:['#3a3f45',1],cap:['#ffffff',0],rock:0,city:0,works:1,wires:1,gloss:.7,
     sun:['#ffe9cf',3.4],from:[.62,.34,.30],ambient:['#6f93a0',1.05],
     sky:{day:0,top:'#000000',low:'#000000',planet:['#1d5a34','#7fb074'],at:[-.42,.16,-1],size:.46,ring:0,suns:0,skyline:0},
     air:{kind:'ember',color:'#ffb45a',size:.05,fall:2.2,drift:1.6,alpha:.9},traffic:1,war:1,form:'prism',

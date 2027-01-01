@@ -1,6 +1,7 @@
 // The flight through the trench: glider, weapons, bugs, spam cannons, obstacles, the firewalls in the trench and the
 // finale at the core. flow-game.js calls step() for every step of the world and animate() for every picture.
 // Positions are s along the trench, u to the side and h above its floor (or above the deck when exploring).
+import { buildGlider, ENGINE } from './flow-glider.js'
 import * as T from './three.min.js'
 import { NOISE } from './flow-trench.js'
 
@@ -183,48 +184,21 @@ export function createFlight(kit){
 
   /* Glider with the packet on board */
 
-  const ship = new T.Group(), hull = new T.Group()
+  const ship = new T.Group(), hull = buildGlider()
   ship.add(hull)
   root.add(ship)
-  {
-    const outline = (points,depth,bevel) => {
-      const shape = new T.Shape()
-      points.forEach(([x,y],i)=>i?shape.lineTo(x,y):shape.moveTo(x,y))
-      return new T.ExtrudeGeometry(shape,{depth,bevelEnabled:true,bevelSize:bevel,bevelThickness:bevel,bevelSegments:2})
-        .rotateX(Math.PI/2)
-    }
-    const add = (shape,material,x,y,z) => {
-      const mesh = new T.Mesh(shape,material)
-      mesh.position.set(x,y,z)
-      hull.add(mesh)
-      return mesh
-    }
-    const white = metal('#e9edee',.38,.2), dark = metal('#23292c',.45,.5), amber = metal('#ffbb58',.45,.2)
-    add(outline([[-.22,-2.9],[.22,-2.9],[.8,-.6],[2.35,.95],[2.35,1.45],[.95,1.25],[.8,1.7],[-.8,1.7],[-.95,1.25],[-2.35,1.45],[-2.35,.95],[-.8,-.6]],.16,.09),white,0,.12,0)
-    add(outline([[-.3,-1.9],[.3,-1.9],[.62,-.3],[.62,1.5],[-.62,1.5],[-.62,-.3]],.22,.1),dark,0,.36,0)
-    add(outline([[-.12,-2.5],[.12,-2.5],[.2,-1.2],[-.2,-1.2]],.05,.03),amber,0,.27,0)
-    for(const side of [-1,1]){
-      const engine = add(new T.CylinderGeometry(.34,.42,1.7,18).rotateX(Math.PI/2),dark,side*1.02,.08,1.0)
-      box(engine,lamp('#7ff5e2',1.8),0,0,.86,.4,.4,.04)
-      box(hull,amber,side*2.3,.06,1.15,.1,.3,.8)
-      box(hull,lamp(side<0?'#ff4d3d':'#4ee08a',2),side*2.36,.06,.78,.08,.12,.12)
-      box(hull,dark,side*1.02,.0,-.35,.16,.16,1.3)
-      const fin = box(hull,white,side*.62,.62,1.35,.07,.7,.6)
-      fin.rotation.z = side*-.3
-    }
-  }
   // Two more packets fly along. UDP does not make it far, ICMP keeps watch above the trench.
   const wings = [['UDP',-1,'#ff9a3d'],['ICMP',1,'#c6b8fb']].map(([name,side,color])=>{
-    const node = new T.Group(), copy = hull.clone()
+    const node = new T.Group(), copy = buildGlider({color:'#cfd6da',stripe:color,jet:color})
     const head = new T.Mesh(new T.RoundedBoxGeometry(.8,.72,.7,3,.14),metal('#e9edee',.4,.1))
     head.position.set(0,.98,.35)
     const label = plate(name,.34,.66,{size:60,background:null,color:'#14181a'})
     label.position.set(0,.98,.72)
     const lightning = new T.Mesh(new T.SphereGeometry(.09,10,8),lamp(color,1.8))
     lightning.position.set(0,1.55,.4)
-    for(const x of [-1.02,1.02]){
+    for(const x of [-ENGINE.x,ENGINE.x]){
       const jet = new T.Sprite(new T.SpriteMaterial({map:glow,color,transparent:true,opacity:.7,depthWrite:false,blending:T.AdditiveBlending}))
-      jet.position.set(x,.08,2.1)
+      jet.position.set(x,ENGINE.y,2.3)
       jet.scale.setScalar(1.7)
       copy.add(jet)
     }
@@ -236,10 +210,10 @@ export function createFlight(kit){
   const flames = [-1,1].map(side=>{
     const flame = new T.Mesh(new T.ConeGeometry(.27,1,16,1,true).rotateX(Math.PI/2).translate(0,0,.5),
       new T.MeshBasicMaterial({color:new T.Color('#6ff0e0').multiplyScalar(1.7),transparent:true,opacity:.4,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide}))
-    flame.position.set(side*1.02,.08,1.86)
+    flame.position.set(side*ENGINE.x,ENGINE.y,1.95)
     hull.add(flame)
     const halo = new T.Sprite(new T.SpriteMaterial({map:glow,color:'#6ff0e0',transparent:true,opacity:.34,depthWrite:false,blending:T.AdditiveBlending}))
-    halo.position.set(side*1.02,.08,2)
+    halo.position.set(side*ENGINE.x,ENGINE.y,2.2)
     hull.add(halo)
     return {flame,halo}
   })
@@ -1363,7 +1337,7 @@ export function createFlight(kit){
     for(const {side,mesh,points} of threads){
       mesh.visible = p.fly&&ship.visible&&!state.cine?.space
       if(!mesh.visible) continue
-      const tip = hull.localToWorld(spot.set(side*2.3,.06,1.5)).clone()
+      const tip = hull.localToWorld(spot.set(side*2.8,.1,1.66)).clone()
       if(state.fresh||points[0]?.distanceTo(tip)>30) points.length = 0
       points.unshift(tip)
       if(points.length>THREAD) points.pop()
@@ -1509,6 +1483,7 @@ export function createFlight(kit){
     flame(clamp(p.vs/CRUISE,.3,2)+(p.boost>0?.9:0))
   }
   function flame(power){
+    trench.shine(spot.set(0,.1,2.6).applyQuaternion(ship.quaternion).add(ship.position),ship.visible?power*.8:0)
     for(const {flame,halo} of flames){
       const flicker = quietly()?1:.88+Math.random()*.24
       flame.scale.set(1,1,(.4+power*1.35)*flicker)

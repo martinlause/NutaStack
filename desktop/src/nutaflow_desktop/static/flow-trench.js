@@ -2,6 +2,7 @@
 // The trench follows the path of the game. Only the part around the player exists, in slices that are used again.
 import * as T from './three.min.js'
 import { WORLDS } from './flow-worlds.js'
+import { shopBoards, bladeBoards, posterBoards } from './flow-signs.js'
 
 const SLICE = 10, BEHIND = 6, AHEAD = 56, COUNT = BEHIND+AHEAD
 const PARTS = 2             // pieces of a slice, so bends look round
@@ -38,7 +39,7 @@ export function createTrench(kit){
     accent:{value:new T.Color('#3fe0cf')},second:{value:new T.Color('#ff9a3d')},alarm:{value:0},
     // What the world is made of: plates, rock with something lying on it, houses, or a frame that is still open
     albedo:{value:new T.Color()},albedo2:{value:new T.Color()},capCol:{value:new T.Color()},cap:{value:0},
-    rock:{value:0},city:{value:0},works:{value:0},wires:{value:1},sunCol:{value:new T.Color()},ambient:{value:new T.Color()}
+    rock:{value:0},city:{value:0},works:{value:0},gloss:{value:1},craft:{value:new T.Vector4(0,-99,0,0)},craftCol:{value:new T.Color('#6ff0e0')},wires:{value:1},sunCol:{value:new T.Color()},ambient:{value:new T.Color()}
   }
   // Ships, the core and scaffolds are made of plates in every world.
   const hull = {...look,rock:{value:0},city:{value:0},works:{value:0},cap:{value:0},albedo:{value:new T.Color(.150,.166,.182)},albedo2:{value:new T.Color(.150,.166,.182)}}
@@ -82,12 +83,31 @@ export function createTrench(kit){
           gl_Position=projectionMatrix*view;
         }`,
       fragmentShader:`
-        uniform float time, fogNear, fogFar, alarm; uniform vec3 fogColor, sunDir, accent, second, albedo, albedo2, capCol, sunCol, ambient; uniform float rock, city, works, wires, cap;
+        uniform float time, fogNear, fogFar, alarm; uniform vec3 fogColor, sunDir, accent, second, albedo, albedo2, capCol, sunCol, ambient; uniform float rock, city, works, wires, cap, gloss; uniform vec4 craft; uniform vec3 craftCol;
         varying vec2 vP; varying vec3 vN,vW; varying vec4 vRel; varying float vDepth; varying float vSeed; varying float vS;
         #ifdef STRIP
         varying float vBand;
         #endif
         ${NOISE}
+        // What the wet floor sees: the wall on the other side with its conduit, its windows and boards, and the sky above
+        vec3 mirrored(vec3 from,float u,float w,float h,float s,float soft){
+          float way=from.x>0.?1.:-1., far=(w-way*u)/max(abs(from.x),.001), y=from.y*far/h, at=s-from.z*far;
+          float blur=.02+soft*min(far*from.y/h,1.)*.10;
+          vec3 c=mix(albedo*ambient*.55,ambient*.10,smoothstep(0.,1.,y));
+          float run=fract((at-time*70.)/46.), pulse=smoothstep(.55,1.,run)+.16;
+          c+=mix(accent,vec3(1.),.2)*pulse*2.*wires*step(.5,wires)*smoothstep(.075+blur,.02,abs(y-.59))*(.05/(.05+blur)+.2);
+          // Windows melt into short columns of light.
+          vec2 cell=vec2(floor(at/2.6),floor(y*9.)), f=fract(vec2(at/2.6,y*9.))-.5;
+          float on=step(.80-city*.34,hash(cell+way*7.))*smoothstep(.5,.14,abs(f.x))*smoothstep(.5,.2,abs(f.y));
+          vec3 tint=mix(vec3(1.,.8,.52),hash(cell+3.)>.5?accent:second,step(.45,hash(cell+9.)));
+          c+=tint*on*(.55+.5*city)*step(y,.96);
+          // Boards of the city planet: broad streaks in all colours of neon
+          float slot=floor(at/10.), board=hash(vec2(slot,way*3.+5.));
+          vec3 neon=board<.45?accent:board<.65?second:board<.8?vec3(1.,.55,.14):board<.9?vec3(.9,.9,1.):vec3(.25,1.,.55);
+          c+=neon*city*step(.25,board)*smoothstep(.42,.1,abs(fract(at/10.)-.5))*smoothstep(.05,.14,y)*smoothstep(.62,.3,y)*1.5;
+          c=mix(c,fogColor*1.25+accent*.05,smoothstep(.93,1.1+blur,y));
+          return mix(c,fogColor,smoothstep(fogNear,fogFar,vDepth+far*.7));
+        }
         void main(){
           // Interpolation leaves tiny errors that would turn into noise.
           vec2 p=vP; float seed=floor(vSeed+.5);
@@ -128,7 +148,32 @@ export function createTrench(kit){
           }else if(kind>.82&&city<.5){
             float s=abs(fract(p.y*2.4)-.5)*2.;
             tone*=mix(mix(.4,1.,smoothstep(.3,.6,s)),.7,smoothstep(.04,.16,px));
-          }else if(kind<.15+city*.62){
+          }else if(city>.5&&abs(vN.y)<.5){
+            // Floors with rooms behind the glass: back wall, side walls and a lamp under the ceiling
+            vec2 size_=vec2(2.5,3.1), room=p/size_; vec2 cell=floor(room), f=fract(room); float who=hash(cell+seed*3.1);
+            vec3 d3=normalize(vW-cameraPosition); float into=max(abs(dot(d3,vN)),.12);
+            #ifdef STRIP
+              float along=-d3.z;
+            #else
+              float along=abs(vN.x)>.5?d3.z:d3.x;
+            #endif
+            float pane=smoothstep(.07,.10,min(f.x,1.-f.x))*smoothstep(.16,.19,f.y)*smoothstep(.93,.90,f.y);
+            vec2 deep=f+vec2(along,d3.y)/into*.62/size_*1.6;
+            vec2 over=max(vec2(0.),abs(deep-.5)-.5); float wall_=step(.001,max(over.x,over.y));
+            float shade=mix(1.,.45/(1.+max(over.x,over.y)*3.),wall_);
+            vec2 h2=clamp(deep,0.,1.);
+            float things=step(h2.y,.18+.34*hash(vec2(floor(h2.x*5.),who*40.)))*(1.-wall_);
+            float lampe=smoothstep(.10,.03,abs(h2.y-.94))*(1.-wall_);
+            float on=step(.70,who+.18*hash(vec2(cell.y,seed)))*(1.-raw);
+            vec3 tint=who>.955?second:who>.91?accent:who>.74?vec3(1.,.66,.34):vec3(.95,.84,.66);
+            vec3 inside_=tint*(shade*(.42+.3*h2.y)*(1.-.72*things)+lampe*1.1)*(.16+.62*hash(cell+17.));
+            // From far away a window is one quiet patch of light.
+            float far_=smoothstep(.12,.45,px);
+            inside_=mix(inside_,tint*.17,far_);
+            glow+=inside_*on*mix(pane,.6,far_);
+            tone=mix(mix(.55,.95,step(f.y,.14)),.7,far_)*(1.-.6*pane);
+            glow+=accent*smoothstep(.035+px,.01,abs(f.y-.03))*step(.8,hash(vec2(cell.y,4.)+seed))*(1.-far_)*.9;
+          }else if(kind<.15&&city<.5){
             vec2 w=p*mix(vec2(1.5,1.9),vec2(1.1,1.25),city), f=abs(fract(w)-.5);
             float on=step(.5+city*(.2+.14*step(.6,vN.y)),hash(floor(w)+seed))*step(.2,edge);
             float shape=mix(smoothstep(.36,.3,f.x)*smoothstep(.26,.2,f.y),.26,smoothstep(.1,.36,px));
@@ -178,7 +223,28 @@ export function createTrench(kit){
           vec3 light=sunCol*sun;
           light+=mix(ambient,accent,.06)*(.42+.58*max(n.y,0.)+.12*abs(n.z))*mix(.5,1.,high)*(1.-.45*inner);
           light+=accent*.09*(1.-high);
+          // The jets of the glider shine on everything they pass.
+          vec3 toCraft=craft.xyz-vW; float near2=dot(toCraft,toCraft);
+          light+=craftCol*craft.w*(.25+.75*max(dot(n,toCraft)/sqrt(near2+.01),0.))*14./(near2+9.);
           vec3 color=base*light+glow*1.25;
+          #ifdef STRIP
+          if(vBand<.5&&gloss>0.){
+            vec3 view=normalize(vW-cameraPosition), up=normalize(vec3(0.,1.,0.));
+            // Plates lie a little askew and puddles are smooth, so the picture breaks at every joint.
+            float puddle=smoothstep(.42,.62,noise(vec3(vW.x*.13,0.,vW.z*.09)));
+            vec2 askew=(vec2(hash(id+2.),hash(id+6.))-.5)*.035*(1.-puddle*.8);
+            if(city+rock>.5) askew+=(vec2(noise(vec3(vW.xz*1.9,time*1.4)),noise(vec3(vW.zx*1.9+9.,time*1.4)))-.5)*.016*(1.-away);
+            vec3 back=reflect(view,normalize(vec3(askew.x,1.,askew.y))); back.y=abs(back.y)+.002;
+            float facing=clamp(-view.y,0.,1.), fresnel=.07+.93*pow(1.-facing,4.);
+            float clean=mix(.5,1.,puddle)*mix(.35,1.,smoothstep(.0,.09+px,edge))*(1.-rock*smoothstep(.3,.6,noise(vec3(vW.xz*.11,4.)+2.)));
+            vec3 seen=mirrored(back,vP.y,vRel.x+vP.y,max(vRel.y,1.),vS,1.-puddle*.7)*(1.-inner);
+            seen+=mix(second,accent,step(.5,fract(vS/36.)))*inner*.28*ring;
+            color=color*(1.-fresnel*gloss*clean*.75)+seen*fresnel*gloss*clean*1.7;
+            // The glider hangs upside down in the wet ground.
+            vec3 low=vec3(craft.x,vW.y*2.-craft.y,craft.z), line=low-cameraPosition; float off=length(cross(view,line));
+            color+=craftCol*craft.w*gloss*clean*exp(-off*off*.55)*.5*step(0.,dot(view,line));
+          }
+          #endif
           color=mix(color,fogColor,smoothstep(fogNear,fogFar,vDepth));
           gl_FragColor=vec4(color,1.);
           #include <tonemapping_fragment>
@@ -315,6 +381,7 @@ export function createTrench(kit){
     for(let i=0;i<ON_FLOOR;i++){
       const r = k => random(slice*17+i*5+k), s = s0+r(.1)*SLICE, w = wide(s), h = .3+r(.6)**2*1.1
       const u = (i%2?1:-1)*(2.6+r(.2)*(w-4))
+      if(!stone&&i>(world.city?0:2)){ none(); continue }
       stone?put(s,u*1.1,h*.2,1+r(.3)*3,h*1.1,1+r(.4)*3,r(.5)*6):put(s,u,h/2-.05,.8+r(.3)*3.4,h,1+r(.4)*5)
     }
     for(const side of [-1,1]) for(let i=0;i<ON_RIM;i++){
@@ -356,6 +423,7 @@ export function createTrench(kit){
       changed = true
     }
     if(!changed) return
+    hang(s)
     for(const name in data) data[name].needsUpdate = true
     crates.instanceMatrix.needsUpdate = crateRel.needsUpdate = pipes.instanceMatrix.needsUpdate = true
   }
@@ -561,6 +629,66 @@ export function createTrench(kit){
       puff.scale.setScalar(3+age*11)
       puff.material.opacity = .13*Math.sin(age*Math.PI)
     })
+  }
+
+  /* Boards: the walls of the city planet are full of them, elsewhere the Monolith advertises for itself */
+
+  const boardSet = (map,across,down,most,mode) => {
+    const shape = new T.PlaneGeometry(1,1), cell = new T.InstancedBufferAttribute(new Float32Array(most),1)
+    shape.setAttribute('cell',cell)
+    const mesh = new T.InstancedMesh(shape,new T.ShaderMaterial({
+      side:T.DoubleSide,transparent:mode==='air',depthWrite:mode!=='air',...mode==='air'&&{blending:T.AdditiveBlending},
+      uniforms:{...fog,time,map:{value:map}},
+      vertexShader:`attribute float cell;varying vec2 vUv,vIn;varying float vDepth,vCell;
+        void main(){vIn=uv;vCell=cell;vUv=vec2((uv.x*.992+.004+mod(cell,${across}.))/${across}.,1.-(floor(cell/${across}.)+.004+(1.-uv.y)*.992)/${down}.);
+          vec4 v=viewMatrix*modelMatrix*instanceMatrix*vec4(position,1.);vDepth=-v.z;gl_Position=projectionMatrix*v;}`,
+      fragmentShader:`uniform sampler2D map;uniform float time,fogNear,fogFar;uniform vec3 fogColor;varying vec2 vUv,vIn;varying float vDepth,vCell;
+        void main(){vec2 at=vUv;if(!gl_FrontFacing) at.x=(floor(vUv.x*${across}.)*2.+1.)/${across}.-vUv.x;
+          vec3 c=texture2D(map,at).rgb;c*=c*.45+.5;c*=1.-.40*smoothstep(.5,.95,dot(c,vec3(.3,.59,.11)));float far=smoothstep(fogNear,fogFar,vDepth);
+          ${mode==='air'?`float lines=.55+.45*sin(vIn.y*420.-time*9.);float rim=smoothstep(0.,.06,min(min(vIn.x,1.-vIn.x),min(vIn.y,1.-vIn.y)));
+          gl_FragColor=vec4(c*lines*rim*.62*(1.-far)*smoothstep(6.,26.,vDepth)*(.86+.14*sin(time*23.+vCell*9.)*step(.97,sin(time*.9+vCell*2.))),1.);`
+          :`gl_FragColor=vec4(mix(c*1.45*(1.-.5*step(.985,sin(time*3.+vCell*17.))),fogColor,far*.85),1.);`}
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`
+    }),most)
+    mesh.frustumCulled = false
+    root.add(mesh)
+    return {mesh,cell,n:0}
+  }
+  const hung = {shops:boardSet(shopBoards(),2,8,70,'lit'),blades:boardSet(bladeBoards(),12,1,90,'lit'),posters:boardSet(posterBoards(),4,2,40,'lit'),ghosts:boardSet(posterBoards(),4,2,6,'air')}
+  const CASES = 260, casing = new T.InstancedMesh(unit,metal('#171b21',.5,.5),CASES)
+  casing.frustumCulled = false
+  root.add(casing)
+  function hang(s){
+    const first = Math.floor(s/SLICE)-BEHIND
+    let n = 0
+    const put = (set,kind,s_,u,y,w,h,turn,deep) => {
+      if(set.n>=set.cell.count) return
+      const yaw = -Math.atan((centre(s_+1)-centre(s_-1))/2)
+      place.position.set(centre(s_)+u,bed(s_)+y,-s_); place.rotation.set(0,yaw+turn,0); place.scale.set(w,h,1); place.updateMatrix()
+      set.mesh.setMatrixAt(set.n,place.matrix); set.cell.array[set.n++] = kind
+      if(n>=CASES) return
+      // The box behind the glass
+      place.translateZ(deep===1?-.66:-.16); place.scale.set(w+.18,h+.18,deep===1?1.26:.26); place.updateMatrix(); casing.setMatrixAt(n++,place.matrix)
+    }
+    for(const set of Object.values(hung)) set.n = 0
+    const dense = world.city>0
+    if(!world.rock) for(let slice=first;slice<first+COUNT-12;slice++) for(const side of [-1,1]){
+      const r = k => random(slice*23.7+(side>0?5.1:0)+k), s_ = slice*SLICE+2+r(.1)*6, w = wide(s_), h = rim(s_)-bed(s_), into = side*-Math.PI/2
+      if(inside(s_)>.02||!dense&&r(.9)>.2) continue
+      const wall = up => side*(w+face(up)-2)
+      if(dense){
+        put(hung.shops,Math.floor(r(.2)*16),s_,wall(.2),h*.2,7.2,1.35,into,1)
+        if(r(.3)>.25) put(hung.blades,Math.floor(r(.4)*12),s_+3.4,side*(w-1.3),h*(.3+r(.5)*.16),1.25,7.5,0)
+        if(r(.6)>.55) put(hung.posters,Math.floor(r(.7)*8),s_+1,wall(.8),h*.8,6.4,6.4,into,1)
+        if(r(.35)>.5) put(hung.shops,Math.floor(r(.25)*16),s_+4.5,wall(.44),h*.44,5.2,.98,into,1)
+      }else put(hung.posters,[3,4,5,7][Math.floor(r(.7)*4)],s_,wall(.8),h*.8,5.4,5.4,into,1)
+    }
+    if(dense) for(let k=0;k<4;k++){ const at = cell(s,170,k+1,80); if(inside(at)<.02) put(hung.ghosts,Math.floor(random(at)*8),at,(random(at+.3)-.5)*18,rim(at)-bed(at)+13,20,20,0) }
+    for(const set of Object.values(hung)){ set.mesh.count = set.n; set.mesh.instanceMatrix.needsUpdate = set.cell.needsUpdate = true }
+    casing.count = n; casing.instanceMatrix.needsUpdate = true
+    place.scale.set(1,1,1); place.rotation.set(0,0,0)
   }
 
   /* Battle above the trench */
@@ -894,6 +1022,7 @@ export function createTrench(kit){
     tuned(look.albedo,world.albedo); tuned(look.albedo2,world.albedo2); tuned(look.sunCol,world.sun); tuned(look.ambient,world.ambient)
     look.capCol.value.set(world.cap[0]); look.cap.value = world.cap[1]
     for(const key of ['rock','city','works','wires']) look[key].value = world[key]
+    look.gloss.value = world.gloss
     SUN.set(...world.from).normalize()
     const {sky} = world
     day.day.value = sky.day; day.dayTop.value.set(sky.top); day.dayLow.value.set(sky.low)
@@ -916,6 +1045,8 @@ export function createTrench(kit){
     pipes.visible = !outside&&!world.rock
     pods.visible = podLights.visible = world.traffic>0
     lights_.visible = !world.rock
+    for(const {mesh} of Object.values(hung)) mesh.visible = !outside&&!world.rock
+    casing.visible = !outside&&!world.rock
     war.visible = !outside&&(world.war>0||world.city>0)
     air.visible = !outside&&Boolean(world.air)
     yard.visible = !outside&&world.works>0
@@ -931,6 +1062,8 @@ export function createTrench(kit){
   return {
     plain,hazard,steel,burstMonolith,zone,SUN,settle,makeWalker,air,
     get world(){return world},
+    /** Where the glider is and how bright its jets shine */
+    shine(at,power){ look.craft.value.set(at.x,at.y,at.z,power) },
     // Whether the trench can be seen, and not the Monolith from outside
     get open(){return root.visible&&walls.visible},
     show(on){
