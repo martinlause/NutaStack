@@ -380,16 +380,32 @@ export function createGarage(scene){
       scene.add(mesh)
       return mesh
     })
-    const place = new T.Object3D(), tint = new T.Color()
+    const place = new T.Object3D(), tint = new T.Color(), way = new T.Vector3()
     place.rotation.order = 'YXZ'
+    const spots = Array.from({length:count},()=>({at:new T.Matrix4(),paint:new T.Color('#fff'),on:true}))
     return {
       count,m,meshes,
-      color(i,value){ meshes[0].setColorAt(i,tint.set(value)); meshes[0].instanceColor.needsUpdate = true },
+      color(i,value){ spots[i].paint.set(value); meshes[0].setColorAt(i,tint.set(value)); meshes[0].instanceColor.needsUpdate = true },
       put(i,x,y,z,heading,pitch=0,roll=0,scale=1){
         place.position.set(x,y,z); place.rotation.set(pitch,-heading,roll); place.scale.setScalar(scale); place.updateMatrix()
+        spots[i].at.copy(place.matrix); spots[i].on = scale>0&&y>-50
         for(const mesh of meshes) mesh.setMatrixAt(i,place.matrix)
       },
-      done(){ for(const mesh of meshes) mesh.instanceMatrix.needsUpdate = true }
+      /** With a camera only the cars that can be seen from it are drawn. */
+      done(lens,sight){
+        let n = 0
+        if(lens){
+          lens.getWorldDirection(way)
+          for(const {at,paint,on} of spots){
+            const dx = at.elements[12]-lens.position.x, dz = at.elements[14]-lens.position.z
+            if(!on||Math.hypot(dx,dz)>sight||dx*way.x+dz*way.z<-14) continue
+            for(const mesh of meshes) mesh.setMatrixAt(n,at)
+            meshes[0].setColorAt(n++,paint)
+          }
+          if(meshes[0].instanceColor) meshes[0].instanceColor.needsUpdate = true
+        }else n = count
+        for(const mesh of meshes){ mesh.count = n; mesh.instanceMatrix.needsUpdate = true }
+      }
     }
   }
   return {build,fleet}

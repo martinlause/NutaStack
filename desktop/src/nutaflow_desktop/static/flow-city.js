@@ -342,13 +342,13 @@ export function stuffMaterial({walks=false,both=false,leaves=false}={}){
 
 function groundMaterial(mirror,matrix){
   return new T.ShaderMaterial({
-    uniforms:{...lights,mirror:{value:mirror},mirrorMatrix:{value:matrix},mirrored:{value:1}},
+    uniforms:{...lights,mirror:{value:mirror},mirrorMatrix:{value:matrix},mirrored:{value:1},taps:{value:5}},
     vertexShader:`uniform mat4 mirrorMatrix; varying vec3 vWorld; varying vec4 vMirror; varying vec3 vN;
       void main(){
         vec4 w=modelMatrix*vec4(position,1.);
         vN=normal;vWorld=w.xyz;vMirror=mirrorMatrix*vec4(w.x,0.,w.z,1.);gl_Position=projectionMatrix*viewMatrix*w;
       }`,
-    fragmentShader:`${LIGHTS} uniform sampler2D mirror; uniform float mirrored; varying vec3 vWorld,vN; varying vec4 vMirror;
+    fragmentShader:`${LIGHTS} uniform sampler2D mirror; uniform float mirrored,taps; varying vec3 vWorld,vN; varying vec4 vMirror;
       float band(float d,float w){float a=fwidth(d)+.01;return smoothstep(w+a,w-a,abs(d));}
       // Rings of rain drops
       vec2 drops(vec2 p){
@@ -418,7 +418,8 @@ function groundMaterial(mirror,matrix){
           vec2 at_=uv+wave*vec2(.55,.8)*clamp(14./dist,.12,1.);
           float blurry=mix(2.3,.35,pool),sum=0.,jitter=hash(gl_FragCoord.xy)-.5;
           for(int i=0;i<5;i++){
-            float k=(float(i)-1.+jitter*.7)/4.,much=1.-.16*float(i);
+            if(float(i)>=taps) break;
+            float k=(float(i)-1.+jitter*.7)*(taps>4.?.25:.5),much=1.-.16*float(i);
             r+=min(textureLod(mirror,at_+vec2(0.,k*rough*2.4),blurry).rgb,vec3(5.))*much;sum+=much;
           }
           r/=sum;
@@ -1549,6 +1550,8 @@ export function createCity(scene){
     map,gates,posts,lampPosts,lampHeads,iron,lampPost,
     lights,heightAt:map.heightAt,collide,spread,solid,built,quarter,animate,reflect,shine,rain,signal,solids,clear,
     fly:drift,fronts,flakes,dress,relight,dark,grip:1,get mood(){return mood},
-    get sight(){return sight},set sight(v){sight = v}
+    get sight(){return sight},set sight(v){sight = v},
+    /** How often the wet ground looks into its mirror: 5 is soft, 3 is quick. */
+    set taps(n){ ground.uniforms.taps.value = n }
   }
 }

@@ -108,13 +108,13 @@ export function createDrive(page){
   for(let i=0;i<COUNT.patrol;i++) fleets.patrol.color(i,i%2?'#e6e8ea':'#10131a')
 
   /** Puts the city, the light on the cars and the colours of the picture in the mood of a level. */
-  let mood = null, daemon = false
+  let mood = null, daemon = false, shine = 1
   function dress(shift){
     mood = city.dress(shift.mood)
     const {hemi,moon:pale,env,fog} = mood.scene, [low,high,strong] = mood.grade
     heaven.color.set(hemi[0]); heaven.groundColor.set(hemi[1]); heaven.intensity = hemi[2]
     moon.color.set(pale[0]); moon.intensity = pale[1]
-    scene.environment = reflections(Boolean(mood.orb)); scene.environmentIntensity = env
+    scene.environment = reflections(Boolean(mood.orb)); shine = env
     scene.fog.color.set(fog); scene.fog.near = 50/mood.dense; scene.fog.far = 430/Math.sqrt(mood.dense)
     renderer.toneMappingExposure = mood.exposure
     grade.uniforms.low.value.set(...low); grade.uniforms.high.value.set(...high); grade.uniforms.strong.value = strong
@@ -1461,6 +1461,8 @@ export function createDrive(page){
       return
     }
     view.show = 0
+    // Seen from the bonnet, the paint must not outshine the street.
+    scene.environmentIntensity = shine*(view.cam===2&&!crashed?.4:1)
     if(p.total&&crashed||phase==='over'||mission?.paused) view.orbit += real*.32
     else view.orbit = ease(view.orbit,0,4,real)
     const s = Math.sin(p.h), c = Math.cos(p.h)
@@ -1475,7 +1477,7 @@ export function createDrive(page){
         const sway = clamp(p.slip*.008-p.spin*.03,-.07,.07)
         lens.position.set(...at(.5+sway,1.09+nod*.05,-.74)); lens.lookAt(...at(-.3+sway*.4,.97,.5))
       }else{
-        const a = p.h+game.angle+(keys.has('c')?Math.PI:0), ahead = keys.has('c')?-1.9:.42, high = wagons[wagon].m.sport?1.12:1.62
+        const a = p.h+game.angle+(keys.has('c')?Math.PI:0), ahead = keys.has('c')?-1.9:.62, high = wagons[wagon].m.sport?1.3:1.72
         lens.position.set(p.x+s*ahead,p.y+high+nod*.4,p.z-c*ahead)
         lens.lookAt(p.x+Math.sin(a)*20,p.y+high-1.1+nod*8+(game.horizon-.44)*20,p.z-Math.cos(a)*20)
       }
@@ -1567,7 +1569,7 @@ export function createDrive(page){
     }
     for(const o of threats.list) shade(o.x,o.on?o.y:-9,o.z,o.h,o.on?1.05:0)
     threats.animate(real,time)
-    for(const fleet of Object.values(fleets)) fleet.done()
+    for(const fleet of Object.values(fleets)) fleet.done(lens,Math.max(220,city.sight))
     shadows.count = n
     shadows.instanceMatrix.needsUpdate = true
     canAt.forEach((can,i)=>{
@@ -1665,6 +1667,7 @@ export function createDrive(page){
     }
     bloom.enabled = glow
     city.sight = sight
+    city.taps = pace.level<2?5:3
     grade.uniforms.rush.value = reduce.matches?0:ease(grade.uniforms.rush.value,mission&&['intro','finale'].includes(mission.phase)?0:clamp((car.speed-30)/32,0,1)*(car.boost?1.8:.75),.2,1)
     grade.uniforms.grey.value = ease(grade.uniforms.grey.value,['wreck','card'].includes(mission?.phase)?mission.clock>1.15&&!car.total?.12:.8:0,.12,1)
     city.reflect(renderer,lens,[city.rain,city.flakes,...life.hidden,cloud,shadows,marks,arrows,...threats.list.map(p=>p.label),...show.hidden],Math.round(w*ratio*mirror),Math.round(h*ratio*mirror))
@@ -1991,7 +1994,7 @@ export function createDrive(page){
   let last = 0, ready = false
   const game = {
     keys,angle:0,horizon:.44,current:null,lift:null,visited:()=>false,
-    show,neon,lens,get mission(){return mission},get gates(){return gates},get stars(){return stars},get wagon(){return wagon},
+    show,neon,scene,lens,get mission(){return mission},get gates(){return gates},get stars(){return stars},get wagon(){return wagon},
     get info(){return renderer.info},
     car,city,roads,others,get names(){return names},get stops(){return stops},patrols,threats,patches:patchAt,get damage(){return wagons[wagon].worn},raid,arm,arrows,lights,view,startMission,chooseShift,chooser,dress,get shift(){return shift},life,pause,leave,choose:pickWagon,alarm,
     get route(){return route},
