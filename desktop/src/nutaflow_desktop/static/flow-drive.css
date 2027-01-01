@@ -180,7 +180,7 @@ body.drive #walkJump{display:block}
  #driveCard{left:8px;top:48px;max-width:64%;padding:8px 10px}#driveCard strong{font-size:15px}
  #driveScore{right:8px;font-size:18px;top:50px}#driveStars i{width:18px;height:18px}
  #driveMap{left:10px;bottom:78px;width:112px}#driveRadio{left:8px;bottom:254px;max-width:84%}
- #driveWagons{bottom:8px;width:calc(100% - 16px);gap:4px}#driveWagons button{flex:1;width:auto}#driveWagons svg{width:52px;height:20px}
+ #driveWagons{bottom:8px;width:calc(100% - 16px);gap:4px}#driveWagons button{flex:1;width:auto}#driveWagons svg{width:52px;height:20px}#driveWagons div{flex:1 1 0;min-width:0;padding:6px 3px 7px}#driveWagons div b{font-size:16px}#driveWagons.large{transform:translateX(-50%)}
  #driveSpeed{right:6px;bottom:78px;width:116px;height:102px}#driveSpeed p{font-size:35px;top:36px}#driveSpeed i{top:70px}#driveSpeed em{top:69px}#driveArms{right:8px;bottom:186px}#driveFar,#drive.large #driveFar{bottom:76px;font-size:13px}#driveState{bottom:256px}#driveNear span{margin-top:-190px}#driveState b{font-size:13px}#driveNear span{font-size:11px}
  #driveToast b{font-size:26px}
 }

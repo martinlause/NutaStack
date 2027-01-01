@@ -1493,7 +1493,7 @@ export function createDrive(page){
       const a = view.yaw+game.angle+view.orbit+(keys.has('c')&&!crashed?Math.PI:0)
       view.y = ease(view.y,p.y,p.air?3.5:8,dt)
       const tilt = clamp((game.horizon-.44)*4,-.9,2.4)
-      let far = (crashed?8.5:(view.cam===1?8.6:5.7)+p.speed*.026)/zoom
+      let far = (crashed?8.5:(view.cam===1?8.6:5.7)+p.speed*.026)/zoom*(lens.aspect<1?1.9-lens.aspect*.9:1)
       // Never behind a wall
       for(;far>2.2;far -= .5) if(city.clear(p.x-Math.sin(a)*far,p.z+Math.cos(a)*far,p.y+2.4)) break
       // It comes closer at once and moves away again slowly, and it climbs over a kerb instead of jumping.

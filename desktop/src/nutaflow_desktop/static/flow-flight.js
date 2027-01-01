@@ -1573,7 +1573,7 @@ export function createFlight(kit){
     // On the slow way to the ports the camera rises, so the glider does not hide them.
     const wall = reading()
     seat.rise = ease(seat.rise,wall?smooth((wall.left-9)/14)*clamp((32-p.vs)/12,0,1):0,1.8,dt)
-    const back = 8.4+speed*1.6-(boarding?1.4:0)+seat.rise*2.8
+    const back = (8.4+speed*1.6-(boarding?1.4:0)+seat.rise*2.8)*(lens.aspect<1?1.7-lens.aspect*.7:1)
     const sweep = boarding?Math.sin(clamp(state.boardAt/1.7,0,1)*Math.PI)*3.6:0
     at(p.s-back*Math.cos(swing),clamp(seat.u+sweep+Math.sin(swing)*-back,-side-1,side+1),clamp(seat.h*.86+3.1+seat.rise*3.2-tilt,1.2,high+3.5),lens.position)
     lens.up.set(Math.sin(-seat.roll),Math.cos(seat.roll),0)
