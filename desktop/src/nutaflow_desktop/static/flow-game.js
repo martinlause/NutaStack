@@ -40,7 +40,7 @@ const SPRING = 12.5, FLOAT = 17   // speed of a spring upwards and the gentle pu
 const BAR = 2.4                   // half length of the turning bar
 const TWICE = 7.6           // speed of the second jump in the air
 // In the glider the packet travels in a new frame with the highest TTL there is. On foot it was that of Linux.
-const BOARDING = 255
+const BOARDING = 320
 const PIT = -14, RIM = 26, WALLS = 22   // floor, top and half width of the trench around the path
 const INK = '#eef1f1', RED = '#ff4d3d', GREEN = '#4ee08a'
 const TINTS = [['internet','#ffbb58'],['unknown','#c6b8fb']]
@@ -1706,7 +1706,7 @@ export function createGame(page){
   }
   let shownSpeed = ''
   function drawSpeed(){
-    const speed = String(Math.round(Math.max(0,player.vs)*10)), q = clamp(player.vs/(flight.state.pro?150:80),0,1)
+    const speed = String(Math.round(Math.max(0,player.vs)*10)), q = clamp(player.vs/(flight.state.pro?118:62),0,1)
     if(speed===shownSpeed) return
     shownSpeed = speed
     part('#gameSpeed p').textContent = speed
@@ -1934,7 +1934,7 @@ export function createGame(page){
     if(ttl!==shownTtl){
       shownTtl = ttl
       part('#gameTtl b').textContent = ttl
-      $('gameTtl').style.setProperty('--left',clamp(ttl/(player.fly?255:rules().ttl),0,1))
+      $('gameTtl').style.setProperty('--left',clamp(ttl/(player.fly?BOARDING:rules().ttl),0,1))
       $('gameTtl').classList.toggle('low',ttl<=10)
     }
     if(player.fly&&!flight.showing){ flight.drawComputer($('gameComputer')); drawSpeed() }
@@ -2286,7 +2286,7 @@ export function createGame(page){
       flight.seat(hero,body)
       shadow.visible = false
     }
-    rush.uniforms.power.value = still||!p.fly||flight.showing?0:clamp((p.vs-52)/50,0,1)
+    rush.uniforms.power.value = still||!p.fly||flight.showing?0:clamp((p.vs-44)/46,0,1)
     rush.enabled = rush.uniforms.power.value>.02
     if(mission?.phase==='story') return watchStory()
     if(p.fly){

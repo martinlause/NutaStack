@@ -7,10 +7,10 @@ import { NOISE } from './flow-trench.js'
 
 const CLEAR = 15, DEPTH = 24            // half width and depth of the trench in a mission
 // Speeds in three gears: calm, with thrust, and with the thrust of a pro. The pro speed begins one gear higher.
-const OPEN = [20,43,76], TUNNEL = [5,16,16], TOUR = [14,25,44]
-const GATE = [7.5,26,43], CORE = [13,30,30]   // at a firewall and on the way to the core
+const OPEN = [15,33,60], TUNNEL = [4,11,12], TOUR = [11,19,34]
+const GATE = [6.5,20,33], CORE = [10.5,23,24]   // at a firewall and on the way to the core
 const READ = 125                        // the last part before a firewall is free, so there is time to read the ports
-const CRUISE = OPEN[1]
+const CRUISE = OPEN[1], ALARM = 43      // the speed at which everybody shoots as often as they can
 const SIGHT = 52                        // how far ahead the second frame of the sight is
 const DOOR_W = 7.6, DOOR_H = 6.4
 const BODY_U = 1.25, BODY_H = .5        // half size of the glider
@@ -492,7 +492,7 @@ export function createFlight(kit){
       r.age += dt
       const gap = r.s-p.s
       // They keep close, so the race stays open until the glider has thrust.
-      const wish = over?120:clamp(OPEN[0]+3+r.i*2-(gap-20)*.3,15,OPEN[1]+12)
+      const wish = over?120:clamp(OPEN[0]+3+r.i*2-(gap-20)*.3,11,OPEN[1]+10)
       r.v = ease(r.v,wish,1.4,dt)
       r.s += r.v*dt
       const before = r.u
@@ -953,7 +953,7 @@ export function createFlight(kit){
     }
     const free = !m||m.phase==='run'
     // A slow glider is no easier prey: everybody shoots as often per metre as at the usual speed.
-    const pace = clamp(p.vs/CRUISE,.4,1)
+    const pace = clamp(p.vs/ALARM,.33,1)
     // A key moves the stick, not the glider: it sets in and lets go softly.
     const right = state.turn = ease(state.turn,free?keys.has('d')-keys.has('a'):0,14,dt), up = state.climb = ease(state.climb,free?keys.has('w')-keys.has('s'):0,14,dt), thrust = keys.has('shift')
     const goal = m&&stops.find(stop=>!stop.solved), left = goal?goal.at-p.s:Infinity
@@ -965,7 +965,7 @@ export function createFlight(kit){
     if(goal?.kind==='core'&&left<CORE_START+20) speed = CORE[gear]
     // Without thrust the glider rolls out more and more on the way to a firewall.
     else if(left<READ) speed = gear?GATE[gear]:clamp(left*.14,GATE[0],speed)
-    if(p.boost>0) speed = gear?m?98:58:speed+p.boost*(m?50:30)
+    if(p.boost>0) speed = gear?m?78:46:speed+p.boost*(m?38:23)
     p.vs = ease(p.vs,speed,p.vs<speed?p.vs<0?1.45:p.boost>0?5:1.7:1.9,dt)
     // Bends push the glider outwards.
     const bend = (lane(p.s+6)-2*lane(p.s)+lane(p.s-6))/36
@@ -1140,7 +1140,7 @@ export function createFlight(kit){
     state.board = 0
     state.parked = null
     p.boost = m?1.5:.6
-    p.vs = m?30:12
+    p.vs = m?23:10
     state.kick = .6
     sound.boost()
     sound.tick(true)

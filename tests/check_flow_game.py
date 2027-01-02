@@ -100,7 +100,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
       for(let i=0;i<120*seconds&&tour.mission.phase!=='over';i++){
         const stop=tour.stops.find(s=>!s.solved)
         if(i%6===0&&stop){
-          const left=stop.at-p.s,speed=Math.max(p.vs,20),port=stop.doors.find(d=>d.right)
+          const left=stop.at-p.s,speed=Math.max(p.vs,15),port=stop.doors.find(d=>d.right)
           const want=left<130||stop.kind==='core'&&left<255?[port.u,port.h]:[0,11]
           const [thing]=stop.things.filter(t=>t.s>p.s-3&&t.s<p.s+speed*1.9).sort((a,b)=>a.s-b.s)
           let best=Infinity
@@ -360,7 +360,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     assert not re.search(r'\d{3,}',frame.locator('#guideText').text_content())
     scene.press('i')
     result=scene.evaluate(whole_mission)
-    assert result['first']==3 and result['ttl']==255 and scene.evaluate("()=>tour.player.fly"), result
+    assert result['first']==3 and result['ttl']==320 and scene.evaluate("()=>tour.player.fly"), result
     expect(frame.locator('#gameComputer')).to_be_visible()
     # A wrong port throws the glider back far enough to choose again.
     wrong=scene.evaluate("""()=>{
@@ -376,7 +376,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     # In flight the hint comes over the radio.
     scene.press('i')
     expect(frame.locator('#gameRadio')).to_contain_text('Gesucht ist')
-    result=scene.evaluate("(_,seconds)=>("+flight+")(seconds)",260)
+    result=scene.evaluate("(_,seconds)=>("+flight+")(seconds)",340)
     print('trench',result)
     assert result['reason']=='delivered' and result['first']==9 and result['shields']==2, result
     expect(frame.locator('#gamePanel')).to_contain_text('ein Cluster geworden')
@@ -391,7 +391,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
         assert special in legs and len(legs)==7 and legs[-1]=='core', legs
         result=scene.evaluate(whole_mission)
         assert result['first']==3, result
-        result=scene.evaluate("(_,seconds)=>("+flight+")(seconds)",300)
+        result=scene.evaluate("(_,seconds)=>("+flight+")(seconds)",360)
         print(name,result,round(scene.evaluate('()=>tour.mission.elapsed')))
         assert result['reason']=='delivered' and result['first']>=9 and result['shields']>=2, result
     expect(frame.locator('#gamePanel')).to_contain_text('leuchtet ein Prisma')
@@ -420,7 +420,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     # Without thrust there is time to read the ports in front of a firewall. T brings the pro speed.
     approach="""()=>[[],['shift']].map(keys=>{
       const stop=tour.stops[3],p=tour.player
-      Object.assign(p,{s:stop.at-125,u:0,h:11,vs:20,vu:0,hurt:0,boost:0})
+      Object.assign(p,{s:stop.at-125,u:0,h:11,vs:15,vu:0,hurt:0,boost:0})
       keys.forEach(k=>tour.keys.add(k))
       let steps=0
       while(stop.at-p.s>12&&steps<3000){tour.advance(1/120);steps++}
@@ -434,7 +434,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     expect(frame.locator('#proSpeed')).to_have_attribute('aria-pressed','true')
     pro,full=scene.evaluate(approach)
     print('time to read',[round(x,1) for x in (calm,thrust,pro,full)])
-    assert calm>10 and thrust<6 and pro<6 and full<pro, (calm,thrust,pro,full)
+    assert calm>11 and thrust<7 and pro<7 and full<pro, (calm,thrust,pro,full)
     scene.press('t')
     scene.evaluate("()=>tour.leave()")
     assert scene.evaluate("()=>!tour.player.fly&&!tour.mission")
