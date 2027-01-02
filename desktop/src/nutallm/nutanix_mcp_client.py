@@ -6,25 +6,16 @@ import asyncio
 import json
 import os
 import re
-import sys
 import tempfile
 from contextlib import asynccontextmanager
+from importlib.util import find_spec
 from pathlib import Path
 
+from . import mcp_server
 from .tools import ToolError
 from .tools_prism import _redact_inventory
 
 _MCP_SLOT = asyncio.Semaphore(1)
-
-# Do not use `nutanix-mcp init`: upstream persists credentials to a .env file.
-_INIT = """
-import json
-from src.config import Settings
-from src.pull_from_developers_api import download_yamls
-s = download_yamls(settings=Settings(), refresh=False, force=False)
-print(json.dumps({"success": s.success, "failed": s.failed, "not_available": s.not_available, "skipped": s.skipped}))
-"""
-
 
 @asynccontextmanager
 async def _server_streams(options):
@@ -46,7 +37,7 @@ class NutanixMcpBridge:
     def _environment(self):
         # Never pass the app's LLM keys, other user credentials, or caller-supplied server flags.
         env = {
-            "PATH": os.defpath,
+            **mcp_server.environment(),
             "HOME": self._tmp.name,
             "READ_ONLY_MODE": "true",
             "PC_PORT": "9440",
@@ -54,18 +45,26 @@ class NutanixMcpBridge:
             "PC_PASSWORD": "",
             "PC_API_KEY": "",
             "ARTIFACTS_DIR": str(Path(self._tmp.name) / "artifacts"),
+            # The installed package can be read-only, for example in the container.
+            "DEFAULT_ARTIFACTS_DIR": str(Path(self._tmp.name) / "default"),
             "LOG_DIR": str(Path(self._tmp.name) / "logs"),
             "NAMESPACE_OVERRIDE_LIST": "aiops,clustermgmt,datapolicies,dataprotection,files,iam,licensing,lifecycle,microseg,monitoring,multidomain,networking,objects,opsmgmt,prism,security,storage,vmm,volumes",
         }
         env.update(self.prism._mcp_auth)
+        host, _, port = env["PC_HOST"].partition(":")
+        if port not in ("", "9440"):
+            raise ToolError("Der Nutanix-MCP-Server unterstützt nur Port 9440.")
+        env["PC_HOST"] = host
         return env
 
     async def _prepare(self):
+        if not (find_spec("mcp") and find_spec("src") and find_spec("src.cli")):
+            raise ToolError("In dieser Installation fehlt der Nutanix-MCP-Server. NutaStack aktualisieren.")
+        program, arguments = mcp_server.command("init")
         try:
             proc = await asyncio.create_subprocess_exec(
-                sys.executable,
-                "-c",
-                _INIT,
+                program,
+                *arguments,
                 cwd=self._tmp.name,
                 env=self._environment(),
                 stdout=asyncio.subprocess.PIPE,
@@ -129,14 +128,15 @@ class NutanixMcpBridge:
         operation: str = "",
         parameters: dict | None = None,
     ):
+        await self.ready()
         from mcp import ClientSession, StdioServerParameters
 
-        await self.ready()
         if namespace and not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", namespace):
             raise ToolError("Ungültiger MCP-Namespace.")
+        program, arguments = mcp_server.command("serve")
         opts = StdioServerParameters(
-            command=sys.executable,
-            args=["-m", "src.cli", "serve-stdio"],
+            command=program,
+            args=arguments,
             env=self._environment(),
             cwd=self._tmp.name,
         )

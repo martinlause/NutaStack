@@ -38,10 +38,10 @@ if public_key and not browser:
     datas.append((str(config), "."))
 
 binaries = []
-hiddenimports = ["ai_extract", "app.main", "nutallm.main"]
+hiddenimports = ["ai_extract", "app.main", "nutallm.main", "nutallm.mcp_server"]
 packages = (
     "keyring", "jinja2", "docx", "PIL", "resvg_py",
-    "asyncssh", "pyVmomi", "structlog", "pydantic_settings", "reportlab",
+    "asyncssh", "pyVmomi", "structlog", "pydantic_settings", "reportlab", "mcp", "src",
 )
 for package in packages + (() if browser else ("webview",)):
     package_datas, package_binaries, package_hidden = collect_all(package)

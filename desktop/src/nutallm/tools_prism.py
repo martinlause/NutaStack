@@ -290,7 +290,7 @@ def _v4_items(response: dict[str, Any]) -> list[dict[str, Any]]:
 async def flow_policies_list(prism: PrismClient, name_contains: str | None = None, limit: int = 50) -> str:
     """Flow Network Security Policies inkl. Status und Regelanzahl (read-only, Prism Central v4)."""
     response = await prism.v4_list(
-        "microseg", "v4.0", "config/network-security-policies", limit=min(max(limit, 1), 100)
+        "microseg", "v4.0", "config/policies", limit=min(max(limit, 1), 100)
     )
     policies = _v4_items(response)
     if name_contains:
@@ -660,7 +660,7 @@ async def _cluster_vips(prism: PrismClient) -> list[tuple[str, str]]:
 async def prism_capabilities(prism: PrismClient) -> str:
     """Probe a small set of read-only APIs; absence and access denied are not equivalent."""
     checks = [
-        ("Flow Network Security", "microseg", "v4.0", "config/network-security-policies"),
+        ("Flow Network Security", "microseg", "v4.0", "config/policies"),
         ("VM Recovery Points", "vmm", "v4.2", "ahv/config/vm-recovery-points"),
         ("Storage Container", "clustermgmt", "v4.0", "config/storage-containers"),
         ("Lizenzen", "licensing", "v4.0", "config/licenses"),
