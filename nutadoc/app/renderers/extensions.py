@@ -2,7 +2,6 @@
 
 from collections import defaultdict
 
-from app.diff.compare import compare_snapshots
 from app.models.snapshot import Snapshot
 from app.renderers.insights import resource_rows
 from app.renderers.report import Heading, Paragraph, Section, Table
@@ -128,11 +127,12 @@ def deviations(snapshot: Snapshot) -> Section:
                             "Abweichung von gemeldeter Ziel-Firmware",
                         ]
                     )
+    names = {c.uuid: c.name for c in snapshot.clusters}
     for x in snapshot.software_inventory:
         if x.inventory_failed is True:
             rows.append(
                 [
-                    x.cluster_uuid or "PC / nicht zugeordnet",
+                    names.get(x.cluster_uuid or "", x.cluster_uuid) or "PC / nicht zugeordnet",
                     x.product,
                     x.location_uuid or x.uuid,
                     "Inventarisierung fehlgeschlagen",
@@ -141,7 +141,7 @@ def deviations(snapshot: Snapshot) -> Section:
         elif x.version and x.target_version and x.version != x.target_version:
             rows.append(
                 [
-                    x.cluster_uuid or "PC / nicht zugeordnet",
+                    names.get(x.cluster_uuid or "", x.cluster_uuid) or "PC / nicht zugeordnet",
                     x.product,
                     f"{x.version} → {x.target_version}",
                     "Abweichung von gemeldeter Zielversion",

@@ -23,6 +23,8 @@ for n in ("10","09","2","07","08"):
     if n=="07":
         data.update(blockModel="NX-8170-G9")
     h=_host_from_v4(data,source=src)
+    # Tables without a single value are left out of the report, so every host reports some.
+    h.cpu_model,h.bios_version="DemoCPU","DemoBIOS"
     hosts.append(_apply_host_hardware(h,{"ntnx2":{"system_manufacturer":"VendorPE","node_serial":"NodeXYZ2"}}))
 assert hosts[0].hardware_vendor=="VendorABC" and not model_vendor(hosts[0])
 assert model_vendor(hosts[3])=="Nutanix" and not model_vendor(hosts[1])

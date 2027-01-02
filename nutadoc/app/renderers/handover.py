@@ -3,9 +3,8 @@ from io import BytesIO, StringIO
 from zipfile import ZipFile, ZIP_DEFLATED
 from html import escape
 import csv
-from reportlab.pdfgen.canvas import Canvas
-from app.renderers import render_word, render_excel, render_html, render_markdown, render_pdf
-from app.renderers.pdf import _fonts
+from app.renderers import render_word, render_excel, render_html, render_markdown, render_pdf, render_summary
+from app.renderers.art import plans
 from app.renderers.insights import findings
 
 
@@ -41,11 +40,10 @@ def package(s,b,o):
         buf=StringIO()
         csv.writer(buf,delimiter=';').writerows([[("'"+str(v)) if str(v).lstrip().startswith(('=','-','+','@')) else str(v) for v in row] for row in rows])
         files[name]=buf.getvalue().encode('utf-8-sig')
-    if not vmware:
-        from app.renderers.physical_topology import physical_topology_svg
-        svg=physical_topology_svg(s,language=o.language)
-        if svg:
-            files['Topology.svg']=svg
+    pictures=plans.collect(s,**kwargs)
+    drawing=plans.drawio(pictures)
+    if drawing:
+        files['Plans.drawio']=drawing
     if checks:
         table('Review.csv',checks)
     if trend:
@@ -86,35 +84,10 @@ def package(s,b,o):
                     fields=', '.join(f for f,v in new.get(k,{}).items() if old.get(k,{}).get(f)!=v)
                     changes.append([kind,k,'+' if k not in old else '-' if k not in new else 'Δ',fields])
         table('TimeMachine.csv',changes)
-    buf=BytesIO()
-    pdf=Canvas(buf,pagesize=(595,842))
-    regular,bold=_fonts(o.language)
-    pdf.setFillColorRGB(.05,.13,.22)
-    pdf.rect(0,670,595,172,fill=1,stroke=0)
-    pdf.setFillColorRGB(.48,.92,.82)
-    pdf.setFont(bold,12)
-    pdf.drawString(40,785,'NUTASTACK    /    MANAGEMENT SUMMARY')
-    pdf.setFillColorRGB(1,1,1)
-    pdf.setFont(bold,21)
-    pdf.drawString(40,733,s.metadata.customer_name[:37])
-    pdf.setFont(regular,11)
-    pdf.drawString(40,702,str(s.metadata.created_at))
-    pdf.setFillColorRGB(.08,.2,.29)
-    for i,(title,value) in enumerate([('Cluster',len(s.clusters)),('VMs',len(s.vms)),('Firewall',len(rules) or '—')]):
-        pdf.setFont(bold,26)
-        pdf.drawString(40+i*175,600,str(value))
-        pdf.setFont(regular,12)
-        pdf.drawString(40+i*175,578,title)
-    pdf.setFont(bold,15)
-    pdf.drawString(40,515,label('Prüfhinweise aus dem Snapshot','Snapshot review'))
-    pdf.setFont(regular,10)
-    for i,row in enumerate(checks[:10]):
-        pdf.drawString(40,480-i*30,' · '.join(map(str,row))[:85])
-    pdf.drawString(40,130,label('Details und Datenlücken siehe As-Built. Keine Live-Prüfung.','See As-Built for details and missing data. No live checks.'))
-    pdf.drawString(40,100,label('Vergleich','Baseline')+' · '+(str(b.metadata.created_at) if b else '—'))
-    pdf.save()
-    files['Summary.pdf']=buf.getvalue()
-    files['index.html']='<!doctype html><meta charset=utf-8><title>NutaStack</title><style>body{font:18px system-ui;max-width:760px;margin:6vh auto;background:#102339;color:white}a{display:block;color:#78eddb;padding:14px;border-bottom:1px solid #456}</style><small>NUTASTACK / HANDOVER</small><h1>'+escape(s.metadata.customer_name)+'</h1>'+''.join(f'<a href="{n}">{n}</a>' for n in sorted(files))
+    files['Summary.pdf']=render_summary(s,**kwargs)
+    files['index.html']='<!doctype html><meta charset=utf-8><title>NutaStack</title><style>body{font:18px system-ui;max-width:760px;margin:6vh auto;background:#141618;color:#eef1f1}a{display:block;color:#5b9bf0;padding:14px;border-bottom:1px solid #363d41}</style><small>NUTASTACK / HANDOVER</small><h1>'+escape(s.metadata.customer_name)+'</h1>'+''.join(f'<a href="{n}">{n}</a>' for n in sorted(files))
+    for name,(_,art) in zip(plans.file_names(pictures),pictures,strict=True):
+        files[f'Plans/{name}.svg']=art.svg()
     out=BytesIO()
     with ZipFile(out,'w',ZIP_DEFLATED) as z:
         for name,data in files.items():

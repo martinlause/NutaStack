@@ -6,7 +6,7 @@ from __future__ import annotations
 from app.models.report import ReportOptions
 from app.models.snapshot import Snapshot
 from app.models.vmware_snapshot import VmwareSnapshot
-from app.renderers.report import Section, build_report
+from app.renderers.report import Section, build_report, number_figures
 from app.renderers.vmware_report import build_vmware_report
 
 AnySnapshot = Snapshot | VmwareSnapshot
@@ -19,16 +19,16 @@ def build_sections(
     options: ReportOptions | None = None,
 ) -> list[Section]:
     if isinstance(snapshot, VmwareSnapshot):
-        return build_vmware_report(
+        return number_figures(build_vmware_report(
             snapshot,
             baseline=baseline if isinstance(baseline, VmwareSnapshot) else None,
             options=options,
-        )
-    return build_report(
+        ))
+    return number_figures(build_report(
         snapshot,
         baseline=baseline if isinstance(baseline, Snapshot) else None,
         options=options,
-    )
+    ))
 
 
 def product_title(snapshot: AnySnapshot) -> str:

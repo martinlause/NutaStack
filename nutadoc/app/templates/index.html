@@ -90,7 +90,7 @@
     </div>
 
     <main class="app">
-    <div class="steps" role="list" aria-label="Dokumentationsschritte" x-show="step !== 'compare'">
+    <div class="steps" role="list" aria-label="Dokumentationsschritte" x-show="step !== 'compare' && step !== 'auto'">
       <template x-for="s in ['entry', 'connect', 'scope', 'collecting', 'review']" :key="s">
         <div
           class="step-pill" role="listitem"
@@ -102,6 +102,12 @@
     </div>
 
     <div class="error-box" role="alert" x-show="error" x-text="error"></div>
+
+    <p class="notice" role="status" x-show="demoBusy && step === 'entry'">Die Demo-Doku wird geladen …</p>
+    <div class="notice demo-note" x-show="demo && step === 'review'">
+      <p>Das ist eine Demo mit erfundenen Daten. Alle Kapitel sind gefüllt, und jedes Format lässt sich exportieren.</p>
+      <button type="button" class="btn secondary" @click="openDemo(demo === 'vmware' ? 'nutanix' : 'vmware')" x-text="demo === 'vmware' ? 'Nutanix-Demo öffnen' : 'VMware-Demo öffnen'"></button>
+    </div>
 
     {% if server_mode %}
     <section class="card nkp-entry" x-show="step === 'entry'" aria-labelledby="nkp-entry-title">
@@ -115,6 +121,14 @@
           <div class="actions">
             <button type="button" class="btn" @click="goConnect('nutanix')">Prism Central verbinden</button>
             <button type="button" class="btn secondary" @click="goConnect('vmware')">vCenter verbinden</button>
+          </div>
+        </section>
+        <section>
+          <h3>Demo-Doku ansehen</h3>
+          <p>Ein erfundener Kunde mit allen Kapiteln.</p>
+          <div class="actions">
+            <button type="button" class="btn secondary" @click="openDemo('nutanix')">Nutanix-Demo öffnen</button>
+            <button type="button" class="btn secondary" @click="openDemo('vmware')">VMware-Demo öffnen</button>
           </div>
         </section>
         <section>
@@ -141,6 +155,17 @@
           <div class="actions">
             <button type="button" class="btn secondary" @click="goConnect('nutanix')">Prism Central verbinden</button>
             <button type="button" class="btn secondary" @click="goConnect('vmware')">vCenter verbinden</button>
+          </div>
+        </section>
+        <section x-show="autoAvailable">
+          <h3>Automatische Dokumentation</h3>
+          <div class="actions"><button type="button" class="btn secondary" @click="goAutomation()">Zeitpläne und Verlauf</button></div>
+        </section>
+        <section>
+          <h3>Demo-Doku ansehen</h3>
+          <div class="actions">
+            <button type="button" class="btn secondary" @click="openDemo('nutanix')">Nutanix-Demo öffnen</button>
+            <button type="button" class="btn secondary" @click="openDemo('vmware')">VMware-Demo öffnen</button>
           </div>
         </section>
         <section>
@@ -233,6 +258,76 @@
       </template>
     </div>
 
+    <!-- Automatische Dokumentation: Zeitpläne und Verlauf -->
+    <div x-show="step === 'auto'">
+      <div class="card" x-show="!autoItems.length">
+        <h2>Noch kein Zeitplan</h2>
+        <p>Verbinde dich mit einem Prism Central und sammle einmal. Unter dem fertigen Dokument legst du dann den Zeitplan an.</p>
+        <div class="actions"><button type="button" class="btn" @click="goConnect('nutanix')">Prism Central verbinden</button></div>
+      </div>
+      <div class="error-box" x-show="autoError" x-text="autoError"></div>
+      <template x-for="item in autoItems" :key="item.id">
+        <section class="card auto-card" :aria-label="item.name">
+          <div class="auto-head">
+            <div>
+              <h2 data-no-i18n x-text="item.name"></h2>
+              <p class="hint"><span data-no-i18n x-text="item.host"></span> ·
+                <span x-show="item.busy">Erfassung läuft …</span>
+                <span x-show="!item.busy && item.plan.paused">Angehalten</span>
+                <span x-show="!item.busy && !item.plan.paused">Nächste Erfassung: <span data-no-i18n x-text="autoDate(item.next)"></span></span></p>
+            </div>
+            <div class="actions">
+              <a class="btn" x-show="autoLatest(item)" :href="autoLink(item, 'html')" target="_blank" rel="noopener">Aktuelles Dokument</a>
+              <a class="btn secondary" x-show="autoLatest(item)" :href="autoLink(item, 'pdf')" target="_blank" rel="noopener">PDF</a>
+              <a class="btn secondary" x-show="autoLatest(item)" :href="autoLink(item, 'docx')">Word</a>
+            </div>
+          </div>
+          <form class="auto-login" x-show="!item.has_login" @submit.prevent="autoSignIn(item)">
+            <p>Für die nächste Erfassung fehlt das Passwort.</p>
+            <label :for="'autoUser-' + item.id">Benutzername</label><input :id="'autoUser-' + item.id" type="text" x-model="autoLogin[item.id].username" autocomplete="username" required>
+            <label :for="'autoPass-' + item.id">Passwort</label><input :id="'autoPass-' + item.id" type="password" x-model="autoLogin[item.id].password" autocomplete="current-password" required>
+            <label class="auto-check" x-show="autoPersistent"><input type="checkbox" x-model="autoLogin[item.id].remember"> <span>Im Schlüsselbund merken</span></label>
+            <button type="submit" class="btn small" :disabled="autoBusy">Übernehmen</button>
+          </form>
+          <div class="auto-bars" role="group" aria-label="Erfassungen">
+            <template x-for="run in autoRuns(item)" :key="run.at">
+              <button type="button" :class="{picked: autoRunOf(item)?.at === run.at, failed: run.status === 'failed', quiet: run.status !== 'failed' && !autoBar(item, run)}"
+                :aria-pressed="autoRunOf(item)?.at === run.at" @click="autoPicked[item.id] = run.at"
+                :title="autoDate(run.at)" :aria-label="autoDate(run.at) + ', +' + run.added + ' ~' + run.changed + ' −' + run.removed">
+                <span class="bar" :style="{height: autoBar(item, run) + '%'}">
+                  <i class="removed" x-show="run.removed" :style="{flexGrow: run.removed}"></i><i class="changed" x-show="run.changed" :style="{flexGrow: run.changed}"></i><i class="added" x-show="run.added" :style="{flexGrow: run.added}"></i>
+                </span>
+              </button>
+            </template>
+          </div>
+          <p class="auto-legend"><i class="added"></i> Neu <i class="changed"></i> Geändert <i class="removed"></i> Entfallen <i class="failed"></i> Nicht erfasst</p>
+          <template x-if="autoRunOf(item)">
+            <div class="auto-run">
+              <h3><span data-no-i18n x-text="autoDate(autoRunOf(item).at)"></span>
+                <span class="tag warn" x-show="autoRunOf(item).status === 'partial'">Teilweise erfasst</span>
+                <span class="tag warn" x-show="autoRunOf(item).status === 'failed'">Nicht erfasst</span></h3>
+              <p class="hint" x-show="autoRunOf(item).message" x-text="autoRunOf(item).message === 'login' ? 'Das Passwort fehlte.' : autoRunOf(item).message"></p>
+              <p class="hint" x-show="autoRunOf(item).status !== 'failed' && !autoRunOf(item).items.length" x-text="autoRunOf(item).at === item.runs[0].at ? 'Ausgangsstand. Mit ihm vergleicht das Dokument.' : 'Keine Änderungen.'"></p>
+              <ul class="auto-items">
+                <template x-for="(entry, i) in autoRunOf(item).items" :key="i">
+                  <li><i :class="entry.status"></i><span data-no-i18n><strong x-text="entry.name"></strong> <span class="hint" x-text="entry.label + (entry.fields.length ? ': ' + entry.fields.join(', ') : '')"></span></span></li>
+                </template>
+              </ul>
+              <div class="actions" x-show="autoRunOf(item).file">
+                <button type="button" class="btn secondary small" @click="autoOpen(item, autoRunOf(item))">Diesen Stand bearbeiten</button>
+                <a class="btn secondary small" :href="autoLink(item, 'pdf', autoRunOf(item))" target="_blank" rel="noopener">PDF von diesem Stand</a>
+              </div>
+            </div>
+          </template>
+          <div class="actions auto-tools">
+            <button type="button" class="btn secondary small" :disabled="autoBusy || item.busy || !item.has_login" @click="autoRun(item)">Jetzt erfassen</button>
+            <button type="button" class="btn secondary small" :disabled="autoBusy" @click="autoPause(item)" x-text="item.plan.paused ? 'Fortsetzen' : 'Anhalten'"></button>
+            <button type="button" class="btn secondary small danger" :disabled="autoBusy || item.busy" @click="autoRemove(item)">Löschen</button>
+          </div>
+        </section>
+      </template>
+    </div>
+
     <!-- Verbinden -->
     <div class="card" x-show="step === 'connect'">
       <h2 x-text="platform === 'vmware' ? 'Mit vCenter verbinden' : 'Mit Prism Central verbinden'"></h2>
@@ -254,6 +349,18 @@
             <input id="cvmCliUsername" type="text" x-model="cvmCliUsername" autocomplete="username" placeholder="z. B. nutanix" />
             <label for="cvmCliPassword">CVM-CLI-Passwort</label>
             <input id="cvmCliPassword" type="password" x-model="cvmCliPassword" autocomplete="current-password" />
+          </details>
+        </template>
+        <template x-if="platform === 'nutanix'">
+          <details class="optional">
+            <summary>Nutanix Database Service (optional)</summary>
+            <p class="hint">NDB hat einen eigenen Server und eigene Zugangsdaten. NutaDoc liest dort Datenbanken, Klone und Sicherungen.</p>
+            <label for="ndbHost">NDB-Server</label>
+            <input id="ndbHost" type="text" x-model="ndbHost" placeholder="ndb.kunde.local" />
+            <label for="ndbUsername">NDB-Benutzer</label>
+            <input id="ndbUsername" type="text" x-model="ndbUsername" autocomplete="off" />
+            <label for="ndbPassword">NDB-Passwort</label>
+            <input id="ndbPassword" type="password" x-model="ndbPassword" autocomplete="off" />
           </details>
         </template>
 
@@ -353,7 +460,7 @@
               <div class="l">Hosts</div>
             </div>
             <div class="summary-tile">
-              <div class="n" x-text="snapshot.networking.subnets.length"></div>
+              <div class="n" x-text="snapshot.networking?.subnets.length"></div>
               <div class="l">Subnets</div>
             </div>
             <div class="summary-tile">
@@ -462,9 +569,24 @@
               <p class="hint" x-show="wordLayout === 'custom' && wordTemplateName" x-text="wordTemplateName"></p>
               <button type="button" class="btn secondary" x-show="wordLayout === 'custom'" @click="downloadWordTemplate()">Word-Vorlage v1 herunterladen</button>
             </div>
+            <div>
+              <label for="accentColor">Farbe des Kunden</label>
+              <div class="actions">
+                <input id="accentColor" type="color" :value="accentColor || '#1f5fc4'" @input="accentColor = $event.target.value; reportPreview = ''" style="width:64px;height:40px;padding:3px">
+                <button type="button" class="btn secondary small" x-show="accentColor" @click="accentColor = ''; reportPreview = ''">Zurücksetzen</button>
+              </div>
+            </div>
+            <div>
+              <label for="brandLogo">Logo des Kunden</label>
+              <input id="brandLogo" type="file" accept="image/png,image/jpeg,image/webp" @change="selectLogo($event)">
+              <div class="actions" x-show="logoBase64">
+                <img :src="logoBase64" alt="Logo des Kunden" style="max-width:180px;max-height:56px;background:#fff;padding:6px;border-radius:6px">
+                <button type="button" class="btn secondary small" @click="logoBase64 = ''; reportPreview = ''">Entfernen</button>
+              </div>
+              <p class="hint">PNG, JPEG oder WebP bis 1 MB. Logo und Farbe gelten für Word, PDF und HTML. Maskierte Exporte enthalten kein Logo.</p>
+            </div>
             <p class="hint">Zusammenfassung, Umgebung und Erfassungsstand sind immer enthalten. Kapitel ohne Daten werden automatisch ausgelassen.</p>
             <label x-show="!isVmware()"><input type="checkbox" x-model="includeTopology" @change="reportPreview = ''"> Topologiediagramme im Bericht</label>
-            <label x-show="!isVmware() && includeTopology"><input type="checkbox" x-model="includeDetailedPhysicalTopology" @change="reportPreview = ''"> Detaillierte NIC-Verbindungsliste als Grafik</label>
             <label x-show="!isVmware() && includeTopology"><input type="checkbox" x-model="includeStorageDiagram" @change="reportPreview = ''"> Storage-Übersicht als Grafik</label>
             <details>
               <summary>Kapitel auswählen</summary>
@@ -534,8 +656,9 @@
               <button type="button" class="btn" @click="$refs.presentation.close()">Schließen</button>
             </dialog>
             <button type="button" class="btn" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('handover')">Customer Handover (.zip)</button>
-            <button class="btn secondary" x-show="platform === 'nutanix'" :disabled="exporting" @click="exportAs('physicalSvg')">Netztopologie (.svg)</button>
-            <button class="btn secondary" x-show="platform === 'nutanix'" :disabled="exporting" @click="exportAs('physicalPng')">Netztopologie (.png)</button>
+            <button type="button" class="btn secondary" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('summary')">Lagebericht, eine Seite (.pdf)</button>
+            <button type="button" class="btn secondary" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('drawio')">Pläne für draw.io (.drawio)</button>
+            <button type="button" class="btn secondary" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('plans')">Alle Bilder als SVG (.zip)</button>
           </div>
           <section class="suite-inventory" aria-label="NutaView">
             <button type="button" class="btn secondary" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('excel')">NutaView AHV / vSphere (.xlsx)</button>
@@ -568,17 +691,87 @@
           <div><label for="docMaintenance">Wartungsfenster</label><input id="docMaintenance" x-model="snapshot.metadata.maintenance_window"></div>
           <div><label for="docEscalation">Eskalationskontakt</label><input id="docEscalation" x-model="snapshot.metadata.escalation_contact"></div>
         </div>
+        <div x-show="!isVmware()">
+          <div class="label-row"><label for="docSummary">Einleitung für die Leitung</label><button type="button" class="btn secondary small ai-button" x-show="aiReady && !isVmware()" @click="prepareText('management_summary', 'Einleitung für die Leitung')">✦ Vorschlag von NutaLLM</button></div>
+          <textarea id="docSummary" rows="4" x-model="snapshot.metadata.management_summary"></textarea>
+          <p class="hint" x-show="aiSuite && !aiReady">Textvorschläge von NutaLLM gibt es, sobald in NutaStack eine KI-Anbindung eingerichtet ist.</p>
+        </div>
         <label for="docRack">Rack und Positionen</label><textarea id="docRack" rows="2" x-model="snapshot.metadata.rack_details"></textarea>
         <label for="docCabling">Verkabelung und Node Ports</label><textarea id="docCabling" rows="3" x-model="snapshot.metadata.cabling_notes"></textarea>
         <label for="docInstall">Installation und Besonderheiten</label><textarea id="docInstall" rows="3" x-model="snapshot.metadata.installation_notes"></textarea>
-        <label for="docOperations">Betrieb und Übergabe</label><textarea id="docOperations" rows="3" x-model="snapshot.metadata.operational_notes"></textarea>
-        <label for="docStartup">Startverfahren</label><textarea id="docStartup" rows="3" x-model="snapshot.metadata.startup_procedure"></textarea>
-        <label for="docShutdown">Shutdown-Verfahren</label><textarea id="docShutdown" rows="3" x-model="snapshot.metadata.shutdown_procedure"></textarea>
-        <label for="docBackupValidation">Backup-Prüfung</label><textarea id="docBackupValidation" rows="3" x-model="snapshot.metadata.backup_validation_notes"></textarea>
+        <div class="label-row"><label for="docOperations">Betrieb und Übergabe</label><button type="button" class="btn secondary small ai-button" x-show="aiReady && !isVmware()" @click="prepareText('operational_notes', 'Betrieb und Übergabe')">✦ Vorschlag von NutaLLM</button></div><textarea id="docOperations" rows="3" x-model="snapshot.metadata.operational_notes"></textarea>
+        <div class="label-row"><label for="docStartup">Startverfahren</label><button type="button" class="btn secondary small ai-button" x-show="aiReady && !isVmware()" @click="prepareText('startup_procedure', 'Startverfahren')">✦ Vorschlag von NutaLLM</button></div><textarea id="docStartup" rows="3" x-model="snapshot.metadata.startup_procedure"></textarea>
+        <div class="label-row"><label for="docShutdown">Shutdown-Verfahren</label><button type="button" class="btn secondary small ai-button" x-show="aiReady && !isVmware()" @click="prepareText('shutdown_procedure', 'Shutdown-Verfahren')">✦ Vorschlag von NutaLLM</button></div><textarea id="docShutdown" rows="3" x-model="snapshot.metadata.shutdown_procedure"></textarea>
+        <div class="label-row"><label for="docBackupValidation">Backup-Prüfung</label><button type="button" class="btn secondary small ai-button" x-show="aiReady && !isVmware()" @click="prepareText('backup_validation_notes', 'Backup-Prüfung')">✦ Vorschlag von NutaLLM</button></div><textarea id="docBackupValidation" rows="3" x-model="snapshot.metadata.backup_validation_notes"></textarea>
         <label for="docCertificates">Zertifikate und Laufzeiten</label><textarea id="docCertificates" rows="3" x-model="snapshot.metadata.certificate_notes"></textarea>
         <p class="hint">Diese Angaben werden im Snapshot gespeichert und in alle Dokumentformate übernommen.</p>
+        <details x-show="!isVmware()" @toggle="if ($el.open && !decisionItems.length) loadDecisions()">
+          <summary>Designentscheidungen begründen</summary>
+          <p class="hint">Ohne eigenen Text steht im Dokument der übliche Grund, als solcher gekennzeichnet.</p>
+          <p class="hint" x-show="decisionsBusy">Entscheidungen werden gelesen …</p>
+          <template x-for="item in decisionItems" :key="item.id">
+            <div class="decision-row">
+              <div class="label-row">
+                <label :for="'decision-' + item.id"><strong x-text="item.title"></strong> <span data-no-i18n x-text="item.value"></span></label>
+                <button type="button" class="btn secondary small ai-button" x-show="aiReady" @click="prepareText('decision:' + item.id, item.title)">✦ Vorschlag von NutaLLM</button>
+              </div>
+              <textarea :id="'decision-' + item.id" rows="2" x-model="item.reason" :placeholder="item.usual" @input="saveDecision(item)"></textarea>
+            </div>
+          </template>
+        </details>
       </div>
     </template>
+    <div class="card auto-offer" x-show="step === 'review' && snapshot && reviewTab === 'document' && autoAvailable && !isVmware() && !demo">
+      <h2>Automatisch aktuell halten</h2>
+      <p class="hint">NutaDoc erfasst die Umgebung nach Plan neu, hält fest, was sich geändert hat, und legt das Dokument mit deinen Texten bereit. Gelesen wird nur.</p>
+      <template x-for="item in autoMatches()" :key="item.id">
+        <div class="auto-known">
+          <span><strong x-text="item.name"></strong> · <span data-no-i18n x-text="item.host"></span></span>
+          <button type="button" class="btn secondary small" :disabled="autoBusy" @click="updateAutomationTexts(item)">Texte und Kapitel dorthin übernehmen</button>
+          <span class="tag" x-show="autoDone === item.id">Übernommen</span>
+        </div>
+      </template>
+      <details :open="!autoMatches().length">
+        <summary>Neuen Zeitplan anlegen</summary>
+        <div class="document-fields">
+          <div><label for="autoEvery">Wie oft</label><select id="autoEvery" x-model="autoPlan.every"><option value="day">Jede Nacht</option><option value="week">Jede Woche</option></select></div>
+          <div x-show="autoPlan.every === 'week'"><label for="autoWeekday">Wochentag</label><select id="autoWeekday" x-model="autoPlan.weekday">
+            <option value="0">Montag</option><option value="1">Dienstag</option><option value="2">Mittwoch</option><option value="3">Donnerstag</option><option value="4">Freitag</option><option value="5">Samstag</option><option value="6">Sonntag</option>
+          </select></div>
+          <div><label for="autoTime">Uhrzeit</label><input id="autoTime" type="time" x-model="autoPlan.time"></div>
+          <div><label for="autoKeep">Gespeicherte Stände</label><input id="autoKeep" type="number" min="2" max="400" x-model="autoPlan.keep"></div>
+        </div>
+        <div class="field-row" x-show="autoPersistent">
+          <input id="autoRemember" type="checkbox" x-model="autoRemember">
+          <label for="autoRemember" style="margin:0">Zugang im Schlüsselbund dieses Rechners merken. Nimm dafür ein Konto, das nur lesen darf.</label>
+        </div>
+        <p class="hint" x-show="!autoPersistent">Das Passwort bleibt nur im Arbeitsspeicher. Nach einem Neustart von NutaStack gibst du es einmal neu ein.</p>
+        <p class="hint" x-show="autoPersistent && !autoRemember">Ohne Merken bleibt das Passwort nur im Arbeitsspeicher, bis NutaStack beendet wird.</p>
+        <p class="hint">Die Stände liegen unverschlüsselt im Datenordner von NutaStack. Sie enthalten keine Passwörter.</p>
+        <div class="actions"><button type="button" class="btn" :disabled="autoBusy" @click="createAutomation()">Zeitplan anlegen</button></div>
+      </details>
+      <div class="error-box" x-show="autoError" x-text="autoError"></div>
+      <p x-show="autoDone">Gespeichert. <button type="button" class="btn secondary small" @click="goAutomation()">Zeitpläne ansehen</button></p>
+    </div>
+    <dialog x-ref="aiDialog" class="ai-dialog" aria-labelledby="aiTitle">
+      <h2 id="aiTitle">Vorschlag von NutaLLM</h2>
+      <p class="hint"><strong x-text="aiLabel"></strong> · <span data-no-i18n x-text="aiName"></span></p>
+      <div class="error-box" x-show="aiError" x-text="aiError"></div>
+      <template x-if="aiRequest && !aiAnswer">
+        <div>
+          <p>Das wird an das Modell gesendet. Namen und Adressen sind ersetzt, erst hier auf der Seite werden sie wieder eingesetzt.</p>
+          <pre data-no-i18n tabindex="0" x-text="aiRequest.messages.map(m => m.content).join('\n\n')"></pre>
+        </div>
+      </template>
+      <template x-if="aiAnswer">
+        <div><label for="aiAnswer">Text prüfen und anpassen</label><textarea id="aiAnswer" data-no-i18n rows="10" x-model="aiAnswer"></textarea></div>
+      </template>
+      <div class="actions">
+        <button type="button" class="btn" x-show="aiAnswer" @click="useText()">Übernehmen</button>
+        <button type="button" class="btn" :class="{secondary: aiAnswer}" :disabled="!aiRequest || aiBusy" @click="sendText()" x-text="aiBusy ? 'Das Modell schreibt …' : aiAnswer ? 'Neu schreiben lassen' : 'Senden'"></button>
+        <button type="button" class="btn secondary" @click="$refs.aiDialog.close()">Abbrechen</button>
+      </div>
+    </dialog>
     <div id="documentPreview" class="card" x-show="step === 'review' && reviewTab === 'document' && reportPreview">
       <h2>Dokumentvorschau</h2><p class="hint">Die HTML-Vorschau zeigt dieselben Inhalte wie Word. Die Seitenaufteilung kann abweichen.</p>
       <details x-data="{copyText:''}" @toggle="copyText=$el.open ? maskedText() : ''" x-effect="if(!reportPreview)copyText=''">
@@ -592,7 +785,7 @@
         <p style="overflow-wrap:anywhere" x-text="residuals().join(' · ') || 'Keine erkannten Resttreffer. Bitte trotzdem prüfen.'"></p>
         <label><input type="checkbox" :checked="!!reviewedCopy && reviewedCopy===previewInput" @change="reviewedCopy=$event.target.checked?previewInput:''"> Vorschau und Resttreffer geprüft</label>
       </div>
-      <iframe class="document-preview" title="As Built Dokumentvorschau" sandbox="" :srcdoc="reportPreview"></iframe>
+      <iframe class="document-preview" title="As Built Dokumentvorschau" sandbox="allow-scripts" x-effect="showPreview($el, reportPreview)"></iframe>
     </div>
     <div class="card" x-show="step === 'review' && snapshot && reviewTab === 'rules'">
       <h2>Firewall und Mikrosegmentierung übernehmen</h2>

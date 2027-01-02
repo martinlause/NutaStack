@@ -16,9 +16,11 @@ from app.textblocks.render import ResolvedChapter, render_chapters
 
 
 def bytes_to_gib(value: int | None) -> str:
+    """Readable capacity. From 1 TiB on in TiB, below that in GiB."""
     if value is None:
         return "–"
-    return f"{value / 1024**3:.1f} GiB"
+    amount, unit = (value / 2**40, "TiB") if abs(value) >= 2**40 else (value / 2**30, "GiB")
+    return f"{amount:.1f} {unit}".replace(".0 ", " ")
 
 
 def bool_de(value: bool | None) -> str:

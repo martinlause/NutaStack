@@ -1,11 +1,13 @@
 """As Built Markdown export using the same report as Word and HTML."""
 
+import base64
+
 from app.models.report import ReportOptions
 from app.models.snapshot import Snapshot
 from app.models.vmware_snapshot import VmwareSnapshot
 from app.renderers.i18n import tr, translate_status
 from app.renderers.platform import build_sections, product_title
-from app.renderers.report import Heading, ImageBlock, Paragraph, Table
+from app.renderers.report import ArtBlock, Heading, ImageBlock, Note, Paragraph, Table
 
 
 def _cell(v: str) -> str:
@@ -49,15 +51,14 @@ def render_markdown(
         for block in section.blocks:
             if isinstance(block, Heading):
                 lines += ["#" * (block.level + 1) + " " + block.text, ""]
+            elif isinstance(block, Note):
+                lines += [f"_{block.text}_", ""]
             elif isinstance(block, Paragraph):
                 lines += [block.text, ""]
             elif isinstance(block, ImageBlock):
-                lines += [
-                    f"**{block.title}**",
-                    "",
-                    f"![{block.title}](data:image/png;base64,{block.png_base64})",
-                    "",
-                ]
+                data = base64.b64encode(block.art.png(1.3)).decode("ascii") if isinstance(block, ArtBlock) else block.png_base64
+                word = tr(language, "Bild", "Figure", "Figura")
+                lines += [f"![{block.title}](data:image/png;base64,{data})", "", f"**{word} {block.number}: {block.title}** {getattr(block, 'explain', '')}".rstrip(), ""]
             elif isinstance(block, Table):
                 if not block.rows:
                     lines += [

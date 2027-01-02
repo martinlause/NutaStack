@@ -35,6 +35,7 @@ from pydantic import ValidationError
 
 from app.collectors.base import Clock, CollectorOutcome, utcnow
 from app.collectors.infrastructure import inventory
+from app.collectors.v4 import last_hour, newest
 from app.models.snapshot import (
     AhvHa,
     Cluster,
@@ -55,7 +56,7 @@ from app.models.snapshot import (
     StoragePool,
 )
 from app.prism.client import PrismClient
-from app.prism.errors import PrismError
+from app.prism.errors import PrismError, PrismNotFoundError
 
 _CLUSTERMGMT_NAMESPACE = "clustermgmt"
 _STORAGE_NAMESPACE = "storage"
@@ -65,7 +66,6 @@ _LIFECYCLE_NAMESPACE = "lifecycle"
 _API_VERSION = "v4.0"
 _V2_API_VERSION = "v2.0"
 
-_CLUSTERS_PATH = "/api/clustermgmt/v4.0/config/clusters"
 _HOSTS_PATH_TMPL = "/api/clustermgmt/v4.0/config/clusters/{ext_id}/hosts"
 _CVMS_PATH_TMPL = "/api/clustermgmt/v4.0/config/clusters/{ext_id}/cvms"
 _DISKS_V4_PATH = "/api/clustermgmt/v4.0/config/disks"
@@ -489,6 +489,62 @@ def _storage_container_from_v2(entity: dict[str, Any], *, source: SourceInfo) ->
     )
 
 
+def _storage_container_from_v4(entity: dict[str, Any], *, source: SourceInfo) -> StorageContainer:
+    def enabled(value: Any) -> bool | None:
+        if not isinstance(value, str) or value.startswith("$"):
+            return None
+        return value not in {"NONE", "OFF"}
+
+    parts = [
+        entity.get("logicalExplicitReservedCapacityBytes"),
+        entity.get("logicalImplicitReservedCapacityBytes"),
+    ]
+    encrypted = [entity.get("isEncrypted"), entity.get("isSoftwareEncryptionEnabled")]
+    return StorageContainer(
+        source=source,
+        uuid=entity.get("containerExtId") or entity.get("extId") or "",
+        name=entity.get("name", ""),
+        capacity_bytes=entity.get("maxCapacityBytes"),
+        replication_factor=entity.get("replicationFactor"),
+        storage_pool_uuid=entity.get("storagePoolExtId"),
+        reserved_capacity_bytes=sum(p or 0 for p in parts) if any(p is not None for p in parts) else None,
+        compression_enabled=entity.get("isCompressionEnabled"),
+        compression_delay_seconds=entity.get("compressionDelaySecs"),
+        deduplication_enabled=enabled(entity.get("onDiskDedup")),
+        erasure_coding_enabled=enabled(entity.get("erasureCode")),
+        software_encryption_enabled=(
+            True if True in encrypted else False if False in encrypted else None
+        ),
+    )
+
+
+def _storage_pools_from_v4(
+    disks: list[dict[str, Any]], stats: dict[str, Any], *, source: SourceInfo
+) -> list[StoragePool]:
+    """v4 has no list of storage pools. The disks name their pool, the cluster its usage.
+
+    The usage is only known for the whole cluster, so it is given to a pool only when
+    there is exactly one, which is the normal case.
+    """
+    pools: dict[str, list[dict[str, Any]]] = {}
+    for disk in disks:
+        if disk.get("storagePoolExtId"):
+            pools.setdefault(disk["storagePoolExtId"], []).append(disk)
+    one = len(pools) == 1
+    return [
+        StoragePool(
+            source=source,
+            uuid=uid,
+            name="Storage Pool" if one else f"Storage Pool {index}",
+            capacity_bytes=(newest(stats.get("storageCapacityBytes")) if one else None)
+            or sum(d.get("diskSizeBytes") or 0 for d in members) or None,
+            used_bytes=newest(stats.get("storageUsageBytes")) if one else None,
+            disk_count=len(members),
+        )
+        for index, (uid, members) in enumerate(sorted(pools.items()), 1)
+    ]
+
+
 def _storage_pool_from_v2(entity: dict[str, Any], *, source: SourceInfo) -> StoragePool:
     # AOS 7.6 returns this object from the legacy PE v1 endpoint using camelCase.
     # Snake-case aliases remain for fixtures and older variants.
@@ -508,7 +564,9 @@ async def collect(client: PrismClient, *, clock: Clock = utcnow) -> ClustermgmtR
     errors: list[CollectionError] = []
 
     try:
-        raw_clusters = await client.get_v4_paginated(_CLUSTERS_PATH)
+        raw_clusters = await client.get_v4_paginated(
+            await client.v4_path("clustermgmt", "config/clusters")
+        )
     except PrismError as exc:
         errors.append(
             CollectionError(
@@ -529,6 +587,8 @@ async def collect(client: PrismClient, *, clock: Clock = utcnow) -> ClustermgmtR
     try:
         raw_v2_hosts = await client.get_v2_entities(pc_host, _HOSTS_V2_PATH)
         hardware_by_uuid = {h["uuid"]: h for h in raw_v2_hosts if h.get("uuid")}
+    except PrismNotFoundError:
+        pass  # the old API is gone: firmware comes from LCM, the rest from the v4 host
     except PrismError as exc:
         errors.append(
             CollectionError(
@@ -563,26 +623,20 @@ async def collect(client: PrismClient, *, clock: Clock = utcnow) -> ClustermgmtR
         )
 
     disks_by_host_uuid: dict[str, list[Disk]] = {}
+    raw_disks_by_cluster: dict[str, list[dict[str, Any]]] = {}
     try:
         disk_source = SourceInfo(
             namespace=_CLUSTERMGMT_NAMESPACE, api_version=_API_VERSION, collected_at=clock()
         )
         raw_v4_disks = await client.get_v4_paginated(_DISKS_V4_PATH)
         for raw_disk in raw_v4_disks:
+            raw_disks_by_cluster.setdefault(raw_disk.get("clusterExtId") or "", []).append(raw_disk)
             node_uuid = raw_disk.get("nodeExtId")
             if node_uuid:
                 disks_by_host_uuid.setdefault(node_uuid, []).append(
                     _disk_from_v4(raw_disk, source=disk_source)
                 )
     except PrismError as exc:
-        errors.append(
-            CollectionError(
-                namespace=_CLUSTERMGMT_NAMESPACE,
-                cluster_uuid=None,
-                message=f"Vollständiger v4-Disk-Abruf fehlgeschlagen: {exc}",
-                occurred_at=clock(),
-            )
-        )
         try:
             disk_source = SourceInfo(
                 namespace=_CLUSTERMGMT_NAMESPACE,
@@ -601,29 +655,42 @@ async def collect(client: PrismClient, *, clock: Clock = utcnow) -> ClustermgmtR
                 CollectionError(
                     namespace=_CLUSTERMGMT_NAMESPACE,
                     cluster_uuid=None,
-                    message=f"v2-Disk-Fallback fehlgeschlagen: {fallback_exc}",
+                    message=f"Disk-Abruf fehlgeschlagen: {exc} Alte API: {fallback_exc}",
                     occurred_at=clock(),
                 )
             )
 
-    # Containers are also available PC-wide and form a fallback for installations
-    # where centralized credentials cannot authenticate directly against PE.
-    containers_by_cluster_uuid: dict[str, list[dict[str, Any]]] = {}
+    # Containers come from v4. Only a Prism Central without this resource is asked
+    # through v2, where the same list has other field names.
+    containers_by_cluster: dict[str, list[StorageContainer]] = {}
     try:
-        raw_v2_containers = await client.get_v2_entities(pc_host, _STORAGE_CONTAINERS_V2_PATH)
-        for raw_container in raw_v2_containers:
-            cluster_uuid = raw_container.get("cluster_uuid")
-            if cluster_uuid:
-                containers_by_cluster_uuid.setdefault(cluster_uuid, []).append(raw_container)
-    except PrismError as exc:
-        errors.append(
-            CollectionError(
-                namespace=_STORAGE_NAMESPACE,
-                cluster_uuid=None,
-                message=f"Storage-Container-Abruf fehlgeschlagen: {exc}",
-                occurred_at=clock(),
-            )
+        path = await client.v4_path("clustermgmt", "config/storage-containers")
+        source = SourceInfo(
+            namespace=_STORAGE_NAMESPACE, api_version=path.split("/")[3], collected_at=clock()
         )
+        for raw in await client.get_v4_paginated(path):
+            containers_by_cluster.setdefault(raw.get("clusterExtId") or "", []).append(
+                _storage_container_from_v4(raw, source=source)
+            )
+    except PrismError as v4_error:
+        source = SourceInfo(
+            namespace=_STORAGE_NAMESPACE, api_version=_V2_API_VERSION, collected_at=clock()
+        )
+        try:
+            for raw in await client.get_v2_entities(pc_host, _STORAGE_CONTAINERS_V2_PATH):
+                containers_by_cluster.setdefault(raw.get("cluster_uuid") or "", []).append(
+                    _storage_container_from_v2(raw, source=source)
+                )
+        except PrismError as exc:
+            errors.append(
+                CollectionError(
+                    namespace=_STORAGE_NAMESPACE,
+                    cluster_uuid=None,
+                    message="Storage-Container-Abruf fehlgeschlagen: "
+                    + str(v4_error if isinstance(exc, PrismNotFoundError) else exc),
+                    occurred_at=clock(),
+                )
+            )
 
     clusters: list[Cluster] = []
     for raw_cluster in raw_clusters:
@@ -673,6 +740,8 @@ async def collect(client: PrismClient, *, clock: Clock = utcnow) -> ClustermgmtR
                         if not _vendor(merged) and _vendor(pe_host):
                             merged["hardware_vendor"] = _vendor(pe_host)
                         cluster_hardware_by_uuid[host_uuid] = merged
+            except PrismNotFoundError:
+                pass
             except PrismError as exc:
                 errors.append(
                     CollectionError(
@@ -697,6 +766,8 @@ async def collect(client: PrismClient, *, clock: Clock = utcnow) -> ClustermgmtR
                         ),
                     }
                 )
+            except PrismNotFoundError:
+                pass
             except (PrismError, ValidationError, TypeError) as exc:
                 errors.append(
                     CollectionError(
@@ -727,6 +798,14 @@ async def collect(client: PrismClient, *, clock: Clock = utcnow) -> ClustermgmtR
                 ),
             )
             host = _apply_lifecycle_hardware(host, lifecycle_by_uuid)
+            if isinstance(raw_host.get("isSecureBooted"), bool):
+                host = host.model_copy(update={
+                    "secure_boot_enabled": raw_host["isSecureBooted"], "secure_boot_source": host_source,
+                })
+            if not host.gpus and raw_host.get("gpuList"):
+                host = host.model_copy(update={
+                    "gpus": [GpuDevice(source=host_source, name=str(g)) for g in raw_host["gpuList"]]
+                })
             if ext_id and host.uuid:
                 path = _HOSTS_PATH_TMPL.format(ext_id=quote(ext_id, safe=""))
                 host.physical_nics = await inventory(
@@ -752,53 +831,70 @@ async def collect(client: PrismClient, *, clock: Clock = utcnow) -> ClustermgmtR
             )
             cvms = [_cvm_from_v4(cvm, source=cvm_source) for cvm in raw_cvms]
         except PrismError as exc:
-            errors.append(
-                CollectionError(
-                    namespace=_CLUSTERMGMT_NAMESPACE,
-                    cluster_uuid=ext_id,
-                    message=f"CVM-Ressourcen konnten nicht gelesen werden: {exc}",
-                    occurred_at=clock(),
+            if not embedded_cvms:  # otherwise the hosts have already named their CVMs
+                errors.append(
+                    CollectionError(
+                        namespace=_CLUSTERMGMT_NAMESPACE,
+                        cluster_uuid=ext_id,
+                        message=f"CVM-Ressourcen konnten nicht gelesen werden: {exc}",
+                        occurred_at=clock(),
+                    )
                 )
-            )
 
-        container_source = SourceInfo(
-            namespace=_STORAGE_NAMESPACE, api_version=_V2_API_VERSION, collected_at=clock()
-        )
-        pool_source = SourceInfo(
-            namespace=_STORAGE_NAMESPACE, api_version="v1", collected_at=clock()
-        )
+        storage_containers = containers_by_cluster.get(ext_id, [])
         storage_pools: list[StoragePool] = []
-        raw_containers = containers_by_cluster_uuid.get(ext_id, [])
+        pool_error: PrismError | None = None
         if cluster.virtual_ip:
+            # The names of the pools are only known to the old API of the cluster.
+            pool_source = SourceInfo(
+                namespace=_STORAGE_NAMESPACE, api_version="v1", collected_at=clock()
+            )
             try:
                 raw_pools = await client.get_v1_entities(cluster.virtual_ip, _STORAGE_POOLS_V1_PATH)
                 storage_pools = [_storage_pool_from_v2(p, source=pool_source) for p in raw_pools]
             except PrismError as exc:
-                errors.append(
-                    CollectionError(
-                        namespace=_STORAGE_NAMESPACE,
-                        cluster_uuid=ext_id,
-                        message=f"Storage-Pool-Abruf fehlgeschlagen: {exc}",
-                        occurred_at=clock(),
-                    )
-                )
-            try:
-                raw_containers = await client.get_v2_entities(
-                    cluster.virtual_ip, _STORAGE_CONTAINERS_V2_PATH
-                )
-            except PrismError as exc:
-                if not raw_containers:
-                    errors.append(
-                        CollectionError(
-                            namespace=_STORAGE_NAMESPACE,
-                            cluster_uuid=ext_id,
-                            message=f"Storage-Container-Abruf fehlgeschlagen: {exc}",
-                            occurred_at=clock(),
+                pool_error = exc
+            if not storage_containers:
+                try:
+                    storage_containers = [
+                        _storage_container_from_v2(
+                            c, source=pool_source.model_copy(update={"api_version": _V2_API_VERSION})
                         )
-                    )
-        storage_containers = [
-            _storage_container_from_v2(c, source=container_source) for c in raw_containers
-        ]
+                        for c in await client.get_v2_entities(
+                            cluster.virtual_ip, _STORAGE_CONTAINERS_V2_PATH
+                        )
+                    ]
+                except PrismError:
+                    pass  # the list from Prism Central has already been judged above
+        if not storage_pools and raw_disks_by_cluster.get(ext_id):
+            stats: dict[str, Any] = {}
+            try:
+                path = await client.v4_path("clustermgmt", f"stats/clusters/{quote(ext_id, safe='')}")
+                answer = await client.get_v4(
+                    path,
+                    {**last_hour(clock()), "$select": "storageCapacityBytes,storageUsageBytes"},
+                )
+                stats = answer if isinstance(answer, dict) else {}
+            except PrismError as exc:
+                pool_error = pool_error or exc
+            storage_pools = _storage_pools_from_v4(
+                raw_disks_by_cluster[ext_id], stats,
+                source=SourceInfo(
+                    namespace=_STORAGE_NAMESPACE,
+                    api_version=await client.v4_version("clustermgmt"), collected_at=clock(),
+                ),
+            )
+            if all(p.used_bytes is not None for p in storage_pools):
+                pool_error = None
+        if pool_error is not None:
+            errors.append(
+                CollectionError(
+                    namespace=_STORAGE_NAMESPACE,
+                    cluster_uuid=ext_id,
+                    message=f"Storage-Pool-Abruf fehlgeschlagen: {pool_error}",
+                    occurred_at=clock(),
+                )
+            )
         if len(storage_pools) == 1:
             pool_uuid = storage_pools[0].uuid
             storage_containers = [
@@ -825,6 +921,8 @@ async def collect(client: PrismClient, *, clock: Clock = utcnow) -> ClustermgmtR
                 ]
                 for pd in raw_pds:
                     schedules.extend(_schedules_from_v2(pd, source=dp_source))
+            except PrismNotFoundError:
+                pass  # protection domains belong to the old API and end with it
             except PrismError as exc:
                 errors.append(
                     CollectionError(
@@ -837,6 +935,8 @@ async def collect(client: PrismClient, *, clock: Clock = utcnow) -> ClustermgmtR
             try:
                 raw_sites = await client.get_v2_entities(cluster.virtual_ip, _REMOTE_SITES_PATH)
                 remote_sites = [_remote_site_from_v2(s, source=dp_source) for s in raw_sites]
+            except PrismNotFoundError:
+                pass  # protection domains belong to the old API and end with it
             except PrismError as exc:
                 errors.append(
                     CollectionError(

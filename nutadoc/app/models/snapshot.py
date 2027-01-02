@@ -655,6 +655,226 @@ class OperationalLogEntry(BaseModel):
     impact_types: list[str] = Field(default_factory=list)
     acknowledged: bool | None = None
     resolved: bool | None = None
+    entity: str | None = None
+    cause: str | None = None
+    solution: str | None = None
+    kb_articles: list[str] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _serialize_details(self, handler):
+        data = handler(self)
+        for name in ("entity", "cause", "solution", "kb_articles"):
+            if not data[name]:
+                data.pop(name)
+        return data
+
+
+class SyslogServer(BaseModel):
+    name: str = ""
+    address: str = ""
+    port: int | None = None
+    protocol: str | None = None
+
+
+class SystemPassword(BaseModel):
+    """State of one built-in account. The password itself is never read."""
+
+    username: str
+    system: str = ""  # PC, AOS, AHV, IPMI
+    address: str = ""
+    status: str = ""  # DEFAULT, SECURE, NOPASSWD, MULTIPLE_ISSUES
+    expires_at: datetime | None = None
+
+
+class ClusterSecurity(BaseModel):
+    """What one cluster reports about its own hardening. Empty fields were not reported."""
+
+    source: SourceInfo
+    cluster_uuid: str = ""
+    name: str = ""
+    profile: str | None = None
+    encryption_options: list[str] = Field(default_factory=list)
+    encryption_scope: list[str] = Field(default_factory=list)
+    encryption_in_transit: bool | None = None
+    key_server: str | None = None  # LOCAL, PRISM_CENTRAL, EXTERNAL
+    key_backup_at: datetime | None = None
+    password_login: bool | None = None
+    remote_support: bool | None = None
+    lockdown: bool | None = None
+    log_forwarding: bool | None = None
+    consent_banner: bool | None = None
+    secure_boot: bool | None = None
+    ssh_keys: list[str] = Field(default_factory=list)  # names only
+    syslog_servers: list[SyslogServer] = Field(default_factory=list)
+    passwords: list[SystemPassword] = Field(default_factory=list)
+    stig_passed: int | None = None
+    stig_failed: int | None = None
+    stig_not_applicable: int | None = None
+    vulnerabilities: int | None = None
+    refreshed_at: datetime | None = None
+
+
+class StigFinding(BaseModel):
+    source: SourceInfo
+    rule_id: str = ""
+    title: str = ""
+    severity: str = ""
+    status: str = ""
+    fix: str = ""
+    cluster_uuids: list[str] = Field(default_factory=list)
+
+
+class HistoryItem(BaseModel):
+    kind: str
+    name: str = ""
+    status: str = ""  # added, removed, changed
+    fields: list[str] = Field(default_factory=list)
+
+
+class HistoryEntry(BaseModel):
+    """One scheduled collection and what had changed since the one before."""
+
+    at: datetime
+    status: str = "ok"  # ok, partial, failed
+    added: int = 0
+    removed: int = 0
+    changed: int = 0
+    items: list[HistoryItem] = Field(default_factory=list)
+
+
+class SecurityInventory(BaseModel):
+    clusters: list[ClusterSecurity] = Field(default_factory=list)
+    stigs: list[StigFinding] = Field(default_factory=list)
+    key_servers: list[str] = Field(default_factory=list)
+    approval_policies: list[str] = Field(default_factory=list)
+
+
+class Certificate(BaseModel):
+    source: SourceInfo
+    cluster_uuid: str | None = None
+    subject: str = ""
+    issuer: str = ""
+    purpose: str = ""
+    key: str = ""
+    valid_from: date | None = None
+    valid_until: date | None = None
+
+
+class HealthCheck(BaseModel):
+    """A built-in check that was switched off, or runs without an alert."""
+
+    title: str
+    clusters: list[str] = Field(default_factory=list)
+
+
+class HealthInventory(BaseModel):
+    source: SourceInfo
+    checks_total: int | None = None
+    checks_disabled: list[HealthCheck] = Field(default_factory=list)
+    # Result of the Nutanix cluster checks (NCC) per cluster uuid, as Prism reports it:
+    # good 100, info 98, warning 74, critical 24, error 13.
+    scores: dict[str, int] = Field(default_factory=dict)
+
+
+class KubernetesNode(BaseModel):
+    uuid: str
+    name: str
+    role: str = ""  # control, worker
+    vcpus: int | None = None
+    memory_bytes: int | None = None
+    host_uuid: str | None = None
+    power_state: str | None = None
+    ip_addresses: list[str] = Field(default_factory=list)
+
+
+class KubernetesCluster(BaseModel):
+    """Found through the category that the Nutanix Cluster API provider puts on its VMs."""
+
+    source: SourceInfo
+    name: str
+    cluster_uuid: str | None = None
+    nodes: list[KubernetesNode] = Field(default_factory=list)
+
+
+class VolumeGroup(BaseModel):
+    source: SourceInfo
+    uuid: str
+    name: str
+    description: str | None = None
+    cluster_uuid: str | None = None
+    sharing: str | None = None
+    usage: str | None = None
+    protocol: str | None = None
+    target: str | None = None
+    authentication: str | None = None
+    flash_mode: bool | None = None
+    disk_count: int | None = None
+    size_bytes: int | None = None
+    storage_container_uuids: list[str] = Field(default_factory=list)
+    vm_uuids: list[str] = Field(default_factory=list)
+    clients: list[str] = Field(default_factory=list)  # external initiators
+
+
+class Bucket(BaseModel):
+    name: str
+    versioning: str | None = None
+    object_lock: bool | None = None
+    lock_days: int | None = None
+    nfs: bool | None = None
+    website: bool | None = None
+    objects: int | None = None
+    used_bytes: int | None = None
+    tiered_bytes: int | None = None
+    replicated: bool | None = None
+
+
+class ObjectStore(BaseModel):
+    source: SourceInfo
+    uuid: str
+    name: str
+    version: str | None = None
+    domain: str | None = None
+    state: str | None = None
+    cluster_uuid: str | None = None
+    workers: int | None = None
+    capacity_bytes: int | None = None
+    used_bytes: int | None = None
+    object_count: int | None = None
+    bucket_count: int | None = None
+    public_ips: list[str] = Field(default_factory=list)
+    message: str | None = None
+    buckets: list[Bucket] = Field(default_factory=list)
+
+
+class DatabaseInstance(BaseModel):
+    uuid: str
+    name: str
+    engine: str = ""
+    version: str | None = None
+    status: str | None = None
+    clone: bool = False
+    clustered: bool = False
+    servers: list[str] = Field(default_factory=list)
+    databases: int | None = None
+    size_bytes: int | None = None
+    time_machine: str | None = None
+    sla: str | None = None
+    continuous_days: int | None = None  # every point in time within these days
+    daily: int | None = None
+    weekly: int | None = None
+    monthly: int | None = None
+    quarterly: int | None = None
+    yearly: int | None = None
+    cluster_uuid: str | None = None
+
+
+class DatabaseService(BaseModel):
+    """Nutanix Database Service (NDB). It has its own server and its own login."""
+
+    source: SourceInfo
+    address: str = ""
+    version: str | None = None
+    databases: list[DatabaseInstance] = Field(default_factory=list)
 
 
 class FreeTextBlock(BaseModel):
@@ -774,6 +994,7 @@ class NutaFlowRackDevice(BaseModel):
     rack: str = ""
     start: str = ""
     height: str = ""
+    nodes: list[str] = Field(default_factory=list)  # hosts inside a shared chassis
 
 
 class NutaFlowRackCable(BaseModel):
@@ -868,10 +1089,16 @@ class SnapshotMetadata(BaseModel):
     backup_validation_notes: str = ""
     certificate_notes: str = ""
     action_tracking: dict[str, ActionTracking] = Field(default_factory=dict)
+    decision_reasons: dict[str, str] = Field(default_factory=dict)  # why it was built this way
+    management_summary: str = ""
 
     @model_serializer(mode="wrap")
     def _serialize_tracking(self, handler):
         data = handler(self)
+        if not self.decision_reasons:
+            data.pop("decision_reasons", None)
+        if not self.management_summary:
+            data.pop("management_summary", None)
         if not self.action_tracking:
             data.pop("action_tracking", None)
         return data
@@ -944,10 +1171,24 @@ class Snapshot(BaseModel):
     alerts: AlertConfig | None = None
     snmp: SnmpConfig | None = None
     smtp: SmtpConfig | None = None
+    security: SecurityInventory | None = None
+    certificates: list[Certificate] = Field(default_factory=list)
+    health: HealthInventory | None = None
+    kubernetes_clusters: list[KubernetesCluster] = Field(default_factory=list)
+    volume_groups: list[VolumeGroup] = Field(default_factory=list)
+    object_stores: list[ObjectStore] = Field(default_factory=list)
+    database_services: list[DatabaseService] = Field(default_factory=list)
+    history: list[HistoryEntry] = Field(default_factory=list)
 
     @model_serializer(mode="wrap")
     def _serialize_optional_audit(self, handler):
         data = handler(self)
+        for name in (
+            "security", "certificates", "health", "kubernetes_clusters", "volume_groups",
+            "object_stores", "database_services", "history",
+        ):
+            if not data[name]:
+                data.pop(name)
         if self.infrastructure_policies is None:
             data.pop("infrastructure_policies", None)
         if not self.images:

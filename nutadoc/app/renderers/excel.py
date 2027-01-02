@@ -164,12 +164,30 @@ def _nutanix(s: Snapshot) -> list[tuple[str, list[dict[str, Any]]]]:
             "Local Accounts",
             (_row(x) for x in (s.authentication.local_accounts if s.authentication else [])),
         ),
+        *(_sheet(name, rows) for name, rows in _services(s, clusters) if rows),
         _sheet("Operational Logs", (_row(x) for x in s.operational_logs)),
         _sheet("Audit Coverage", (_row(x) for x in (s.audit.coverage if s.audit else []))),
         _sheet("Collection Errors", (_row(x) for x in s.collection_errors)),
     ]
     sheets.extend(_sheet(title, rows) for _, _, title, rows in inventory_tables(s) if rows)
     return sheets
+
+
+def _services(s: Snapshot, clusters: dict[str, str]) -> list[tuple[str, list[dict[str, Any]]]]:
+    """Sheets that appear only when the environment has the service."""
+    security = s.security
+    return [
+        ("Kubernetes Nodes", [_row(n, kubernetes_cluster=k.name, cluster=clusters.get(k.cluster_uuid or "", ""), ip=", ".join(n.ip_addresses)) for k in s.kubernetes_clusters for n in k.nodes]),
+        ("Volume Groups", [_row(v, cluster=clusters.get(v.cluster_uuid or "", ""), attached_vms=", ".join(v.vm_uuids), external_clients=", ".join(v.clients)) for v in s.volume_groups]),
+        ("Object Stores", [_row(x, addresses=", ".join(x.public_ips)) for x in s.object_stores]),
+        ("Buckets", [_row(b, object_store=x.name) for x in s.object_stores for b in x.buckets]),
+        ("Databases", [_row(d, ndb=x.address, server_names=", ".join(d.servers)) for x in s.database_services for d in x.databases]),
+        ("Cluster Security", [_row(c, cluster=clusters.get(c.cluster_uuid, c.name or ""), syslog=", ".join(x.address for x in c.syslog_servers), ssh_key_names=", ".join(c.ssh_keys)) for c in (security.clusters if security else [])]),
+        ("System Passwords", [_row(p, cluster=clusters.get(c.cluster_uuid, c.name or "")) for c in (security.clusters if security else []) for p in c.passwords]),
+        ("STIG Findings", [_row(x, clusters=", ".join(clusters.get(u, u) for u in x.cluster_uuids)) for x in (security.stigs if security else [])]),
+        ("Certificates", [_row(x, cluster=clusters.get(x.cluster_uuid or "", "")) for x in s.certificates]),
+        ("Disabled Checks", [{"check": x.title, "clusters": ", ".join(x.clusters)} for x in (s.health.checks_disabled if s.health else [])]),
+    ]
 
 
 def _vmware(s: AnySnapshot) -> list[tuple[str, list[dict[str, Any]]]]:

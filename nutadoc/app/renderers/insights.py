@@ -91,6 +91,12 @@ def evidence(snapshot: Snapshot) -> list[Evidence]:
             {"data-protection", "clustermgmt"},
         ),
         ("alerts", "Alarmierung", "alerts", snapshot.alerts, {"alerts"}),
+        ("alerts", "Gesundheit und offene Alarme", "health", snapshot.health, {"health"}),
+        ("sicherheit", "Sicherheit und Härtung", "security", snapshot.security, {"security"}),
+        ("volumes", "Nutanix Volumes", "platforms", snapshot.volume_groups, {"volumes"}),
+        ("objects", "Nutanix Objects", "platforms", snapshot.object_stores, {"objects"}),
+        ("kubernetes", "Kubernetes", "platforms", snapshot.kubernetes_clusters, {"kubernetes"}),
+        ("datenbanken", "Datenbanken (NDB)", "ndb", snapshot.database_services, {"ndb"}),
         (
             "security-policies",
             "Flow Policies",
@@ -194,8 +200,9 @@ def resource_rows(snapshot: Snapshot) -> list[list[str]]:
 def findings(snapshot: Snapshot) -> list[list[str]]:
     rows = []
     today = snapshot.metadata.created_at.date()
+    clusters = {c.uuid: c.name for c in snapshot.clusters}
     for lic in snapshot.licenses:
-        target = f"{lic.category} / {lic.cluster_uuid or 'PC-weit'}"
+        target = f"{lic.category} / {clusters.get(lic.cluster_uuid or '', lic.cluster_uuid) or 'PC-weit'}"
         if lic.is_compliant is False:
             rows.append(["Prüfen", target, "Lizenz als nicht konform gemeldet."])
         if lic.expiry_date:
@@ -282,6 +289,6 @@ def software_rows(components: list[SoftwareComponent], snapshot: Snapshot) -> li
         )
         groups[key].append(names.get(c.location_uuid or "", c.location_uuid or "Unbekannt"))
     return [
-        [*key[:4], f"{len(locations)}: " + ", ".join(sorted(set(locations))), key[4]]
+        [*key[:4], " / ".join(filter(None, [str(len(locations)), ", ".join(sorted(set(locations) - {"Unbekannt"}))])), key[4]]
         for key, locations in sorted(groups.items())
     ]

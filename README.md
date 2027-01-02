@@ -3,7 +3,7 @@
 NutaStack combines NutaFlow, NutaDoc, NutAPI and NutaLLM in a desktop app or a standalone Linux container.
 
 - NutaFlow creates firewall matrices and imports Prism Central inventories.
-- NutaDoc documents Prism Central and VMware vCenter environments.
+- NutaDoc documents Prism Central and VMware vCenter environments as PDF, Word, Markdown and an interactive HTML file with search, zoomable plans and a 3D view of the data center. Plans can be edited in draw.io. It can repeat the collection on a schedule and keep the document up to date ([details](docs/nutadoc.md)).
 - NutAPI builds, simulates and runs read-only Prism queries.
 - NutaLLM connects to a separately configured AI provider.
 

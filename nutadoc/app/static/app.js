@@ -33,6 +33,11 @@ const COLLECTOR_LABELS = {
   vmm: "VMs",
   authentication: "Authentifizierung",
   alerts: "Alarmierung",
+  governance: "Kategorien, Flow-Regeln und Files",
+  security: "Sicherheit und Härtung",
+  health: "Gesundheit und offene Alarme",
+  platforms: "Kubernetes, Volumes und Objects",
+  ndb: "Datenbanken (NDB)",
   // vCenter (VMware) collectors, see app/collectors/vmware/orchestrator.py
   appliance: "vCenter-Appliance",
   topology: "Datacenter / Cluster / Hosts",
@@ -47,6 +52,7 @@ const COLLECTOR_LABELS = {
 const NUTANIX_SECTION_OPTIONS = [
   ["aenderungen", "Änderungen seit Übergabe (mit Ausgangssnapshot)"],
   ["dokumentsteuerung", "Dokumentsteuerung und Freigabe"],
+  ["entscheidungen", "Designentscheidungen"],
   ["cluster-steckbriefe", "Cluster Steckbriefe"],
   ["kapazitaet-resilienz", "Kapazität und Resilienz"],
   ["cluster", "Clusterkonfiguration"],
@@ -55,10 +61,15 @@ const NUTANIX_SECTION_OPTIONS = [
   ["netzwerk", "Netzwerk"],
   ["storage", "Storage"],
   ["files", "Nutanix Files"],
+  ["volumes", "Nutanix Volumes"],
+  ["objects", "Nutanix Objects"],
+  ["kubernetes", "Kubernetes"],
+  ["datenbanken", "Datenbanken (NDB)"],
   ["datensicherung", "Datensicherung"],
+  ["sicherheit", "Sicherheit und Härtung"],
   ["auth", "Authentifizierung"],
   ["notifications", "SNMP und SMTP"],
-  ["alerts", "Alarmierung"],
+  ["alerts", "Alarme und Gesundheit"],
   ["lizenzen", "Lizenzen"],
   ["vms", "VM Inventar"],
   ["categories", "Prism Kategorien"],
@@ -102,8 +113,294 @@ const VMWARE_PROFILES = {
 
 const STEP_ORDER = ["entry", "connect", "scope", "collecting", "review"];
 
+const jsonRequest = (method, body) => ({method, headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+async function readJson(response, fallback) {
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : fallback);
+  return body;
+}
+
+// Text proposals of a language model and the reasons behind design decisions.
+const TEXT_HELP = {
+  aiReady: false,
+  aiSuite: false,
+  aiName: "",
+  aiBusy: false,
+  aiError: "",
+  aiTarget: "",
+  aiLabel: "",
+  aiRequest: null,
+  aiAnswer: "",
+  decisionItems: [],
+  decisionsBusy: false,
+
+  async loadTextHelp() {
+    try {
+      const body = await readJson(await apiFetch("api/texts/available"), "");
+      this.aiReady = body.available;
+      this.aiSuite = true;
+      this.aiName = [body.provider, body.model].filter(Boolean).join(" · ");
+    } catch (e) {
+      // NutaDoc on its own has no AI connection: the buttons stay hidden
+    }
+  },
+
+  // First show what would be sent, then send it on a second click.
+  async prepareText(target, label) {
+    this.aiTarget = target;
+    this.aiLabel = label;
+    this.aiRequest = null;
+    this.aiAnswer = "";
+    this.aiError = "";
+    this.$refs.aiDialog.showModal();
+    try {
+      this.aiRequest = await readJson(await apiFetch("api/export/suggestion", jsonRequest("POST", {...this._exportBody(), baseline: null, target})), "Die Anfrage konnte nicht vorbereitet werden.");
+    } catch (e) {
+      this.aiError = String(e.message || e);
+    }
+  },
+
+  async sendText() {
+    const request = this.aiRequest, target = this.aiTarget;
+    this.aiBusy = true;
+    this.aiError = "";
+    try {
+      const body = await readJson(await apiFetch("api/texts/suggest", jsonRequest("POST", {messages: request.messages})), "Das KI-Modell hat nicht geantwortet.");
+      if (target !== this.aiTarget || request !== this.aiRequest) return;
+      this.aiAnswer = body.text.replace(/Object-\d{4,}/g, alias => request.names[alias] || alias);
+    } catch (e) {
+      this.aiError = String(e.message || e);
+    } finally {
+      this.aiBusy = false;
+    }
+  },
+
+  useText() {
+    const text = this.aiAnswer.trim();
+    if (this.aiTarget.startsWith("decision:")) {
+      const item = this.decisionItems.find(d => d.id === this.aiTarget.slice(9));
+      if (item) {
+        item.reason = text;
+        this.saveDecision(item);
+      }
+    } else {
+      this.snapshot.metadata[this.aiTarget] = text;
+    }
+    this.reportPreview = "";
+    this.$refs.aiDialog.close();
+  },
+
+  async loadDecisions() {
+    if (!this.snapshot || this.isVmware()) return;
+    this.decisionsBusy = true;
+    try {
+      this.decisionItems = await readJson(await apiFetch("api/export/decisions", jsonRequest("POST", {...this._exportBody(), baseline: null})), "Entscheidungen konnten nicht geladen werden.");
+    } catch (e) {
+      this.error = String(e.message || e);
+    } finally {
+      this.decisionsBusy = false;
+    }
+  },
+
+  saveDecision(item) {
+    const reasons = {...(this.snapshot.metadata.decision_reasons || {})};
+    if (item.reason.trim()) reasons[item.id] = item.reason.trim();
+    else delete reasons[item.id];
+    this.snapshot.metadata.decision_reasons = reasons;
+    this.reportPreview = "";
+  },
+};
+
+// Scheduled collections with a history.
+const AUTOMATION = {
+  autoAvailable: false,
+  autoPersistent: false,
+  autoItems: [],
+  autoPicked: {},
+  autoLogin: {},
+  autoRemember: false,
+  autoBusy: false,
+  autoError: "",
+  autoDone: "",
+  autoPlan: {every: "day", weekday: 0, time: "02:00", keep: 60},
+  _autoTimer: null,
+
+  async loadAutomation() {
+    try {
+      const body = await readJson(await apiFetch(`api/watch?language=${this.reportLanguage}`), "Die Zeitpläne konnten nicht geladen werden.");
+      this.autoAvailable = body.available;
+      this.autoPersistent = body.persistent;
+      this.autoItems = body.watches;
+      for (const item of body.watches) this.autoLogin[item.id] ||= {username: item.username, password: "", remember: body.persistent};
+    } catch (e) {
+      if (this.step === "auto") this.autoError = String(e.message || e);
+    }
+    clearTimeout(this._autoTimer);
+    if (this.step === "auto") this._autoTimer = setTimeout(() => this.loadAutomation(), this.autoItems.some(i => i.busy) ? 2000 : 30000);
+  },
+
+  goAutomation() {
+    this.step = "auto";
+    this.error = null;
+    this.autoError = "";
+    this.loadAutomation();
+  },
+
+  _plan(plan) {
+    const [hour, minute] = plan.time.split(":").map(Number);
+    return {
+      every: plan.every, weekday: Number(plan.weekday), hour: hour || 0, minute: minute || 0, keep: Math.min(400, Math.max(2, Number(plan.keep) || 60)),
+      zone: Intl.DateTimeFormat().resolvedOptions().timeZone || "", offset_minutes: -new Date().getTimezoneOffset(),
+      collect_vms: plan.collect_vms ?? true, paused: !!plan.paused,
+    };
+  },
+
+  async _auto(path, options, fallback) {
+    this.autoBusy = true;
+    this.autoError = "";
+    this.autoDone = "";
+    try {
+      const response = await apiFetch(`api/watch${path}`, options);
+      if (response.status === 204) return true;
+      return await readJson(response, fallback);
+    } catch (e) {
+      this.autoError = String(e.message || e);
+      return null;
+    } finally {
+      this.autoBusy = false;
+      this.loadAutomation();
+    }
+  },
+
+  async createAutomation() {
+    const {snapshot, options} = this._exportBody();
+    const made = await this._auto("", jsonRequest("POST", {
+      plan: this._plan({...this.autoPlan, collect_vms: !!snapshot.vms.length}), snapshot, options, remember: this.autoRemember,
+    }), "Der Zeitplan konnte nicht angelegt werden.");
+    if (made) this.autoDone = made.id;
+  },
+
+  async updateAutomationTexts(item) {
+    const {snapshot, options} = this._exportBody();
+    if (await this._auto(`/${item.id}/texts`, jsonRequest("PUT", {metadata: snapshot.metadata, options}), "Die Texte konnten nicht übernommen werden.")) this.autoDone = item.id;
+  },
+
+  autoMatches() {
+    return this.autoItems.filter(item => item.name === this.snapshot?.metadata.customer_name);
+  },
+
+  autoPause(item) {
+    return this._auto(`/${item.id}/plan`, jsonRequest("PUT", {...item.plan, paused: !item.plan.paused}), "Der Zeitplan konnte nicht geändert werden.");
+  },
+
+  autoRun(item) {
+    return this._auto(`/${item.id}/run`, {method: "POST"}, "Die Erfassung konnte nicht gestartet werden.");
+  },
+
+  async autoSignIn(item) {
+    const login = this.autoLogin[item.id];
+    if (await this._auto(`/${item.id}/login`, jsonRequest("PUT", login), "Das Passwort konnte nicht übernommen werden.")) login.password = "";
+  },
+
+  autoRemove(item) {
+    if (confirm(NUTADOC_RUNTIME.suiteText?.("Zeitplan und alle gespeicherten Stände löschen?", "Delete the schedule and all stored states?") || "Zeitplan und alle gespeicherten Stände löschen?")) return this._auto(`/${item.id}`, {method: "DELETE"}, "Der Zeitplan konnte nicht gelöscht werden.");
+  },
+
+  autoDate(iso) {
+    return iso ? new Date(iso).toLocaleString([], {dateStyle: "medium", timeStyle: "short"}) : "–";
+  },
+
+  autoRuns(item) {
+    return item.runs.slice(-60);
+  },
+
+  autoRunOf(item) {
+    const runs = this.autoRuns(item);
+    return runs.find(r => r.at === this.autoPicked[item.id]) || [...runs].reverse().find(r => r.items.length) || runs[runs.length - 1];
+  },
+
+  autoBar(item, run) {
+    const total = r => r.added + r.changed + r.removed;
+    const most = Math.max(1, ...this.autoRuns(item).map(total));
+    return total(run) ? Math.max(9, 100 * Math.sqrt(total(run) / most)) : 0;
+  },
+
+  autoLatest(item) {
+    return [...item.runs].reverse().find(r => r.file);
+  },
+
+  autoLink(item, kind, run = null) {
+    return apiUrl(`api/watch/${item.id}/document.${kind}${run ? `?file=${encodeURIComponent(run.file)}` : ""}`);
+  },
+
+  async autoOpen(item, run = null) {
+    const body = await this._auto(`/${item.id}/snapshot${run ? `?file=${encodeURIComponent(run.file)}` : ""}`, {}, "Dieser Stand konnte nicht geöffnet werden.");
+    if (!body) return;
+    this.platform = "nutanix";
+    this.snapshot = this._withDefaults(body.snapshot);
+    this._syncReportScope();
+    this.reportBaseline = body.baseline;
+    this.reportBaselineName = body.baseline ? new Date(body.baseline.metadata.created_at).toLocaleDateString() : "";
+    this.reportPreview = "";
+    this.reviewTab = "document";
+    this.jobId = null;
+    this.step = "review";
+    await this.inspectReport(true);
+  },
+};
+
+// The built-in example: a fictitious customer with every chapter filled, see app/demo.
+const DEMO = {
+  demo: "", // platform of the open example
+  demoBusy: false,
+  _demoRequest: 0,
+  _reportBeforeDemo: null,
+
+  async openDemo(platform) {
+    this.reset();
+    const request = ++this._demoRequest;
+    this.demoBusy = true;
+    try {
+      const body = await readJson(await apiFetch(`api/demo/${platform}`), "Die Demo-Doku konnte nicht geladen werden.");
+      if (request !== this._demoRequest) return;
+      this._reportBeforeDemo = {platform: this._reportPlatform, profile: this.reportProfile, sections: [...this.reportSections]};
+      this.snapshot = this._withDefaults(body.snapshot);
+      this.demo = platform;
+      this._syncReportScope();
+      this.reportProfile = "complete";
+      this.applyReportProfile();
+      this.reportBaseline = body.baseline;
+      this.reportBaselineName = new Date(body.baseline.metadata.created_at).toLocaleDateString();
+      this.step = "review";
+      await this.inspectReport(true);
+      if (request === this._demoRequest) await this.previewDocument();
+    } catch (e) {
+      if (request === this._demoRequest) this.error = String(e.message || e);
+    } finally {
+      if (request === this._demoRequest) this.demoBusy = false;
+    }
+  },
+
+  // The example shows all chapters. The person's own choice comes back afterwards.
+  _closeDemo() {
+    ++this._demoRequest;
+    this.demoBusy = false;
+    this.demo = "";
+    const before = this._reportBeforeDemo;
+    if (!before) return;
+    this._reportBeforeDemo = null;
+    this._reportPlatform = before.platform;
+    this.reportSectionOptions = before.platform === "vmware" ? VMWARE_SECTION_OPTIONS : NUTANIX_SECTION_OPTIONS;
+    this.reportProfile = before.profile;
+    this.reportSections = before.sections;
+  },
+};
+
 function nutadocApp() {
   return {
+    ...TEXT_HELP,
+    ...AUTOMATION,
+    ...DEMO,
     step: "entry",
     error: null,
     standaloneHtml: !!NUTADOC_RUNTIME.NUTADOC_STANDALONE_HTML,
@@ -126,6 +423,9 @@ function nutadocApp() {
     password: "",
     cvmCliUsername: "",
     cvmCliPassword: "",
+    ndbHost: "",
+    ndbUsername: "",
+    ndbPassword: "",
     verifySsl: false,
     connecting: false,
     pcVersion: null,
@@ -172,7 +472,8 @@ function nutadocApp() {
     wordTemplateBase64: null,
     wordTemplateName: "",
     includeTopology: true,
-    includeDetailedPhysicalTopology: false,
+    accentColor: "",
+    logoBase64: "",
     includeStorageDiagram: true,
     operationalRules: ["ha", "uplink", "capacity", "pc_backup", "recovery"],
     operationalMinUplinks: 2,
@@ -184,7 +485,7 @@ function nutadocApp() {
     actionItemsBusy: false,
     reportSections: [
       "dokumentsteuerung", "cluster-steckbriefe", "kapazitaet-resilienz", "cluster", "prism-central", "software", "netzwerk",
-      "storage", "files", "datensicherung", "auth", "notifications", "alerts",
+      "storage", "files", "volumes", "objects", "kubernetes", "datenbanken", "datensicherung", "sicherheit", "entscheidungen", "auth", "notifications", "alerts",
       "lizenzen", "versionsabweichungen", "massnahmen", "betriebshandbuch", "datenqualitaet", "plattform-firewall", "flow",
       "betriebspruefungen",
     ],
@@ -250,6 +551,8 @@ function nutadocApp() {
       } catch (e) {
         // no active session yet -- not an error, just start from the entry step
       }
+      this.loadTextHelp();
+      this.loadAutomation();
       try {
         const resp = await apiFetch("api/textblocks/library");
         this.library = await resp.json();
@@ -408,6 +711,9 @@ function nutadocApp() {
             password: this.password,
             cvm_cli_username: this.cvmCliUsername || null,
             cvm_cli_password: this.cvmCliPassword || null,
+            ndb_host: this.ndbHost || null,
+            ndb_username: this.ndbUsername || null,
+            ndb_password: this.ndbPassword || null,
             verify_ssl: this.verifySsl,
           }),
         });
@@ -422,6 +728,7 @@ function nutadocApp() {
         this.password = ""; // never keep credentials in memory longer than needed
         this.cvmCliPassword = "";
         this.cvmCliUsername = "";
+        this.ndbPassword = "";
         this.step = "scope";
       } catch (e) {
         this.error = "Netzwerkfehler: " + e;
@@ -634,12 +941,12 @@ function nutadocApp() {
       // Keep markup, external resources and embedded metadata out of the copy.
       const template=document.createElement('template');
       template.innerHTML=this.reportPreview;
-      template.content.querySelectorAll('script,style,svg,iframe,object').forEach(x=>x.remove());
+      template.content.querySelectorAll('script,style,svg,iframe,object,[hidden]').forEach(x=>x.remove());
       const values=new Set();
       function scan(obj){
         if(!obj || typeof obj!=='object')return;
         for(const [key,value] of Object.entries(obj)){
-          if(typeof value==='string' && /^(name|customer_name|host_name|hostname|fqdn|project_name|contact|created_by|site|ip|ip_address)$/i.test(key) && value.trim())values.add(value);
+          if(typeof value==='string' && /^(name|customer_name|host_name|hostname|fqdn|project_name|contact|created_by|reviewer|approved_by|owner|escalation_contact|principal|site|ip|ip_address)$/i.test(key) && value.trim())values.add(value);
           else if(typeof value==='object')scan(value);
         }
       }
@@ -669,7 +976,8 @@ function nutadocApp() {
           word_layout: this.maskExport?"standard":this.wordLayout,
           included_sections: this.reportSections,
           include_topology: this.includeTopology,
-          include_detailed_physical_topology: this.includeDetailedPhysicalTopology,
+          accent_color: this.accentColor,
+          logo_base64: this.maskExport ? "" : this.logoBase64,
           include_storage_diagram: this.includeStorageDiagram,
           drift_ignored_fields: this.driftIgnoredFields.split(",").map(field => field.trim()).filter(Boolean),
           operational: {
@@ -691,9 +999,10 @@ function nutadocApp() {
         this.reportPreview = "";
         return;
       }
-      const core = ["aenderungen", "cluster-steckbriefe", "versionsabweichungen", "betriebspruefungen", "plattform-firewall", "flow"];
+      const core = ["aenderungen", "sicherheit", "entscheidungen", "cluster-steckbriefe", "versionsabweichungen", "betriebspruefungen", "plattform-firewall", "flow"];
       const handover = [
         ...core, "cluster", "prism-central", "software", "netzwerk", "storage", "files",
+        "volumes", "objects", "kubernetes", "datenbanken",
         "datensicherung", "auth", "notifications", "alerts", "lizenzen",
       ];
       this.reportSections = this.reportProfile === "compact"
@@ -738,6 +1047,17 @@ function nutadocApp() {
         if (requestId === this._baselineRequestId) this.baselineBusy = false;
         event.target.value = "";
       }
+    },
+
+    // Chromium never draws a sandboxed frame that was filled while it was hidden, so wait until it is on the page.
+    showPreview(frame, html) {
+      if (!html) return frame.removeAttribute("srcdoc");
+      const fill = () => {
+        if (html !== this.reportPreview) return;
+        if (frame.offsetParent) frame.srcdoc = html;
+        else setTimeout(fill, 60);
+      };
+      fill();
     },
 
     async previewDocument() {
@@ -819,7 +1139,7 @@ function nutadocApp() {
 
     totalHosts() {
       if (!this.snapshot) return 0;
-      return this.snapshot.clusters.reduce((sum, c) => sum + c.hosts.length, 0);
+      return this.snapshot.clusters.reduce((sum, c) => sum + (c.hosts?.length || 0), 0);
     },
 
     bytesToGb(bytes) {
@@ -896,6 +1216,23 @@ function nutadocApp() {
       }
     },
 
+    async selectLogo(event) {
+      const file = event.target.files[0];
+      event.target.value = "";
+      if (!file) return;
+      if (file.size > 1000000) {
+        this.error = "Das Logo darf höchstens 1 MB groß sein.";
+        return;
+      }
+      this.logoBase64 = await new Promise((done, fail) => {
+        const reader = new FileReader();
+        reader.onload = () => done(reader.result);
+        reader.onerror = fail;
+        reader.readAsDataURL(file);
+      });
+      this.reportPreview = "";
+    },
+
     async exportAs(format) {
       const endpoints = {
         markdown: { url: "api/export/markdown", ext: "md" },
@@ -904,8 +1241,9 @@ function nutadocApp() {
         pdf: { url: "api/export/pdf", ext: "pdf" },
         handover: { url: "api/export/handover", ext: "zip" },
         excel: { url: "api/export/excel", ext: "xlsx" },
-        physicalSvg: { url: "api/export/topology/physical.svg", ext: "svg" },
-        physicalPng: { url: "api/export/topology/physical.png", ext: "png" },
+        summary: { url: "api/export/summary", ext: "pdf" },
+        plans: { url: "api/export/plans.zip", ext: "zip" },
+        drawio: { url: "api/export/plans.drawio", ext: "drawio" },
       };
       const target = endpoints[format];
       this.error = null;
@@ -1067,6 +1405,7 @@ function nutadocApp() {
     },
 
     reset() {
+      this._closeDemo();
       this.step = "entry";
       this.clearReportBaseline();
       this.snapshot = null;
@@ -1102,6 +1441,7 @@ function nutadocApp() {
     // collection or from an upload (Phase 5: both are fully equivalent here).
     _withDefaults(snapshot) {
       this.actionItems = [];
+      this.decisionItems = [];
       if (!snapshot.free_text_blocks) snapshot.free_text_blocks = [];
       snapshot.collection_errors ||= [];
       snapshot.clusters ||= [];
@@ -1118,7 +1458,7 @@ function nutadocApp() {
         contact: "", rack_details: "", cabling_notes: "", installation_notes: "", operational_notes: "",
         reviewer: "", approved_by: "", approval_date: null, maintenance_window: "", escalation_contact: "",
         startup_procedure: "", shutdown_procedure: "", backup_validation_notes: "", certificate_notes: "",
-        action_tracking: {},
+        action_tracking: {}, management_summary: "",
         ...snapshot.metadata};
       return snapshot;
     },

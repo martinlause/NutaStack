@@ -11,28 +11,15 @@ from app.hardware import ordered_inventory, model_vendor
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from app.hardware import expected_power_supply_slots
 from app.models.report import ReportOptions
 from app.models.snapshot import Snapshot
-from app.nutaflow.diagram import (
-    FlowEdge,
-    render_flow_diagrams,
-    render_hardware_diagram,
-)
 from app.renderers.common import bool_de, bytes_to_gib, group_chapters, join_or_dash
 from app.renderers.i18n import localize_sections, tr
 from app.renderers.infrastructure import inventory_tables
 from app.renderers.insights import evidence, findings, resource_rows, software_rows
 from app.renderers.operational import operational_findings
-from app.renderers.physical_topology import (
-    render_cabling_overviews,
-    render_dr_topology,
-    render_node_port_layout,
-    render_physical_topology,
-    render_site_rack_overview,
-)
-from app.renderers.schematics import architecture_pages, network_pages
-from app.renderers.storage_diagram import render_storage_overviews
+from app.renderers.art import charts, facts, scenes
+from app.renderers.art.canvas import Canvas
 
 
 @dataclass
@@ -47,11 +34,33 @@ class Paragraph:
 
 
 @dataclass
+class Note(Paragraph):
+    """A remark below a table or graphic, set smaller than the text."""
+
+
+@dataclass
 class ImageBlock:
     title: str
     png_base64: str
     width: int
     height: int
+    number: int = 0
+
+
+class ArtBlock(ImageBlock):
+    """A vector graphic. Renderers that cannot draw vectors read `png_base64`."""
+
+    def __init__(self, art: Canvas, title: str = "", explain: str = ""):
+        self.art = art
+        self.title = title or art.title
+        self.explain = explain
+        self.width = round(art.width)
+        self.height = round(art.height)
+        self.number = 0
+
+    @property
+    def png_base64(self) -> str:
+        return self.art.png_base64()
 
 
 @dataclass
@@ -59,6 +68,7 @@ class Table:
     headers: list[str]
     rows: list[list[str]]
     weights: list[float] = field(default_factory=list)
+    plain: bool = False  # label and value, needs no header row
 
 
 @dataclass
@@ -68,11 +78,10 @@ class Section:
     blocks: list[Heading | Paragraph | ImageBlock | Table] = field(default_factory=list)
 
 
-def _rule_images(name: str, edges: list[FlowEdge], language: str) -> list[ImageBlock]:
-    return [
-        ImageBlock(image.title, image.png_base64, image.width, image.height)
-        for image in render_flow_diagrams(name, edges, language=language)
-    ]
+def pictures(found, explain: str = "") -> list[ImageBlock]:
+    """One canvas, several or none as blocks of a chapter. Only the first is explained."""
+    found = [] if found is None else [found] if isinstance(found, Canvas) else list(found)
+    return [ArtBlock(art, explain="" if i else explain) for i, art in enumerate(found)]
 
 
 def value(v: object) -> str:
@@ -94,6 +103,157 @@ def _remove_empty_subsections(section: Section) -> None:
             continue
         compacted.append(block)
     section.blocks = compacted
+
+
+def readable_inventory(kind: str, snapshot: Snapshot, say) -> Table:
+    """Tables for the records that Prism delivers as nested data."""
+    clusters = {c.uuid: c.name for c in snapshot.clusters}
+    hosts = {h.uuid: h.name for c in snapshot.clusters for h in c.hosts}
+    cluster, yes = "Cluster", bool_de
+    if kind == "Virtual-Switch-Uplinks je Host":
+        return Table(
+            [say("Virtueller Switch", "Virtual switch", "Switch virtual"), cluster, "Host", "Uplinks", say("Aktiv", "Active", "Activo")],
+            [
+                [switch.name, clusters.get(u.cluster_uuid or "", "–"), hosts.get(u.host_uuid or "", u.host_uuid or "–"),
+                 join_or_dash(u.uplinks), u.active_uplink or "–"]
+                for switch in snapshot.networking.virtual_switches for u in switch.host_uplinks
+            ],
+            [1.1, 1.4, 1.5, 1.2, 0.8],
+        )
+    if kind == "AHV-Hochverfügbarkeit":
+        return Table(
+            [cluster, say("Neustart bei Ausfall", "Restart on failure", "Reinicio tras fallo"), say("Reservierung", "Reservation", "Reserva"),
+             say("Ausfälle verkraftbar", "Failures tolerated", "Fallos tolerados"), say("Zustand", "State", "Estado")],
+            [
+                [c.name, yes(c.ahv_ha.failover_enabled), c.ahv_ha.reservation_type or "–",
+                 "–" if c.ahv_ha.num_host_failures_to_tolerate is None else str(c.ahv_ha.num_host_failures_to_tolerate), c.ahv_ha.ha_state or "–"]
+                for c in snapshot.clusters if c.ahv_ha is not None
+            ],
+            [1.4, 1.2, 1.3, 1.1, 1],
+        )
+    if kind == "Protection Policies":
+        rows = []
+        for policy in (snapshot.infrastructure_policies.protection_policies or []):
+            sites = {
+                str(loc.get("label") or i): ", ".join(clusters.get(x, x) for x in facts.site_of(loc))
+                for i, loc in enumerate(policy.replication_locations or [])
+            }
+            configs = policy.replication_configurations or [{}]
+            for config in configs:
+                schedule = config.get("schedule") if isinstance(config.get("schedule"), dict) else {}
+                rpo = schedule.get("recoveryPointObjectiveTimeSeconds")
+                rows.append([
+                    policy.name, sites.get(str(config.get("sourceLocationLabel")), "–"), sites.get(str(config.get("remoteLocationLabel")), "–"),
+                    facts.rpo_label(rpo, say).removeprefix("RPO ") if isinstance(rpo, int) else "–",
+                    str(schedule.get("recoveryPointType") or "–").replace("_", " ").lower(),
+                ])
+        return Table(
+            ["Policy", say("Quelle", "Source", "Origen"), say("Ziel", "Destination", "Destino"), "RPO",
+             say("Art der Sicherung", "Recovery point type", "Tipo de punto")],
+            rows, [1.2, 1.4, 1.4, 0.7, 1.2],
+        )
+    if kind == "Recovery Plans":
+        def place(location) -> str:
+            return ", ".join(clusters.get(x, x) for x in facts.site_of(location)) or "–"
+
+        return Table(
+            ["Recovery Plan", say("Primärer Standort", "Primary site", "Sitio primario"), say("Ausweichstandort", "Recovery site", "Sitio de recuperación"), "Witness"],
+            [[p.name, place(p.primary_location), place(p.recovery_location), say("ja", "yes", "sí") if p.witness else "–"]
+             for p in snapshot.infrastructure_policies.recovery_plans or []],
+            [1.5, 1.4, 1.4, 0.6],
+        )
+    names = {
+        **clusters, **hosts, **{c.uuid: f"{c.key}: {c.value}" for c in snapshot.categories},
+        **{n.uuid: n.name for c in snapshot.clusters for h in c.hosts for n in h.physical_nics or [] if n.uuid},
+    }
+
+    def named(*lists) -> str:
+        """Prism names other records by their id, as plain text or as {"extId": …}."""
+        found = [str(x.get("extId") or x.get("uuid") or "") if isinstance(x, dict) else str(x) for refs in lists for x in refs or []]
+        return join_or_dash([names.get(x, x) for x in found if x])
+
+    if kind == "Uplink-Bonds und LACP":
+        def lacp(state) -> str:
+            if isinstance(state, dict):
+                state = ", ".join(f"{k}: {v}" for k, v in state.items() if isinstance(v, (str, int)))
+            return str(state) if state not in (None, "", []) else "–"
+
+        return Table(
+            [cluster, "Host", "Bond", "NICs", say("Art", "Type", "Tipo"), "LACP"],
+            [[named([b.cluster_uuid]), named([b.host_uuid]), b.name or b.uuid, named(b.host_nic_uuids), b.bond_type or "–", lacp(b.lacp_status)]
+             for b in snapshot.networking.uplink_bonds or []],
+            [1.4, 1.5, 0.9, 1, 1.3, 0.9],
+        )
+    policies = snapshot.infrastructure_policies
+    description = say("Beschreibung", "Description", "Descripción")
+    if kind == "VM-Host-Affinity":
+        return Table(
+            ["Policy", say("VMs mit", "VMs with", "VM con"), say("Laufen auf", "Run on", "Se ejecutan en"), description],
+            [[p.name, named(p.vm_categories), named(p.host_categories, p.host_references, p.cluster_references), p.description or "–"]
+             for p in policies.vm_host_affinity or []],
+            [1.4, 1.2, 1.3, 2],
+        )
+    return Table(
+        ["Policy", say("Getrennte VMs", "VMs kept apart", "VM separadas"), description],
+        [[p.name, named(p.vm_categories), p.description or "–"] for p in policies.vm_anti_affinity or []],
+        [1.4, 1.4, 2.4],
+    )
+
+
+SERVICE_SECTIONS = ("entscheidungen", "sicherheit", "kubernetes", "datenbanken", "volumes", "objects")
+_UNSET = {
+    "", "–", "—", "Nicht erfasst", "Nicht gemeldet", "nicht gemeldet", "Unbekannt", "unbekannt",
+    "Von Prism nicht gemeldet", "Nicht verfügbar", "None",
+}
+
+
+def condense(section: Section, language: str) -> None:
+    """Name missing values once below a table instead of repeating them in every row."""
+    from app.renderers.i18n import translate_generated
+
+    if section.id in {"datenqualitaet", "hinweise", "begriffe", "dokumentsteuerung", "massnahmen"}:
+        return
+    label = tr(language, "Nicht gemeldet: ", "Not reported: ", "No informado: ")
+    blocks: list[Heading | Paragraph | ImageBlock | Table] = []
+    for block in section.blocks:
+        if not isinstance(block, Table) or not block.rows:
+            blocks.append(block)
+            continue
+        missing: list[str] = []
+        if len(block.headers) == 2 and block.headers[0] in {"Merkmal", "Einstellung", "Feld", "Attribute", "Atributo", "Metric", "Kennzahl", "Indicador", "Topic", "Thema", "Tema"}:
+            block.plain = True
+            missing = [row[0] for row in block.rows if str(row[1]).strip() in _UNSET]
+            block.rows = [row for row in block.rows if str(row[1]).strip() not in _UNSET]
+        elif len(block.headers) > 2:
+            keep = [
+                i for i in range(len(block.headers))
+                if i == 0 or any(str(row[i]).strip() not in _UNSET for row in block.rows)
+            ]
+            if len(keep) < len(block.headers):
+                missing = [h for i, h in enumerate(block.headers) if i not in keep]
+                weights = block.weights if len(block.weights) == len(block.headers) else []
+                block.headers = [block.headers[i] for i in keep]
+                block.rows = [[row[i] for i in keep] for row in block.rows] if len(keep) > 1 else []
+                block.weights = [weights[i] for i in keep] if weights else []
+        if block.rows:
+            blocks.append(block)
+        elif missing and blocks and isinstance(blocks[-1], Heading) and blocks[-1].level > 2:
+            heading = blocks.pop()
+            blocks.append(Note(label + translate_generated(heading.text, language)))
+            continue
+        if missing:
+            blocks.append(Note(label + ", ".join(translate_generated(m, language) for m in missing)))
+    section.blocks = blocks
+
+
+def number_figures(sections: list[Section]) -> list[Section]:
+    number = 0
+    for section in sections:
+        for block in section.blocks:
+            if isinstance(block, ImageBlock):
+                number += 1
+                block.number = number
+    return sections
 
 
 def coverage(snapshot: Snapshot) -> list[dict[str, str | int]]:
@@ -174,36 +334,26 @@ def build_report(
     )
     if m.installation_notes:
         overview.blocks += [Heading("Installationshinweise"), Paragraph(m.installation_notes)]
-    for index, architecture in enumerate(architecture_pages(snapshot, language=options.language)):
-        if index == 0:
-            overview.blocks.append(Heading("Plattformarchitektur"))
-        overview.blocks += [
-            ImageBlock(
-                title=architecture.title,
-                png_base64=architecture.png_base64,
-                width=architecture.width,
-                height=architecture.height,
-            ),
-        ]
-    site_rack_overview = (
-        render_site_rack_overview(snapshot, language=options.language)
-        if options.include_topology
-        else None
+    say = lambda de, en, es: tr(options.language, de, en, es)  # noqa: E731
+    look = dict(language=options.language, accent=options.accent_color)
+    overview.blocks[1:1] = pictures(
+        scenes.environment(snapshot, **look),
+        say("Alle erfassten Cluster mit ihren Hosts und den gemeldeten Verbindungen.",
+            "All collected clusters with their hosts and the reported connections.",
+            "Todos los clústeres recopilados con sus hosts y conexiones."),
     )
-    if site_rack_overview:
-        overview.blocks.append(
-            ImageBlock(
-                title=site_rack_overview.title,
-                png_base64=site_rack_overview.png_base64,
-                width=site_rack_overview.width,
-                height=site_rack_overview.height,
-            )
+    if options.include_topology:
+        overview.blocks += pictures(
+            scenes.racks(snapshot, **look),
+            say("Positionen aus der Rackplanung in NutaFlow.", "Positions from the rack plan in NutaFlow.", "Posiciones del plan de racks en NutaFlow."),
         )
     resources = resource_rows(snapshot)
     summary = Section(
         "zusammenfassung",
         "Zusammenfassung",
         [
+            *[Paragraph(part.strip()) for part in m.management_summary.split("\n\n") if part.strip()],
+            *pictures(charts.overview(snapshot, baseline=baseline, **look)),
             Paragraph(
                 f"Erfasster Stand für {m.customer_name} am {m.created_at.strftime('%d.%m.%Y')}. "
                 f"{len(snapshot.clusters)} Cluster, "
@@ -259,7 +409,7 @@ def build_report(
         e.status in {"Teilweise erfasst", "Nicht vollständig erfasst", "Abfrage fehlgeschlagen"}
         for e in evidence_rows
     )
-    summary.blocks[2:2] = [
+    summary.blocks[3:3] = [
         Heading("Dokumentationsstatus"),
         Table(
             ["Bestätigt erfasst", "Offen oder unbekannt", "Teilfehler", "Prüfhinweise"],
@@ -330,35 +480,33 @@ def build_report(
                             tr(options.language, "Ziel", "Target", "Objetivo"),
                             tr(options.language, "Bewertung", "Result", "Resultado"),
                             tr(options.language, "Schweregrad", "Severity", "Gravedad"),
+                            tr(options.language, "Evidenz", "Evidence", "Evidencia"),
                         ],
-                        [row[:4] for row in operational_rows],
-                        [1.5, 1.5, 1, 0.9],
+                        [row[:5] for row in operational_rows],
+                        [1.3, 1.5, 0.9, 0.8, 1.6],
                     ),
                 ],
         )
-        detail_labels = [
-            tr(options.language, "Evidenz", "Evidence", "Evidencia"),
-            tr(options.language, "API-Quelle", "API source", "Fuente API"),
-            tr(options.language, "Prüfzeitpunkt", "Checked at", "Fecha de comprobación"),
-            tr(options.language, "Empfehlung", "Recommendation", "Recomendación"),
-        ]
-        for row in operational_rows:
-            operational_section.blocks.extend(
-                [
-                    Heading(f"{row[0]}: {row[1]}", 3),
-                    Table(
-                        [
-                            tr(options.language, "Feld", "Field", "Campo"),
-                            tr(options.language, "Wert", "Value", "Valor"),
-                        ],
-                        [
-                            [field, value]
-                            for field, value in zip(detail_labels, row[4:], strict=True)
-                        ],
-                        [1, 3],
-                    ),
-                ]
+        todo = list(dict.fromkeys(
+            (row[0], row[7])
+            for row, finding in zip(
+                operational_rows, operational_findings(snapshot, options.operational), strict=True
             )
+            if finding.status != "passed"
+        ))
+        if todo:
+            operational_section.blocks += [
+                Heading(say("Empfehlungen", "Recommendations", "Recomendaciones"), 3),
+                Table(
+                    [say("Prüfung", "Check", "Comprobación"), say("Empfehlung", "Recommendation", "Recomendación")],
+                    [list(row) for row in todo],
+                    [1, 3],
+                ),
+            ]
+        sources = sorted({(row[5], row[6]) for row in operational_rows})
+        operational_section.blocks.append(
+            Note(say("Quellen: ", "Sources: ", "Fuentes: ") + "; ".join(f"{a}, {b}" for a, b in sources))
+        )
         sections.append(operational_section)
     if baseline is not None:
         sections.insert(
@@ -522,21 +670,12 @@ def build_report(
         sections.append(section)
 
     hardware = Section("hosts", "Anhang Hardwareinventar")
-    hardware_diagram = render_hardware_diagram(snapshot.clusters, language=options.language)
-    if hardware_diagram:
-        hardware.blocks += [
-            Paragraph(
-                "Architekturübersicht aus den erfassten Cluster- und Node-Daten. "
-                "Netzwerkpfade und Rack-Positionen werden nur dargestellt, wenn sie im "
-                "Snapshot vorliegen."
-            ),
-            ImageBlock(
-                title=hardware_diagram.title,
-                png_base64=hardware_diagram.png_base64,
-                width=hardware_diagram.width,
-                height=hardware_diagram.height,
-            ),
-        ]
+    hardware.blocks += pictures(
+        scenes.chassis(snapshot, **look),
+        say("Jede Zeile ist ein Host. Die Streifen rechts sind seine Disks.",
+            "Every row is a host. The stripes on the right are its disks.",
+            "Cada fila es un host. Las franjas de la derecha son sus discos."),
+    )
     for c in snapshot.clusters:
         b = hardware.blocks
         host_groups: dict[tuple[str, str, str, str, str], int] = defaultdict(int)
@@ -603,10 +742,6 @@ def build_report(
                     [h.name, value(gpu.name), value(gpu.mode), value(gpu.status),
                      f"{gpu.source.namespace} {gpu.source.api_version}"]
                     for h in c.hosts for gpu in h.gpus or []
-                ] + [
-                    [h.name, "Nicht gemeldet" if h.gpus is None else "Keine GPU gemeldet",
-                     "–", "–", "–"]
-                    for h in c.hosts if not h.gpus
                 ],
                 [1.2, 1.8, 1.3, 1.1, 1.3],
             ),
@@ -624,19 +759,6 @@ def build_report(
                     ]
                     for h in c.hosts
                     for psu in h.power_supplies
-                ]
-                + [
-                    [
-                        h.name,
-                        f"Slot {slot}" if expected_power_supply_slots(h) else "nicht gemeldet",
-                        "Chassis-Slot" if expected_power_supply_slots(h) else "–",
-                        "–",
-                        "–",
-                        "nicht von Prism gemeldet",
-                    ]
-                    for h in c.hosts
-                    if not h.power_supplies
-                    for slot in range(1, max(1, expected_power_supply_slots(h)) + 1)
                 ],
                 [1.2, 0.6, 1.4, 1.4, 1, 0.9],
             ),
@@ -656,20 +778,20 @@ def build_report(
                 [1.4, 2.7, 0.7, 1, 1.1],
             ),
             Heading("BIOS BMC und HBA", 3),
+            Table(
+                ["Host", "BIOS", "BMC", "HBA"],
+                [
+                    [h.name, *(
+                        " ".join(filter(None, [model, version])) or prism_value(None)
+                        for model, version in (
+                            (h.bios_model, h.bios_version), (h.bmc_model, h.bmc_version), (h.hba_model, h.hba_version)
+                        )
+                    )]
+                    for h in c.hosts
+                ],
+                [1.3, 1.4, 1.4, 1.4],
+            ),
         ]
-        for h in c.hosts:
-            b += [
-                Paragraph(h.name),
-                Table(
-                    ["Komponente", "Modell", "Version"],
-                    [
-                        ["BIOS", prism_value(h.bios_model), prism_value(h.bios_version)],
-                        ["BMC", prism_value(h.bmc_model), prism_value(h.bmc_version)],
-                        ["HBA", prism_value(h.hba_model), prism_value(h.hba_version)],
-                    ],
-                    [1, 2, 1.2],
-                ),
-            ]
     if not snapshot.clusters:
         hardware.blocks.append(
             Paragraph("Keine Daten. Es wurden keine Cluster oder Hosts erfasst.")
@@ -830,38 +952,22 @@ def build_report(
             ),
             Heading("Storage Container", 3),
             Table(
-                ["Container", "Maximale Kapazität", "RF"],
-                [
-                    [s.name, bytes_to_gib(s.capacity_bytes), value(s.replication_factor)]
-                    for s in c.storage_containers
-                ],
-                [2, 1.3, 0.6],
-            ),
-            Heading("Containeroptionen", 3),
-            Table(
-                [
-                    "Container",
-                    "Storage Pool",
-                    "Reserviert",
-                    "Kompression",
-                    "Deduplizierung",
-                    "EC / Verschlüsselung",
-                ],
+                ["Container", "Maximale Kapazität", "RF", "Reserviert", "Kompression", "Deduplizierung", "Erasure Coding", "Verschlüsselung"],
                 [
                     [
                         x.name,
-                        value(x.storage_pool_uuid),
+                        bytes_to_gib(x.capacity_bytes),
+                        value(x.replication_factor),
                         bytes_to_gib(x.reserved_capacity_bytes),
-                        f"{bool_de(x.compression_enabled)} / "
-                        f"{value(x.compression_delay_seconds)} s",
-                        f"{bool_de(x.deduplication_enabled)} / Fingerprint "
-                        f"{bool_de(x.fingerprint_on_write)}",
-                        f"EC {bool_de(x.erasure_coding_enabled)} / SW "
-                        f"{bool_de(x.software_encryption_enabled)}",
+                        bool_de(x.compression_enabled)
+                        + (f" ({x.compression_delay_seconds // 60} min)" if x.compression_enabled and x.compression_delay_seconds else ""),
+                        bool_de(x.deduplication_enabled),
+                        bool_de(x.erasure_coding_enabled),
+                        bool_de(x.software_encryption_enabled),
                     ]
                     for x in c.storage_containers
                 ],
-                [1.2, 1.3, 0.9, 1.1, 1.4, 1.4],
+                [1.6, 1.1, 0.4, 0.9, 1.1, 1.1, 1, 1.15],
             ),
             Paragraph(
                 "Containerkapazitäten sind die gemeldeten Maximalwerte. Sie werden nicht "
@@ -869,51 +975,41 @@ def build_report(
             ),
         ]
         disk_inventory.blocks.append(Heading(c.name))
-        for h in c.hosts:
-            disk_inventory.blocks += [
-                Paragraph(h.name),
-                Table(
+        disk_inventory.blocks.append(
+            Table(
+                ["Host", "Slot", "Hersteller und Modell", "Seriennummer", "Tier", "Nutzbar / physisch", "Firmware", "Status"],
+                [
                     [
-                        "Slot",
-                        "Hersteller und Modell",
-                        "Seriennummer",
-                        "Tier",
-                        "Nutzbar / physisch",
-                        "Firmware",
-                        "Status",
-                    ],
-                    [
-                        [
-                            value(d.location),
-                            " ".join(filter(None, [d.vendor, d.model])) or "Nicht erfasst",
-                            d.serial or d.uuid,
-                            value(d.tier),
-                            (
-                                f"{bytes_to_gib(d.capacity_bytes)} / "
-                                f"{bytes_to_gib(d.physical_capacity_bytes)}"
-                            ),
-                            value(d.firmware_version),
-                            " · ".join(
-                                [
-                                    value(d.status),
-                                    *(
-                                        flag
-                                        for enabled, flag in (
-                                            (d.is_boot_disk, "Boot"),
-                                            (d.is_self_encrypting, "SED"),
-                                            (d.is_marked_for_removal, "Entfernung geplant"),
-                                            (d.is_unhealthy, "Fehlerhaft"),
-                                        )
-                                        if enabled
-                                    ),
-                                ]
-                            ),
-                        ]
-                        for d in h.disks
-                    ],
-                    [0.45, 1.65, 1.25, 0.75, 1.2, 0.7, 1.15],
-                ),
-            ]
+                        h.name,
+                        value(d.location),
+                        " ".join(filter(None, [d.vendor, d.model])) or "Nicht erfasst",
+                        d.serial or d.uuid,
+                        value(d.tier),
+                        f"{bytes_to_gib(d.capacity_bytes)} / {bytes_to_gib(d.physical_capacity_bytes)}"
+                        if d.physical_capacity_bytes is not None else bytes_to_gib(d.capacity_bytes),
+                        value(d.firmware_version),
+                        " · ".join(
+                            [
+                                *([d.status] if d.status else ["Online"] if d.is_online else ["Offline"] if d.is_online is False else []),
+                                *(
+                                    flag
+                                    for enabled, flag in (
+                                        (d.is_boot_disk, "Boot"),
+                                        (d.is_self_encrypting, "SED"),
+                                        (d.is_marked_for_removal, "Entfernung geplant"),
+                                        (d.is_unhealthy, "Fehlerhaft"),
+                                    )
+                                    if enabled
+                                ),
+                            ]
+                        ) or "Nicht erfasst",
+                    ]
+                    for h in c.hosts
+                    for d in h.disks
+                ],
+                [1.15, 0.4, 1.5, 1.15, 0.75, 1.1, 0.8, 0.95],
+            )
+        )
     sections.append(storage)
     files_section = Section("files", "Nutanix Files")
     for server in snapshot.file_servers:
@@ -1039,10 +1135,11 @@ def build_report(
                 "Virtuelle Maschinen",
                 [
                     Table(
-                        ["VM und Cluster", "Status", "vCPU", "RAM", "IP Adressen"],
+                        ["VM", "Cluster", "Status", "vCPU", "RAM", "IP Adressen"],
                         [
                             [
-                                f"{v.name}\n{cluster_name(v.cluster_uuid)}",
+                                v.name,
+                                cluster_name(v.cluster_uuid),
                                 value(v.power_state),
                                 value(v.vcpus),
                                 bytes_to_gib(v.memory_bytes),
@@ -1050,7 +1147,7 @@ def build_report(
                             ]
                             for v in snapshot.vms
                         ],
-                        [2, 0.8, 0.6, 1, 1.4],
+                        [1.7, 1.4, 0.6, 0.5, 0.8, 1.4],
                     ),
                     Heading("VM GPU-Zuweisung", 3),
                     Table(
@@ -1059,10 +1156,6 @@ def build_report(
                             [v.name, value(gpu.name), value(gpu.mode), value(gpu.status),
                              f"{gpu.source.namespace} {gpu.source.api_version}"]
                             for v in snapshot.vms for gpu in v.gpus or []
-                        ] + [
-                            [v.name, "Nicht gemeldet" if v.gpus is None else "Keine GPU gemeldet",
-                             "–", "–", "–"]
-                            for v in snapshot.vms if not v.gpus
                         ],
                         [1.2, 1.8, 1.3, 1.1, 1.3],
                     ),
@@ -1200,13 +1293,21 @@ def build_report(
             ),
         ]
     sections.append(protection)
+    from app.renderers import services as service_chapters
+
+    sections += service_chapters.build(snapshot, options)
+    health = service_chapters.health_blocks(snapshot, options)
+    if health and not snapshot.alerts:
+        sections.append(Section("alerts", "Alarme und Gesundheit", health))
     if snapshot.alerts:
         a = snapshot.alerts
         sections.append(
             Section(
                 "alerts",
-                "Alarmierung",
+                "Alarme und Gesundheit",
                 [
+                    *health,
+                    Heading(say("Benachrichtigung", "Notification", "Notificación")),
                     Table(
                         ["Einstellung", "Wert"],
                         [
@@ -1276,31 +1377,9 @@ def build_report(
             continue
         security.blocks.append(Heading(group_name, 3))
         for policy in policies:
-            edges = []
-            for rule in policy.rules:
-                group = join_or_dash(rule.secured_groups)
-                source = join_or_dash(rule.sources) if rule.sources else group
-                target = join_or_dash(rule.destinations) if rule.destinations else group
-                direction = "UNKNOWN"
-                if rule.sources and rule.destinations:
-                    direction = "SOURCE → TARGET"
-                elif rule.secured_groups:
-                    if rule.sources:
-                        direction = "INBOUND"
-                    elif rule.destinations:
-                        direction = "OUTBOUND"
-                    elif "INTRA" in rule.rule_type.upper():
-                        direction = "INTRA"
-                service = join_or_dash(rule.services)
-                if rule.all_protocols:
-                    service = "ALL"
-                edges.append(
-                    FlowEdge(source, target, direction, service, rule.action or "", policy.state)
-                )
             security.blocks += [
                 Heading(policy.name, 4),
                 Paragraph(policy.description or "Keine Beschreibung."),
-                *_rule_images(policy.name, edges, options.language),
                 Table(
                     ["Nr.", "Typ", "Gesicherte Gruppe", "Quelle", "Ziel", "Services / Aktion"],
                     [
@@ -1342,6 +1421,14 @@ def build_report(
                 ),
                 *[Paragraph(w) for w in nf.warnings],
                 Heading("Kommunikationsdiagramme"),
+                *pictures(charts.rules(
+                    say("Geplante Firewall-Verbindungen", "Planned firewall connections", "Conexiones de firewall previstas"),
+                    [
+                        (x.src_service or x.src_vlan, x.dst_service or x.dst_vlan, f"{x.protocol} {x.port}".strip(), "ALLOW", False)
+                        for x in nf.firewall_matrix_vlan
+                    ],
+                    **look,
+                )),
                 *[
                     ImageBlock(
                         title=d.title, png_base64=d.png_base64, width=d.width, height=d.height
@@ -1423,34 +1510,12 @@ def build_report(
         for rule in nf.flow_rules:
             rule_groups[rule.policy_id, rule.policy_name].append(rule)
         for (_, name), rules in rule_groups.items():
-            edges = []
-            for rule in rules:
-                direction = rule.direction.upper()
-                source, target = rule.peer.label, rule.secured_group
-                if direction == "OUTBOUND":
-                    source, target = target, source
-                elif direction == "INTRA":
-                    source = target
-                if not rule.interpreted or direction not in {"INBOUND", "OUTBOUND", "INTRA"}:
-                    direction = "UNKNOWN"
-                edges.append(
-                    FlowEdge(
-                        source,
-                        target,
-                        direction,
-                        " / ".join(filter(None, (rule.protocol, rule.ports))),
-                        rule.action if rule.interpreted else "",
-                        rule.policy_state,
-                        rule.is_bidirectional,
-                    )
-                )
             flow.blocks += [
                 Heading(name or "Unbenannte Policy", 3),
                 Paragraph(
                     f"Typ: {rules[0].policy_type or 'Unbekannt'} · Zustand: "
                     f"{rules[0].policy_state or 'Unbekannt'}"
                 ),
-                *_rule_images(name or "Unbenannte Policy", edges, options.language),
                 Table(
                     [
                         "Nr.",
@@ -1582,23 +1647,9 @@ def build_report(
         flow_snapshot = snapshot
         if snapshot.security_policies and nf:
             flow_snapshot = snapshot.model_copy(update={"nutaflow": None})
-        flow_chapter.blocks += flow_insights(flow_snapshot, baseline)
+        flow_chapter.blocks += flow_insights(flow_snapshot, baseline, **look)
         flow_chapter.blocks += [
             Heading("Security Policies"),
-            Paragraph(
-                tr(
-                    options.language,
-                    "Die Nummern verbinden Diagramm und Regeltabelle. Grün steht für "
-                    "ALLOW, Rot für DENY und Bernstein für eine unklare Aktion. "
-                    "MONITOR erscheint gestrichelt. Bei unklarer Richtung fehlt die Pfeilspitze.",
-                    "Rule numbers link the diagram and table. Green means ALLOW, red means "
-                    "DENY and amber marks an unclear action. MONITOR uses a dashed line. "
-                    "Unclear directions have no arrowhead.",
-                    "Los números enlazan el diagrama con la tabla. Verde indica ALLOW, "
-                    "rojo indica DENY y ámbar señala una acción sin confirmar. MONITOR "
-                    "usa una línea discontinua. Una dirección incierta aparece sin flecha.",
-                )
-            ),
         ]
         if snapshot.security_policies:
             flow_chapter.blocks += [Heading(security.title, 3)] + security.blocks
@@ -1659,6 +1710,7 @@ def build_report(
     by_id = {section.id: section for section in sections}
     discovery_sections = set()
     nic_rows = []
+    idle = []
     for cluster in snapshot.clusters:
         for host in cluster.hosts:
             for nic in host.physical_nics or []:
@@ -1680,11 +1732,14 @@ def build_report(
                 link_status = {
                     "UP": "Up", "CONNECTED": "Up", "DOWN": "Down", "DISCONNECTED": "Down",
                 }.get(status, "–")
+                if link_status == "Down" and not switch_port:
+                    idle.append((host.name, nic.name or nic.uuid))
+                    continue
                 nic_rows.append([
                     f"{cluster.name} / {host.name}", nic.name or "–", link_status, link_speed,
                     switch_port or "–", str(nic.switch_vlan_id) if nic.switch_vlan_id is not None else "–",
                 ])
-    if nic_rows:
+    if nic_rows or idle:
         language = options.language
         discovery_sections.add("netzwerk")
         by_id["netzwerk"].blocks.extend([
@@ -1700,134 +1755,70 @@ def build_report(
                 [1.65, 0.55, 0.55, 0.95, 1.65, 0.55],
             ),
         ])
+        if idle:
+            by_host = defaultdict(list)
+            for host_name, nic_name in idle:
+                by_host[host_name].append(nic_name)
+            by_id["netzwerk"].blocks.append(Note(
+                say("Ohne Verbindung: ", "Not connected: ", "Sin conexión: ")
+                + "; ".join(f"{host_name} {', '.join(names)}" for host_name, names in by_host.items())
+            ))
     for section_id, german, english, rows in inventory_tables(snapshot, include_host_nics=False):
         if not rows:
             continue
         discovery_sections.add(section_id)
-        labels = ("name", "cluster", "host", "virtual_switch")
-        by_id[section_id].blocks.extend(
-            [
-                Heading(
-                    tr(
-                        options.language,
-                        german,
-                        english,
-                        {
-                            "Virtual-Switch-Uplinks je Host": "Enlaces del switch virtual por host",
-                            "Uplink-Bonds und LACP": "Agrupaciones de enlaces y LACP",
-                            "AHV-Hochverfügbarkeit": "Alta disponibilidad de AHV",
-                            "VM-Host-Affinity": "Afinidad entre VM y host",
-                            "VM-VM-Anti-Affinity": "Anti-afinidad entre VM",
-                            "Protection Policies": "Políticas de protección",
-                            "Recovery Plans": "Planes de recuperación",
-                        }.get(german, english),
-                    )
-                ),
-                Table(
-                    [
-                        tr(options.language, "Eintrag", "Entry", "Registro"),
-                        tr(options.language, "Prism-Daten", "Prism data", "Datos de Prism"),
-                    ],
-                    [
-                        [
-                            " / ".join(str(row[key]) for key in labels if row.get(key))
-                            or value(row.get("uuid")),
-                            " · ".join(
-                                f"{key.replace('_', ' ').capitalize()} = {item}"
-                                for key, item in row.items()
-                                if key not in labels and item != ""
-                            ),
-                        ]
-                        for row in rows
-                    ],
-                    [1, 4],
-                ),
-            ]
-        )
-    node_ports = (
-        render_node_port_layout(snapshot, language=options.language)
-        if options.include_topology
-        else None
-    )
-    if node_ports:
-        by_id["netzwerk"].blocks.append(
-            ImageBlock(
-                title=node_ports.title,
-                png_base64=node_ports.png_base64,
-                width=node_ports.width,
-                height=node_ports.height,
-            )
-        )
-        discovery_sections.add("netzwerk")
+        by_id[section_id].blocks += [
+            Heading(say(german, english, {
+                "Virtual-Switch-Uplinks je Host": "Enlaces del switch virtual por host",
+                "Uplink-Bonds und LACP": "Agrupaciones de enlaces y LACP",
+                "AHV-Hochverfügbarkeit": "Alta disponibilidad de AHV",
+                "VM-Host-Affinity": "Afinidad entre VM y host",
+                "VM-VM-Anti-Affinity": "Anti-afinidad entre VM",
+                "Protection Policies": "Políticas de protección",
+                "Recovery Plans": "Planes de recuperación",
+            }[german])),
+            readable_inventory(german, snapshot, say),
+        ]
+
+    def illustrate(section_id: str, found, explain: str = "") -> None:
+        blocks = pictures(found, explain)
+        if blocks and section_id in by_id:
+            by_id[section_id].blocks[:0] = blocks
+            discovery_sections.add(section_id)
+
     if options.include_topology:
-        for cabling in render_cabling_overviews(snapshot, language=options.language):
-            by_id["netzwerk"].blocks.append(
-                ImageBlock(
-                    title=cabling.title,
-                    png_base64=cabling.png_base64,
-                    width=cabling.width,
-                    height=cabling.height,
-                )
-            )
-            discovery_sections.add("netzwerk")
-    physical_topology = (
-        render_physical_topology(snapshot, language=options.language)
-        if options.include_topology and options.include_detailed_physical_topology
-        else None
-    )
-    if physical_topology:
-        by_id["netzwerk"].blocks.append(
-            ImageBlock(
-                title=physical_topology.title,
-                png_base64=physical_topology.png_base64,
-                width=physical_topology.width,
-                height=physical_topology.height,
-            )
-        )
-        discovery_sections.add("netzwerk")
-    for virtual_topology in (network_pages(snapshot, language=options.language) if options.include_topology else ()):
-        by_id["netzwerk"].blocks.append(
-            ImageBlock(
-                title=virtual_topology.title,
-                png_base64=virtual_topology.png_base64,
-                width=virtual_topology.width,
-                height=virtual_topology.height,
-            )
-        )
-        discovery_sections.add("netzwerk")
-    if options.include_topology and options.include_storage_diagram:
-        for storage_overview in render_storage_overviews(snapshot, language=options.language):
-            by_id["storage"].blocks.append(
-                ImageBlock(
-                    title=storage_overview.title,
-                    png_base64=storage_overview.png_base64,
-                    width=storage_overview.width,
-                    height=storage_overview.height,
-                )
-            )
-            discovery_sections.add("storage")
-    dr_topology = (
-        render_dr_topology(snapshot, language=options.language)
-        if options.include_topology
-        else None
-    )
-    if dr_topology:
-        by_id["datensicherung"].blocks.append(
-            ImageBlock(
-                title=dr_topology.title,
-                png_base64=dr_topology.png_base64,
-                width=dr_topology.width,
-                height=dr_topology.height,
-            )
-        )
-        discovery_sections.add("datensicherung")
+        illustrate("netzwerk", [*scenes.cabling(snapshot, **look), *scenes.network(snapshot, **look)],
+                   say("Gezeigt werden nur gemeldete Nachbarn und geplante Kabel. Rot heißt: Es fehlt ein zweiter Weg.",
+                       "Only reported neighbors and planned cables are shown. Red means a second path is missing.",
+                       "Solo vecinos informados y cables previstos. Rojo: falta la segunda ruta."))
+        illustrate("datensicherung", scenes.recovery(snapshot, **look),
+                   say("Wer wohin repliziert. Die Nummern führen zur Liste darunter.",
+                       "Who replicates where. The numbers lead to the list below.",
+                       "Quién replica y adónde. Los números llevan a la lista."))
+    if options.include_storage_diagram:
+        illustrate("storage", charts.storage(snapshot, baseline=baseline, **look),
+                   say("Die Prognose verlängert das Wachstum zwischen zwei Ständen als gerade Linie. Sie ist keine Zusage.",
+                       "The forecast extends the growth between two snapshots as a straight line. It is not a promise.",
+                       "El pronóstico prolonga en línea recta el crecimiento entre dos estados."))
+    illustrate("kapazitaet-resilienz", charts.failure(snapshot, **look),
+               say("Geprüft wird nur der Arbeitsspeicher laufender VMs beim Verlust des größten Hosts. CPU und Regeln für die Platzierung zählen nicht mit.",
+                   "Only the memory of running VMs is checked for the loss of the largest host. CPU and placement rules are not included.",
+                   "Solo se comprueba la memoria de las VM activas al perder el host mayor."))
+    illustrate("lizenzen" if any(x.expiry_date for x in snapshot.licenses) else "versionsabweichungen",
+               charts.timeline(snapshot, **look))
+    if baseline is not None:
+        by_id["aenderungen"].blocks[1:1] = pictures(charts.changes(snapshot, baseline, **look)) + pictures(
+            charts.history(snapshot, **look),
+            say("Jeder Balken ist eine automatische Erfassung. Verglichen wird mit dem Stand davor.",
+                "Every bar is one automatic collection, compared with the one before.",
+                "Cada barra es una captura automática, comparada con la anterior."))
     for entry in evidence_rows:
         target_section = by_id.get(entry.section)
         if target_section is None or entry.status in {"Erfasst", "Erfasst, keine Einträge"}:
             continue
         target_section.blocks.insert(
             0,
-            Paragraph(
+            Note(
                 f"Erfassungsstatus: {entry.status}. Quelle: {entry.source}. "
                 f"Stand: {entry.timestamp}. {entry.detail}"
             ),
@@ -1852,7 +1843,7 @@ def build_report(
         "auth": snapshot.authentication is not None,
         "notifications": snapshot.snmp is not None or snapshot.smtp is not None,
         "datensicherung": any(c.data_protection is not None for c in snapshot.clusters),
-        "alerts": snapshot.alerts is not None,
+        "alerts": snapshot.alerts is not None or bool(health),
         "flow": bool(snapshot.security_policies or snapshot.nutaflow),
         "versionsabweichungen": bool(checks or snapshot.software_inventory),
         "kapazitaet-resilienz": bool(snapshot.clusters),
@@ -1873,6 +1864,8 @@ def build_report(
             "umgebung",
             "cluster-steckbriefe",
             "kapazitaet-resilienz",
+            "sicherheit",
+            "entscheidungen",
             "massnahmen",
             "betriebspruefungen",
             "versionsabweichungen",
@@ -1894,6 +1887,7 @@ def build_report(
             "netzwerk",
             "storage",
             "files",
+            *SERVICE_SECTIONS,
             "datensicherung",
             "auth",
             "notifications",
@@ -1912,7 +1906,8 @@ def build_report(
     selected = set(options.included_sections or profile_sections.get(options.profile, set()))
     if options.profile == "complete" and options.included_sections is None:
         selected = {section.id for section in sections}
-    selected.update({"zusammenfassung", "umgebung", "hinweise"})
+    # Texts that somebody wrote for this document are no choice of chapters. They always belong to it.
+    selected.update({"zusammenfassung", "umgebung", "hinweise"}, (s.id for s in sections if s.id.startswith("text-")))
     sections = [section for section in sections if section.id in selected]
 
     if options.profile != "complete":
@@ -1938,6 +1933,7 @@ def build_report(
         "aenderungen",
         "dokumentsteuerung",
         "umgebung",
+        "entscheidungen",
         "cluster-steckbriefe",
         "kapazitaet-resilienz",
         "cluster",
@@ -1946,7 +1942,12 @@ def build_report(
         "netzwerk",
         "storage",
         "files",
+        "volumes",
+        "objects",
+        "kubernetes",
+        "datenbanken",
         "datensicherung",
+        "sicherheit",
         "auth",
         "notifications",
         "alerts",
@@ -1974,6 +1975,8 @@ def build_report(
         return float(rank.get(section.id, 17))
 
     sections = sorted(sections, key=section_rank)
+    for section in sections:
+        condense(section, options.language)
     sections = localize_sections(sections, options.language)
     appendices = {"hosts", "disk-inventar", "flow-referenz", "begriffe"}
     chapter = 0

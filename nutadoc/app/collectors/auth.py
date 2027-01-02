@@ -1,7 +1,5 @@
-"""auth collector -- Authentication/Directory Services, PC-wide -- Phase 3c
-(Prism-Element-v2-Fallback, see docs/pe-fallbacks.md: no known v4 equivalent for
-this legacy admin-config area). Field paths are best-effort, NOT verified against
-a real Prism Central -- see docs/prism-v4-api-notes.md.
+"""auth collector -- Authentication/Directory Services, PC-wide. The v4 identity API is
+asked first; v2 only when a Prism Central does not have it.
 
 Treated as a PC-level setting (queried against the PC host itself, not a specific
 cluster's VIP) -- in practice this is usually configured once centrally on PC, see
@@ -17,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.collectors.base import Clock, CollectorOutcome, utcnow
+from app.collectors.v4 import Reader, enum
 from app.models.snapshot import (
     AuthenticationConfig,
     CollectionError,
@@ -194,6 +193,41 @@ def _directory_from_v2(entity: dict[str, Any], *, source: SourceInfo) -> Directo
     )
 
 
+def _directory_from_v4(entity: dict[str, Any], *, source: SourceInfo) -> DirectoryService:
+    url = entity.get("url") or ""
+    return DirectoryService(
+        source=source,
+        name=entity.get("name") or "",
+        directory_type=enum(entity.get("directoryType")) or "",
+        connection_type="LDAPS" if url.casefold().startswith("ldaps") else "LDAP" if url else "",
+        directory_url=", ".join([url, *(entity.get("secondaryUrls") or [])]).strip(", "),
+        domain=entity.get("domainName") or "",
+    )
+
+
+async def _legacy(
+    client: PrismClient, host: str, errors: list[CollectionError], clock: Clock
+) -> tuple[SourceInfo, list[str], list[DirectoryService]]:
+    """The same settings from a Prism Central without the v4 identity API."""
+    source = SourceInfo(namespace=_NAMESPACE, api_version=_API_VERSION, collected_at=clock())
+    types: list[str] = []
+    directories: list[DirectoryService] = []
+    try:
+        types = (await client.get_v2(host, _AUTHCONFIG_PATH)).get("auth_type_list") or []
+        directories = [
+            _directory_from_v2(d, source=source)
+            for d in await client.get_v2_entities(host, _DIRECTORIES_PATH)
+        ]
+    except PrismError as exc:
+        errors.append(
+            CollectionError(
+                namespace=_NAMESPACE, cluster_uuid=None, occurred_at=clock(),
+                message=f"Authentifizierungs-Konfiguration nicht verfuegbar: {exc}",
+            )
+        )
+    return source, types, directories
+
+
 async def collect(client: PrismClient, *, clock: Clock = utcnow) -> AuthResult:
     try:
         host = client.pc_host()
@@ -210,36 +244,35 @@ async def collect(client: PrismClient, *, clock: Clock = utcnow) -> AuthResult:
             ],
         )
 
-    source = SourceInfo(namespace=_NAMESPACE, api_version=_API_VERSION, collected_at=clock())
     errors: list[CollectionError] = []
-
-    authentication_types: list[str] = []
-    try:
-        config = await client.get_v2(host, _AUTHCONFIG_PATH)
-        authentication_types = config.get("auth_type_list") or []
-    except PrismError as exc:
-        errors.append(
-            CollectionError(
-                namespace=_NAMESPACE,
-                cluster_uuid=None,
-                message=f"Authentifizierungs-Konfiguration nicht verfuegbar: {exc}",
-                occurred_at=clock(),
-            )
+    reader = Reader(client, clock)
+    raw_directories, raw_providers, raw_cards = await asyncio.gather(
+        reader.list("iam", "authn/directory-services", area=_NAMESPACE),
+        reader.list("iam", "authn/saml-identity-providers", area=_NAMESPACE),
+        reader.list("iam", "authn/cert-auth-providers", area=_NAMESPACE),
+    )
+    if raw_directories is not None:
+        errors.extend(reader.errors)
+        source = SourceInfo(
+            namespace="iam", api_version=await client.v4_version("iam"), collected_at=clock()
         )
-
-    directories: list[DirectoryService] = []
-    try:
-        raw_directories = await client.get_v2_entities(host, _DIRECTORIES_PATH)
-        directories = [_directory_from_v2(d, source=source) for d in raw_directories]
-    except PrismError as exc:
-        errors.append(
-            CollectionError(
-                namespace=_NAMESPACE,
-                cluster_uuid=None,
-                message=f"Directory-Liste nicht verfuegbar: {exc}",
-                occurred_at=clock(),
+        directories = [
+            _directory_from_v4(d, source=source) for d in raw_directories
+        ] + [
+            DirectoryService(
+                source=source, name=p.get("name") or "", directory_type="SAML", connection_type="",
+                directory_url=p.get("entityIssuer") or p.get("idpMetadataUrl") or "", domain="",
             )
-        )
+            for p in raw_providers or []
+        ]
+        authentication_types = [
+            label for label, present in (
+                ("Local", True), ("Directory", raw_directories), ("SAML", raw_providers),
+                ("Certificate", raw_cards),
+            ) if present
+        ]
+    else:
+        source, authentication_types, directories = await _legacy(client, host, errors, clock)
 
     local_accounts, account_errors, account_status = await _local_accounts(client, source, clock)
     errors.extend(account_errors)

@@ -95,8 +95,8 @@ document.addEventListener('DOMContentLoaded',()=>{
 
   let picked='';
   const source=()=>state.platform==='vmware'?'vcenter':'prism';
-  const feature=()=>({entry:picked,compare:'compare',review:state.jobId?source():'snapshot'})[state.step]??source();
-  const busy=()=>state.step==='collecting'||state.step==='review'&&state.snapshot;
+  const feature=()=>({entry:picked,compare:'compare',auto:'auto',review:state.demo?'demo':state.jobId?source():'snapshot'})[state.step]??source();
+  const busy=()=>state.step==='collecting'||state.step==='review'&&state.snapshot&&!state.demo;
   const address=id=>history.replaceState(null,'',id?'#'+id:location.pathname);
   function open(id){
     if(id===feature()&&!(id==='snapshot'&&state.step==='review'))return;
@@ -104,10 +104,13 @@ document.addEventListener('DOMContentLoaded',()=>{
       if(!confirm(t('Geöffnetes Dokument verlassen?','Leave the open document?'))){address(feature());return}
       state.reset();
     }
-    picked=id==='snapshot'?id:'';
+    if(state.demo||state.demoBusy)state.reset();
+    picked=id==='snapshot'||id==='demo'?id:'';
     if(id==='prism')state.goConnect('nutanix');
     else if(id==='vcenter')state.goConnect('vmware');
     else if(id==='compare')state.goCompare();
+    else if(id==='auto')state.goAutomation();
+    else if(id==='demo')state.openDemo('nutanix');
     else state.goEntry();
     show();
   }

@@ -359,6 +359,8 @@ def compare_snapshots(
         ("file_servers", "file_server"),
         ("prism_centrals", "prism_central"),
         ("categories", "category"),
+        ("volume_groups", "volume_group"),
+        ("object_stores", "object_store"),
     ):
         old_items = getattr(before, field)
         new_items = getattr(after, field)
@@ -398,6 +400,31 @@ def compare_snapshots(
                         ignored_fields=ignored,
                     )
                 )
+    # Services and protection. How full something is belongs to the capacity chapter, not to the changes.
+    filling = ignored | {"used_bytes", "tiered_bytes", "objects", "object_count", "size_bytes", "time_machine"}
+
+    def children(kind, pick, key, label, skip=ignored):
+        entities.extend(_diff_entity_list(kind, pick(before), pick(after), key_fn=key, label_fn=label, ignored_fields=skip))
+
+    for store in after.object_stores:
+        for old_store in before.object_stores:
+            if old_store.uuid == store.uuid:
+                entities.extend(_diff_entity_list("bucket", old_store.buckets, store.buckets, key_fn=lambda b, s=store: f"{s.uuid}:{b.name}",
+                                                  label_fn=lambda b, s=store: f"{s.name} / {b.name}", ignored_fields=filling))
+    children("kubernetes_cluster", lambda s: s.kubernetes_clusters, lambda k: f"{k.cluster_uuid}:{k.name}", lambda k: k.name)
+    known = {(k.cluster_uuid, k.name) for k in before.kubernetes_clusters}
+    both = [k for k in after.kubernetes_clusters if (k.cluster_uuid, k.name) in known]
+    for item in both:
+        old = next(k for k in before.kubernetes_clusters if (k.cluster_uuid, k.name) == (item.cluster_uuid, item.name))
+        entities.extend(_diff_entity_list("kubernetes_node", old.nodes, item.nodes, key_fn=lambda n: n.uuid, label_fn=lambda n: n.name, ignored_fields=ignored))
+    if before.database_services and after.database_services:
+        children("database", lambda s: [d for x in s.database_services for d in x.databases], lambda d: d.uuid, lambda d: d.name, filling)
+    if before.security and after.security:
+        children("cluster_security", lambda s: s.security.clusters, lambda c: c.cluster_uuid, lambda c: c.name or c.cluster_uuid,
+                 ignored | {"refreshed_at"})
+        children("certificate", lambda s: s.certificates, lambda c: f"{c.cluster_uuid}:{c.subject}:{c.purpose}", lambda c: c.subject or "–")
+    if before.health and after.health:
+        children("disabled_check", lambda s: s.health.checks_disabled, lambda c: c.title, lambda c: c.title)
     for field in ("snmp", "smtp"):
         old_config, new_config = getattr(before, field), getattr(after, field)
         entities.extend(

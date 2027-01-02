@@ -41,6 +41,9 @@ class PrismConnectRequest(BaseModel):
     verify_ssl: bool = False
     cvm_cli_username: str | None = None
     cvm_cli_password: str | None = None
+    ndb_host: str | None = None
+    ndb_username: str | None = None
+    ndb_password: str | None = None
 
 
 class PrismClusterSummary(BaseModel):
@@ -95,6 +98,9 @@ async def connect(
         verify_ssl=body.verify_ssl,
         cvm_cli_username=body.cvm_cli_username,
         cvm_cli_password=body.cvm_cli_password,
+        ndb_host=body.ndb_host,
+        ndb_username=body.ndb_username,
+        ndb_password=body.ndb_password,
     )
     client = PrismClient(credentials)
     try:

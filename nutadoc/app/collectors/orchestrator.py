@@ -16,19 +16,25 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
+from pydantic import BaseModel
+
 from app.collectors import (
     alerts,
     auth,
     clustermgmt,
     files,
     governance,
+    health,
     images,
     infrastructure,
     licensing,
     monitoring,
+    ndb,
     networking,
     notifications,
+    platforms,
     prismcentral,
+    security,
     vmm,
 )
 from app.collectors.base import Clock, utcnow
@@ -40,6 +46,7 @@ from app.models.snapshot import (
     NetworkSnapshot,
     Snapshot,
     SnapshotMetadata,
+    SourceInfo,
 )
 from app.prism.client import PrismClient
 
@@ -47,6 +54,57 @@ if TYPE_CHECKING:
     from app.collectors.base import CollectorOutcome
 
 ProgressCallback = Callable[[str], None]
+
+# Which entries a resource of the v4 API fills. Used to name the true source of entries
+# that came from the old API.
+_FILLED_BY = {
+    "clustermgmt/config/clusters": "Cluster",
+    "prism/config/domain-managers": "PrismCentral",
+    "prism/config/categories": "PrismCategory",
+    "lifecycle/resources/entities": "SoftwareComponent",
+    "networking/config/subnets": "Subnet",
+    "networking/config/virtual-switches": "VirtualSwitch",
+    "networking/config/vpcs": "Vpc",
+    "vmm/ahv/config/vms": "VirtualMachine KubernetesCluster",
+    "vmm/content/images": "Image",
+    "microseg/config/policies": "SecurityPolicy",
+    "datapolicies/config/protection-policies": "ProtectionPolicy",
+    "datapolicies/config/recovery-plans": "RecoveryPlan",
+    "volumes/config/volume-groups": "VolumeGroup",
+    "licensing/config/licenses": "License",
+    "monitoring/serviceability/alerts": "OperationalLogEntry",
+}
+
+
+def name_old_sources(snapshot: Snapshot, fallbacks: dict[str, str]) -> None:
+    """Entries read through the old API say so in their source."""
+    version = {kind: v for key, v in fallbacks.items() for kind in _FILLED_BY.get(key, "").split()}
+    if any("/hosts" in key for key in fallbacks):
+        version["Host"] = "v3"
+    if any("/host-nics" in key for key in fallbacks):
+        version["HostNic"] = "v2.0"
+
+    def walk(value: object) -> None:
+        if isinstance(value, list):
+            for item in value:
+                walk(item)
+        elif isinstance(value, BaseModel):
+            found = version.get(type(value).__name__)
+            source = getattr(value, "source", None)
+            if found and isinstance(source, SourceInfo) and source.api_version.startswith("v4"):
+                value.source = source.model_copy(update={"api_version": found})
+            for name in type(value).model_fields:
+                walk(getattr(value, name))
+
+    if version:
+        walk(snapshot)
+    # The old API knows categories by key and value only. Where v4 gave their ids, use them.
+    ids = {f"{c.key}:{c.value}": c.uuid for c in snapshot.categories}
+    policies = snapshot.infrastructure_policies
+    for vm in snapshot.vms:
+        vm.categories = [ids.get(c, c) for c in vm.categories]
+    for policy in (policies.protection_policies if policies else None) or []:
+        policy.category_uuids = [ids.get(c, c) for c in policy.category_uuids or []]
 
 # Fixed, so the frontend polling for progress always knows the total up front (see
 # Phase 3's "Fortschrittsmeldung ans Frontend") -- vmm is added conditionally in
@@ -63,6 +121,10 @@ _ALWAYS_ON_COLLECTORS: dict[str, Callable[[PrismClient], Awaitable[CollectorOutc
     "authentication": auth.collect,
     "alerts": alerts.collect,
     "notifications": notifications.collect,
+    "security": security.collect,
+    "health": health.collect,
+    "platforms": platforms.collect,
+    "ndb": ndb.collect,
 }
 
 
@@ -141,6 +203,16 @@ async def run_collection(
     images_result = results.get("images")
     monitoring_result = results.get("monitoring-logs")
     infrastructure_result = results.get("infrastructure-policies")
+
+    security_result = results.get("security")
+    health_result = results.get("health")
+    platforms_result = results.get("platforms")
+    ndb_result = results.get("ndb")
+
+    logs = list(monitoring_result.logs) if isinstance(monitoring_result, monitoring.MonitoringResult) else []
+    if isinstance(health_result, health.HealthResult):
+        known = {entry.uuid for entry in logs if entry.kind == "alert"}
+        logs += [entry for entry in health_result.alerts if entry.uuid not in known]
 
     def coverage(area: str, collector: str, records: int, note: str = "") -> AuditCoverage:
         run = runs.get(collector)
@@ -233,7 +305,7 @@ async def run_collection(
             ],
         )
 
-    return Snapshot(
+    snapshot = Snapshot(
         metadata=metadata,
         infrastructure_policies=(
             infrastructure_result.policies
@@ -281,11 +353,22 @@ async def run_collection(
         vms=vmm_result.vms if isinstance(vmm_result, vmm.VmmResult) else [],
         images=images_result.images if isinstance(images_result, images.ImagesResult) else [],
         audit=audit,
-        operational_logs=(
-            monitoring_result.logs
-            if isinstance(monitoring_result, monitoring.MonitoringResult)
-            else []
+        operational_logs=logs,
+        security=security_result.security if isinstance(security_result, security.SecurityResult) else None,
+        certificates=(
+            security_result.certificates if isinstance(security_result, security.SecurityResult) else []
         ),
+        health=health_result.health if isinstance(health_result, health.HealthResult) else None,
+        **(
+            {
+                "kubernetes_clusters": platforms_result.kubernetes_clusters,
+                "volume_groups": platforms_result.volume_groups,
+                "object_stores": platforms_result.object_stores,
+            }
+            if isinstance(platforms_result, platforms.PlatformsResult)
+            else {}
+        ),
+        database_services=ndb_result.services if isinstance(ndb_result, ndb.NdbResult) else [],
         authentication=(
             auth_result.authentication if isinstance(auth_result, auth.AuthResult) else None
         ),
@@ -314,3 +397,5 @@ async def run_collection(
             else [CollectionRun(collector="monitoring-logs", status="not_requested")]
         ),
     )
+    name_old_sources(snapshot, client.fallbacks)
+    return snapshot

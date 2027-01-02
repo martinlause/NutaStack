@@ -508,6 +508,19 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     with ZipFile(inventory.value.path()) as archive:
         assert "xl/workbook.xml" in archive.namelist()
     print("NutaView snapshot to Excel OK",flush=True)
+    # The example opens from its address, shows every chapter and really draws the document.
+    page.goto("about:blank")
+    page.goto(base+"/nutadoc/#demo")
+    for button in ("VMware-Demo öffnen","Nutanix-Demo öffnen"):
+        expect(page.locator(".demo-note button")).to_have_text(button,timeout=15000)
+        frame=page.frame_locator("#documentPreview iframe")
+        expect(frame.locator("main")).to_contain_text("Alle Namen, Adressen und Werte sind erfunden",timeout=15000)
+        assert frame.locator("main").evaluate("e=>e.getBoundingClientRect().height")>5000,button
+        page.locator(".demo-note button").click()
+    assert not errors,errors
+    page.locator('.side-features a[href$="#snapshot"]').click()
+    expect(page.locator(".demo-note")).not_to_be_visible()
+    print("Demo document for Nutanix and VMware OK",flush=True)
     page.goto(base+"/nutapi/")
     page.select_option("#operator","eq")
     page.fill("#name","web")
