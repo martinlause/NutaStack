@@ -919,7 +919,8 @@ def build_vmware_report(
         selected = _HANDOVER
     else:
         selected = {s.id for s in sections}
-    selected |= {"zusammenfassung", "umgebung", "hinweise"}
+    # Texts that somebody wrote for this document are no choice of chapters. They always belong to it.
+    selected |= {"zusammenfassung", "umgebung", "hinweise"} | {s.id for s in sections if s.id.startswith("text-")}
     sections = [s for s in sections if s.id in selected]
     rank = {sid: i for i, sid in enumerate(_ORDER)}
     sections.sort(key=lambda s: 3.5 if s.id.startswith("text-") else rank.get(s.id, 17))

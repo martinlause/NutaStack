@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
-from nutadoc_demo import snap
+from app.demo.nutanix import snap
 
 from app.api.export import ExportRequest, _unpack
 from app.models.report import ReportOptions

@@ -349,10 +349,58 @@ const AUTOMATION = {
   },
 };
 
+// The built-in example: a fictitious customer with every chapter filled, see app/demo.
+const DEMO = {
+  demo: "", // platform of the open example
+  demoBusy: false,
+  _demoRequest: 0,
+  _reportBeforeDemo: null,
+
+  async openDemo(platform) {
+    this.reset();
+    const request = ++this._demoRequest;
+    this.demoBusy = true;
+    try {
+      const body = await readJson(await apiFetch(`api/demo/${platform}`), "Die Demo-Doku konnte nicht geladen werden.");
+      if (request !== this._demoRequest) return;
+      this._reportBeforeDemo = {platform: this._reportPlatform, profile: this.reportProfile, sections: [...this.reportSections]};
+      this.snapshot = this._withDefaults(body.snapshot);
+      this.demo = platform;
+      this._syncReportScope();
+      this.reportProfile = "complete";
+      this.applyReportProfile();
+      this.reportBaseline = body.baseline;
+      this.reportBaselineName = new Date(body.baseline.metadata.created_at).toLocaleDateString();
+      this.step = "review";
+      await this.inspectReport(true);
+      if (request === this._demoRequest) await this.previewDocument();
+    } catch (e) {
+      if (request === this._demoRequest) this.error = String(e.message || e);
+    } finally {
+      if (request === this._demoRequest) this.demoBusy = false;
+    }
+  },
+
+  // The example shows all chapters. The person's own choice comes back afterwards.
+  _closeDemo() {
+    ++this._demoRequest;
+    this.demoBusy = false;
+    this.demo = "";
+    const before = this._reportBeforeDemo;
+    if (!before) return;
+    this._reportBeforeDemo = null;
+    this._reportPlatform = before.platform;
+    this.reportSectionOptions = before.platform === "vmware" ? VMWARE_SECTION_OPTIONS : NUTANIX_SECTION_OPTIONS;
+    this.reportProfile = before.profile;
+    this.reportSections = before.sections;
+  },
+};
+
 function nutadocApp() {
   return {
     ...TEXT_HELP,
     ...AUTOMATION,
+    ...DEMO,
     step: "entry",
     error: null,
     standaloneHtml: !!NUTADOC_RUNTIME.NUTADOC_STANDALONE_HTML,
@@ -1001,6 +1049,17 @@ function nutadocApp() {
       }
     },
 
+    // Chromium never draws a sandboxed frame that was filled while it was hidden, so wait until it is on the page.
+    showPreview(frame, html) {
+      if (!html) return frame.removeAttribute("srcdoc");
+      const fill = () => {
+        if (html !== this.reportPreview) return;
+        if (frame.offsetParent) frame.srcdoc = html;
+        else setTimeout(fill, 60);
+      };
+      fill();
+    },
+
     async previewDocument() {
       this.previewBusy = true;
       this.error = null;
@@ -1080,7 +1139,7 @@ function nutadocApp() {
 
     totalHosts() {
       if (!this.snapshot) return 0;
-      return this.snapshot.clusters.reduce((sum, c) => sum + c.hosts.length, 0);
+      return this.snapshot.clusters.reduce((sum, c) => sum + (c.hosts?.length || 0), 0);
     },
 
     bytesToGb(bytes) {
@@ -1346,6 +1405,7 @@ function nutadocApp() {
     },
 
     reset() {
+      this._closeDemo();
       this.step = "entry";
       this.clearReportBaseline();
       this.snapshot = null;

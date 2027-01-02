@@ -103,6 +103,12 @@
 
     <div class="error-box" role="alert" x-show="error" x-text="error"></div>
 
+    <p class="notice" role="status" x-show="demoBusy && step === 'entry'">Die Demo-Doku wird geladen …</p>
+    <div class="notice demo-note" x-show="demo && step === 'review'">
+      <p>Das ist eine Demo mit erfundenen Daten. Alle Kapitel sind gefüllt, und jedes Format lässt sich exportieren.</p>
+      <button type="button" class="btn secondary" @click="openDemo(demo === 'vmware' ? 'nutanix' : 'vmware')" x-text="demo === 'vmware' ? 'Nutanix-Demo öffnen' : 'VMware-Demo öffnen'"></button>
+    </div>
+
     {% if server_mode %}
     <section class="card nkp-entry" x-show="step === 'entry'" aria-labelledby="nkp-entry-title">
       <h2 id="nkp-entry-title">Kundendokumentation erstellen</h2>
@@ -115,6 +121,14 @@
           <div class="actions">
             <button type="button" class="btn" @click="goConnect('nutanix')">Prism Central verbinden</button>
             <button type="button" class="btn secondary" @click="goConnect('vmware')">vCenter verbinden</button>
+          </div>
+        </section>
+        <section>
+          <h3>Demo-Doku ansehen</h3>
+          <p>Ein erfundener Kunde mit allen Kapiteln.</p>
+          <div class="actions">
+            <button type="button" class="btn secondary" @click="openDemo('nutanix')">Nutanix-Demo öffnen</button>
+            <button type="button" class="btn secondary" @click="openDemo('vmware')">VMware-Demo öffnen</button>
           </div>
         </section>
         <section>
@@ -146,6 +160,13 @@
         <section x-show="autoAvailable">
           <h3>Automatische Dokumentation</h3>
           <div class="actions"><button type="button" class="btn secondary" @click="goAutomation()">Zeitpläne und Verlauf</button></div>
+        </section>
+        <section>
+          <h3>Demo-Doku ansehen</h3>
+          <div class="actions">
+            <button type="button" class="btn secondary" @click="openDemo('nutanix')">Nutanix-Demo öffnen</button>
+            <button type="button" class="btn secondary" @click="openDemo('vmware')">VMware-Demo öffnen</button>
+          </div>
         </section>
         <section>
           <h3>Mit Snapshots arbeiten</h3>
@@ -439,7 +460,7 @@
               <div class="l">Hosts</div>
             </div>
             <div class="summary-tile">
-              <div class="n" x-text="snapshot.networking.subnets.length"></div>
+              <div class="n" x-text="snapshot.networking?.subnets.length"></div>
               <div class="l">Subnets</div>
             </div>
             <div class="summary-tile">
@@ -700,7 +721,7 @@
         </details>
       </div>
     </template>
-    <div class="card auto-offer" x-show="step === 'review' && snapshot && reviewTab === 'document' && autoAvailable && !isVmware()">
+    <div class="card auto-offer" x-show="step === 'review' && snapshot && reviewTab === 'document' && autoAvailable && !isVmware() && !demo">
       <h2>Automatisch aktuell halten</h2>
       <p class="hint">NutaDoc erfasst die Umgebung nach Plan neu, hält fest, was sich geändert hat, und legt das Dokument mit deinen Texten bereit. Gelesen wird nur.</p>
       <template x-for="item in autoMatches()" :key="item.id">
@@ -764,7 +785,7 @@
         <p style="overflow-wrap:anywhere" x-text="residuals().join(' · ') || 'Keine erkannten Resttreffer. Bitte trotzdem prüfen.'"></p>
         <label><input type="checkbox" :checked="!!reviewedCopy && reviewedCopy===previewInput" @change="reviewedCopy=$event.target.checked?previewInput:''"> Vorschau und Resttreffer geprüft</label>
       </div>
-      <iframe class="document-preview" title="As Built Dokumentvorschau" sandbox="allow-scripts" :srcdoc="reportPreview"></iframe>
+      <iframe class="document-preview" title="As Built Dokumentvorschau" sandbox="allow-scripts" x-effect="showPreview($el, reportPreview)"></iframe>
     </div>
     <div class="card" x-show="step === 'review' && snapshot && reviewTab === 'rules'">
       <h2>Firewall und Mikrosegmentierung übernehmen</h2>

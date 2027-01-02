@@ -19,6 +19,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app import __version__
 from app.api.collection import router as collection_router
+from app.api.demo import router as demo_router
 from app.api.diff import router as diff_router
 from app.api.export import router as export_router
 from app.api.feature_requests import router as feature_requests_router
@@ -102,6 +103,7 @@ def create_app() -> FastAPI:
     app.include_router(nutaflow_router)
     app.include_router(export_router)
     app.include_router(diff_router)
+    app.include_router(demo_router)
     app.include_router(feature_requests_router)
     app.include_router(watch_router)
 

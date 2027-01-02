@@ -813,3 +813,5 @@ i.added { background:var(--ok); } i.changed { background:var(--warn); } i.remove
 .auto-items i { flex:none; margin:5px 0 0; }
 .auto-tools { border-top:1px solid var(--border); padding-top:14px; }
 a.btn { text-decoration:none; }
+.demo-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-bottom: 20px; }
+.demo-note p { margin: 0; flex: 1 1 320px; }

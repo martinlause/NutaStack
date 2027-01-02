@@ -105,7 +105,7 @@ def _remove_empty_subsections(section: Section) -> None:
     section.blocks = compacted
 
 
-def readable_inventory(kind: str, snapshot: Snapshot, say) -> Table | None:
+def readable_inventory(kind: str, snapshot: Snapshot, say) -> Table:
     """Tables for the records that Prism delivers as nested data."""
     clusters = {c.uuid: c.name for c in snapshot.clusters}
     hosts = {h.uuid: h.name for c in snapshot.clusters for h in c.hosts}
@@ -162,7 +162,42 @@ def readable_inventory(kind: str, snapshot: Snapshot, say) -> Table | None:
              for p in snapshot.infrastructure_policies.recovery_plans or []],
             [1.5, 1.4, 1.4, 0.6],
         )
-    return None
+    names = {
+        **clusters, **hosts, **{c.uuid: f"{c.key}: {c.value}" for c in snapshot.categories},
+        **{n.uuid: n.name for c in snapshot.clusters for h in c.hosts for n in h.physical_nics or [] if n.uuid},
+    }
+
+    def named(*lists) -> str:
+        """Prism names other records by their id, as plain text or as {"extId": …}."""
+        found = [str(x.get("extId") or x.get("uuid") or "") if isinstance(x, dict) else str(x) for refs in lists for x in refs or []]
+        return join_or_dash([names.get(x, x) for x in found if x])
+
+    if kind == "Uplink-Bonds und LACP":
+        def lacp(state) -> str:
+            if isinstance(state, dict):
+                state = ", ".join(f"{k}: {v}" for k, v in state.items() if isinstance(v, (str, int)))
+            return str(state) if state not in (None, "", []) else "–"
+
+        return Table(
+            [cluster, "Host", "Bond", "NICs", say("Art", "Type", "Tipo"), "LACP"],
+            [[named([b.cluster_uuid]), named([b.host_uuid]), b.name or b.uuid, named(b.host_nic_uuids), b.bond_type or "–", lacp(b.lacp_status)]
+             for b in snapshot.networking.uplink_bonds or []],
+            [1.4, 1.5, 0.9, 1, 1.3, 0.9],
+        )
+    policies = snapshot.infrastructure_policies
+    description = say("Beschreibung", "Description", "Descripción")
+    if kind == "VM-Host-Affinity":
+        return Table(
+            ["Policy", say("VMs mit", "VMs with", "VM con"), say("Laufen auf", "Run on", "Se ejecutan en"), description],
+            [[p.name, named(p.vm_categories), named(p.host_categories, p.host_references, p.cluster_references), p.description or "–"]
+             for p in policies.vm_host_affinity or []],
+            [1.4, 1.2, 1.3, 2],
+        )
+    return Table(
+        ["Policy", say("Getrennte VMs", "VMs kept apart", "VM separadas"), description],
+        [[p.name, named(p.vm_categories), p.description or "–"] for p in policies.vm_anti_affinity or []],
+        [1.4, 1.4, 2.4],
+    )
 
 
 SERVICE_SECTIONS = ("entscheidungen", "sicherheit", "kubernetes", "datenbanken", "volumes", "objects")
@@ -1732,58 +1767,19 @@ def build_report(
         if not rows:
             continue
         discovery_sections.add(section_id)
-        readable = readable_inventory(german, snapshot, say)
-        if readable:
-            by_id[section_id].blocks += [
-                Heading(say(*{
-                    "Virtual-Switch-Uplinks je Host": (german, english, "Enlaces del switch virtual por host"),
-                    "AHV-Hochverfügbarkeit": (german, english, "Alta disponibilidad de AHV"),
-                    "Protection Policies": (german, english, "Políticas de protección"),
-                    "Recovery Plans": (german, english, "Planes de recuperación"),
-                }[german])),
-                readable,
-            ]
-            continue
-        labels = ("name", "cluster", "host", "virtual_switch")
-        by_id[section_id].blocks.extend(
-            [
-                Heading(
-                    tr(
-                        options.language,
-                        german,
-                        english,
-                        {
-                            "Virtual-Switch-Uplinks je Host": "Enlaces del switch virtual por host",
-                            "Uplink-Bonds und LACP": "Agrupaciones de enlaces y LACP",
-                            "AHV-Hochverfügbarkeit": "Alta disponibilidad de AHV",
-                            "VM-Host-Affinity": "Afinidad entre VM y host",
-                            "VM-VM-Anti-Affinity": "Anti-afinidad entre VM",
-                            "Protection Policies": "Políticas de protección",
-                            "Recovery Plans": "Planes de recuperación",
-                        }.get(german, english),
-                    )
-                ),
-                Table(
-                    [
-                        tr(options.language, "Eintrag", "Entry", "Registro"),
-                        tr(options.language, "Prism-Daten", "Prism data", "Datos de Prism"),
-                    ],
-                    [
-                        [
-                            " / ".join(str(row[key]) for key in labels if row.get(key))
-                            or value(row.get("uuid")),
-                            " · ".join(
-                                f"{key.replace('_', ' ').capitalize()} = {item}"
-                                for key, item in row.items()
-                                if key not in labels and item != ""
-                            ),
-                        ]
-                        for row in rows
-                    ],
-                    [1, 4],
-                ),
-            ]
-        )
+        by_id[section_id].blocks += [
+            Heading(say(german, english, {
+                "Virtual-Switch-Uplinks je Host": "Enlaces del switch virtual por host",
+                "Uplink-Bonds und LACP": "Agrupaciones de enlaces y LACP",
+                "AHV-Hochverfügbarkeit": "Alta disponibilidad de AHV",
+                "VM-Host-Affinity": "Afinidad entre VM y host",
+                "VM-VM-Anti-Affinity": "Anti-afinidad entre VM",
+                "Protection Policies": "Políticas de protección",
+                "Recovery Plans": "Planes de recuperación",
+            }[german])),
+            readable_inventory(german, snapshot, say),
+        ]
+
     def illustrate(section_id: str, found, explain: str = "") -> None:
         blocks = pictures(found, explain)
         if blocks and section_id in by_id:
@@ -1910,7 +1906,8 @@ def build_report(
     selected = set(options.included_sections or profile_sections.get(options.profile, set()))
     if options.profile == "complete" and options.included_sections is None:
         selected = {section.id for section in sections}
-    selected.update({"zusammenfassung", "umgebung", "hinweise"})
+    # Texts that somebody wrote for this document are no choice of chapters. They always belong to it.
+    selected.update({"zusammenfassung", "umgebung", "hinweise"}, (s.id for s in sections if s.id.startswith("text-")))
     sections = [section for section in sections if section.id in selected]
 
     if options.profile != "complete":

@@ -3,7 +3,8 @@ from io import BytesIO
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
-from nutadoc_demo import base, snap, vmware, vmware_base
+from app.demo.nutanix import base, snap
+from app.demo.vmware import vmware, vmware_base
 from app.models.report import ReportOptions
 from app.renderers import render_html, render_pdf, render_summary, render_word
 from app.renderers.art import objects, plans
@@ -71,3 +72,37 @@ for wrong in ("data:image/svg+xml;base64,PHN2Zy8+", "%%%", base64.b64encode(b"x"
         continue
     raise AssertionError("bad logo accepted")
 print("Handover and logo OK")
+
+# The example in the program: every chapter has content, and no date is left behind.
+import re
+from datetime import date
+
+from fastapi.testclient import TestClient
+
+from app.demo import load
+from app.main import app
+
+SECTIONS = {
+    "nutanix": {name for name in re.findall(r'^  \["([a-z-]+)"', open("nutadoc/app/static/app.js", encoding="utf-8").read().split("NUTANIX_SECTION_OPTIONS = [")[1].split("\n];")[0], re.M)},
+    "vmware": set(),
+}
+with TestClient(app) as client:
+    for platform, wanted in SECTIONS.items():
+        answer = client.get(f"/api/demo/{platform}")
+        assert answer.status_code == 200, answer.text
+        body = answer.json()
+        sent = {"snapshot": body["snapshot"], "baseline": body["baseline"], "options": {"included_sections": ["lizenzen"]}}
+        page = client.post("/api/export/html", json=sent)
+        assert page.status_code == 200, page.text[:300]
+        assert "sind erfunden" in page.text, "own texts belong to the document whatever chapters were chosen"
+        present = {s.id for s in build_sections(load(platform)[0], baseline=load(platform)[1], options=ReportOptions())}
+        assert wanted <= present, wanted - present
+        for name in ("free_text_blocks", "collection_runs", "licenses", "vms", "clusters"):
+            assert body["snapshot"][name], (platform, name)
+    assert client.get("/api/demo/other").status_code == 422
+later, before = load("nutanix", date(2029, 6, 1))
+assert later.metadata.created_at.date() == date(2029, 6, 1) and before.metadata.created_at < later.metadata.created_at
+assert later.metadata.action_tracking and not later.collection_errors
+empty = [name for name in type(later).model_fields if not getattr(later, name)]
+assert empty == ["audit", "collection_errors"], empty
+print("Demo document OK")

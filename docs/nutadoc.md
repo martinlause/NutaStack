@@ -17,6 +17,12 @@ Every query goes to API v4 first. If it does not answer (not available, refused,
 
 The report names the API version that answered. NDB has its own server, its own login and its own API.
 
+## Demo document
+
+"Demo document" opens a complete example: a fictitious customer with three Nutanix clusters, or a VMware environment.
+Every chapter has data, and the changes of the last three months are included. All names and addresses are invented,
+and the dates move along with today. The data is in `nutadoc/app/demo/`; the checks use the same data.
+
 ## Document automatically
 
 Collect once, then create a schedule below the finished document. NutaDoc collects every night or every week, compares with the state before, and keeps the document ready with your texts.
