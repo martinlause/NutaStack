@@ -17,7 +17,14 @@ const bend = a => Math.atan2(Math.sin(a),Math.cos(a))
 const smooth = v => { v = clamp(v,0,1); return v*v*(3-2*v) }
 const pick = list => list[Math.floor(Math.random()*list.length)]
 const AMBER = '#ffb45a', RED = '#ff4d3d', GREEN = '#58e88a', TEAL = '#6fe4ff'
-const FALLS = 3, DRINKS = 3, BAG = 18
+const DRINKS = 3, BAG = 18
+// How hard the daemons are: share of their damage, how many of them, how many strike at the same time, seconds without harm
+// after a blow, falls until a floor is lost, whether life comes back after a while, whether the last coffee saves the knight
+const MODES = {
+  normal:{name:['Normal','Normal'],harm:.42,pack:.75,strikers:2,safe:.45,falls:5,above:0,mends:true,saves:true,points:1},
+  hard:{name:['Schwer','Hard'],harm:1,pack:1,strikers:9,safe:.18,falls:3,above:1,mends:false,saves:false,points:1.5}
+}
+const MODE_KEY = 'nutaflow_daemon_mode'
 // What a foe is made of: life, damage, speed, reach, seconds between two blows, experience
 const KINDS = {
   bug:{life:15,harm:5,speed:4.3,reach:1.1,rest:1.1,xp:6,wide:.42,blood:'#ff3d6e',name:['Bug','Bug']},
@@ -100,6 +107,8 @@ export function createCrypt(page){
   const foes = [], services = [], shots = [], walls = [], things = [], omens = [], words = [], bolts = [], flares = []
   const hero = {...loadHero(),x:0,z:0,h:0,life:100,mana:100,phase:0,stride:0,hit:0,blow:0,combo:0,struck:false,hurt:0,fall:0,cast:0,gone:0,seed:1,dash:0,dx:0,dz:0,safe:0,cool:{wall:0,slam:0,bolt:0,reset:0,dash:0},drinks:DRINKS,target:null,goal:null,offer:null,glint:[.45,.95,1,0]}
   let power = powersOf(hero)
+  let mode = 'normal'
+  try { if(MODES[localStorage.getItem(MODE_KEY)]) mode = localStorage.getItem(MODE_KEY) } catch { /* Storage can be disabled. */ }
   const keys = new Set(), mouse = {x:0,y:0,wx:0,wz:0,down:false,shift:false,over:null,inside:false}
   const view = {x:0,z:0,far:24,zoom:1,shake:0,turn:0}
   function enterDepth(d){
@@ -150,7 +159,7 @@ export function createCrypt(page){
     for(const k of Object.keys(hero.cool)) hero.cool[k] = 0
     power = powersOf(hero); hero.life = power.most; hero.mana = power.well
     // A weak knight on a deep floor meets weaker daemons, so every floor can be tried at once.
-    mission = {depth:d,tier:Math.min(d.level,hero.level+1),codex,phase:'intro',clock:0,at:0,rooms:codex.map((c,i)=>({i,codex:c,mode:'idle',clock:0,waves:[],queue:[],next:0,left:0})),score:0,right:0,wrong:0,leaks:0,kills:0,falls:0,streak:0,best:0,elapsed:0,paused:false,loot:[],log:[],told:new Set(),boss:null}
+    mission = {depth:d,rules:MODES[mode],tier:Math.min(d.level,hero.level+MODES[mode].above),codex,phase:'intro',clock:0,at:0,rooms:codex.map((c,i)=>({i,codex:c,mode:'idle',clock:0,waves:[],queue:[],next:0,left:0})),score:0,right:0,wrong:0,leaks:0,kills:0,falls:0,streak:0,best:0,elapsed:0,paused:false,loot:[],log:[],told:new Set(),boss:null}
     document.body.classList.add('mission')
     hud.querySelector('#cryptTitle h2').textContent = say(d.name)
     hud.querySelector('#cryptTitle p').textContent = t(`Ebene ${DEPTHS.indexOf(d)+1}`,`Floor ${DEPTHS.indexOf(d)+1}`)
@@ -173,7 +182,7 @@ export function createCrypt(page){
     // The gate closes behind the knight.
     if(i>0){ Object.assign(dungeon.gates[i-1],dungeon.gates[i-1].ends[1],{open:0,wanted:0}); sound.gate() }
     if(room.last){ callBoss(room); showCodex(); return }
-    const total = Math.round(d.pack*(1+i*.16)), names = d.foes.flatMap(([kind,n])=>Array(n).fill(kind))
+    const total = Math.round(d.pack*mission.rules.pack*(1+i*.16)), names = d.foes.flatMap(([kind,n])=>Array(n).fill(kind))
     const pack = Array.from({length:total},()=>pick(names))
     // Somebody large costs as much as three small ones.
     for(let k=0,big=0;k<pack.length;k++) if(pack[k]==='brute'||pack[k]==='daemon'){ if(++big>1+Math.floor(i/2)) pack[k] = names[0]; else pack.splice(k+1,2) }
@@ -209,7 +218,7 @@ export function createCrypt(page){
   }
   function foe(kind,x,z,more={}){
     const k = KINDS[kind], lift = 1+.5*(mission.tier-1)
-    const f = {kind,k,x,z,h:Math.random()*6.28,life:k.life*lift,harm:k.harm*1.7*(1+.45*(mission.tier-1)),size:.94+Math.random()*.14,phase:Math.random()*6,stride:0,hit:0,blow:0,struck:true,hurt:0,fall:0,gone:1,cast:0,seed:Math.random()*6,wait:.5+Math.random(),rise:1,stun:0,burn:0,vx:0,vz:0,dead:0,glint:[1,.45,.95,0],elite:false,boss:null,...more}
+    const f = {kind,k,x,z,h:Math.random()*6.28,life:k.life*lift,harm:k.harm*1.7*(1+.45*(mission.tier-1))*mission.rules.harm,size:.94+Math.random()*.14,phase:Math.random()*6,stride:0,hit:0,blow:0,struck:true,hurt:0,fall:0,gone:1,cast:0,seed:Math.random()*6,wait:.5+Math.random(),rise:1,stun:0,burn:0,vx:0,vz:0,dead:0,glint:[1,.45,.95,0],elite:false,boss:null,...more}
     if(f.life===k.life*lift&&f.size>1.3&&!f.boss) f.life *= 1.6
     f.most = f.life
     foes.push(f)
@@ -311,25 +320,28 @@ export function createCrypt(page){
   function hurtHero(n,from,pure){
     if(mission.phase!=='play'||hero.fall>0||!pure&&(hero.safe>0||hero.dash>0)) return
     if(!pure) n *= (1-power.guard/100)*(power.legends.has('trust')?.75:1)
-    hero.life -= n; hero.hurt = 1; hero.safe = .18
+    // Whoever has fallen before meets weaker blows.
+    if(mission.rules.mends) n *= .85**mission.falls
+    hero.life -= n; hero.hurt = 1; hero.safe = mission.rules.safe; hero.calm = 0
     grade.uniforms.pain.value = Math.min(1,grade.uniforms.pain.value+.18+n/power.most*1.6)
     write(hero.x,hero.z,`−${Math.max(1,Math.round(n))}`,'#ff8a7a',18,2.3)
     feel(.12+n/power.most); sound.hurt()
     if(hero.life<power.most*.3&&!mission.told.has('low')){ mission.told.add('low'); radio(say(TALK.low),5) }
+    if(hero.life<=0&&mission.rules.saves&&hero.drinks){ hero.life = 1; hero.safe = 1.2; drink(); write(hero.x,hero.z,t('Notfall-Kaffee','Emergency coffee'),'#e8c49a',20,2.9) }
     if(hero.life<=0) fallDown()
   }
   function fallDown(){
     hero.life = 0; hero.fall = .01; hero.target = hero.goal = null
     mission.falls++; mission.phase = 'down'; mission.clock = 0
     sound.lose()
-    toast(t('Verbindung verloren','Connection lost'),RED,mission.falls<FALLS?t('Die Sitzung wird wiederhergestellt …','Restoring the session …'):'')
+    toast(t('Verbindung verloren','Connection lost'),RED,mission.falls<mission.rules.falls?t('Die Sitzung wird wiederhergestellt …','Restoring the session …'):'')
   }
   function riseAgain(){
-    if(mission.falls>=FALLS){ finish('lost'); return }
+    if(mission.falls>=mission.rules.falls){ finish('lost'); return }
     const room = roomOf(mission.at), p = {x:room.x,z:room.z1-1.5}
     for(const f of foes) if(Math.hypot(f.x-p.x,f.z-p.z)<7){ const q = place(room,0); f.x = q.x; f.z = q.z }
     const free = dungeon.push(p.x,p.z,.6)
-    Object.assign(hero,{x:free.x,z:free.z,life:power.most,mana:power.well,fall:0,safe:2.5,hurt:0,hit:0,blow:0})
+    Object.assign(hero,{x:free.x,z:free.z,life:power.most,mana:power.well,drinks:Math.max(hero.drinks,mission.rules.saves?2:0),fall:0,safe:2.5,hurt:0,hit:0,blow:0})
     shots.length = 0
     mission.phase = 'play'; mission.score = Math.max(0,mission.score-100)
     cast.reset(true); showScore()
@@ -464,14 +476,19 @@ export function createCrypt(page){
     hero.hurt = Math.max(0,hero.hurt-dt*4); hero.safe = Math.max(0,hero.safe-dt); hero.cast = Math.max(0,hero.cast-dt*3.2)
     if(mission.phase==='down'){ hero.fall = Math.min(1,hero.fall+dt*2.4); return }
     hero.mana = Math.min(power.well,hero.mana+dt*(5.5+power.well*.02))
-    if(hero.life<power.most&&state()?.mode==='done') heal(dt*power.most*.05)
+    hero.calm = (hero.calm||0)+dt
+    if(hero.life<power.most&&(state()?.mode==='done'||mission.rules.mends&&hero.calm>3)) heal(dt*power.most*.05)
     if(hero.target&&(hero.target.dead||!foes.includes(hero.target)&&!services.includes(hero.target)||hero.target.mode==='flee')) hero.target = null
     let [mx,mz] = steer(), walk = 0
     if(mx||mz){ hero.goal = null; if(!mouse.down) hero.target = null }
     // Holding the button walks along with the pointer.
     if(mouse.down&&!hero.target&&!mouse.shift&&hero.hit<=0&&!(mx||mz)) hero.goal = {x:mouse.wx,z:mouse.wz}
+    // Who stands still strikes back at once.
+    if(!hero.target&&!hero.goal&&!(mx||mz)&&!mouse.down&&hero.hit<=0){ hero.target = foes.filter(f=>!f.dead&&f.rise<.5&&Math.hypot(f.x-hero.x,f.z-hero.z)-f.k.wide*f.size<1.75).sort((a,b)=>Math.hypot(a.x-hero.x,a.z-hero.z)-Math.hypot(b.x-hero.x,b.z-hero.z))[0]||null; hero.auto = hero.target }
+    // … but runs after nobody.
+    if(hero.auto&&hero.auto===hero.target&&Math.hypot(hero.auto.x-hero.x,hero.auto.z-hero.z)-hero.auto.k.wide*hero.auto.size>2) hero.target = null
     let want = null
-    if(mouse.down&&mouse.shift) want = Math.atan2(mouse.wx-hero.x,mouse.wz-hero.z)
+    if(mouse.down&&(mouse.shift||mx||mz)) want = Math.atan2(mouse.wx-hero.x,mouse.wz-hero.z)
     if(hero.target&&!(mx||mz)){
       const o = hero.target, d = Math.hypot(o.x-hero.x,o.z-hero.z)-(o.k?.wide??.4)*(o.size||1)
       if(d<1.75) want = Math.atan2(o.x-hero.x,o.z-hero.z)
@@ -507,6 +524,9 @@ export function createCrypt(page){
     if(r&&r.mode==='idle'&&i===mission.at+1&&state().mode==='done'){ const room = roomOf(i); if(hero.x>room.x0+1.4&&hero.x<room.x1-.4&&hero.z>room.z0+1.4&&hero.z<room.z1-.4) openRoom(i) }
   }
   function moveFoes(dt){
+    // Not everybody strikes at the same time.
+    let strikers = foes.filter(f=>!f.dead&&f.hit>0&&!f.struck).length
+    const may = f => { if(f.boss||strikers<mission.rules.strikers){ strikers++; return true } f.wait = .25+Math.random()*.3; return false }
     for(const f of [...foes]){
       f.hurt = Math.max(0,f.hurt-dt*4.5); f.cast = Math.max(0,f.cast-dt*2.4)
       if(f.dead){ f.dead += dt; f.fall = Math.min(1,f.dead*3); f.gone = clamp((f.dead-.45)*1.1,0,1); if(f.dead>1.5) foes.splice(foes.indexOf(f),1); continue }
@@ -535,8 +555,8 @@ export function createCrypt(page){
       if(f.kind==='imp'&&sees&&far<reach&&dungeon.sees(f.x,f.z,hero.x,hero.z,.1)){
         // Somebody with a staff keeps away.
         walk = far<5?-1:0
-        if(f.wait<=0){ f.hit = .001; f.struck = false; f.wait = f.k.rest*(.8+Math.random()*.5); f.cast = 1 }
-      }else if(far<reach*.86){ walk = 0; if(f.wait<=0&&mission.phase==='play'){ f.hit = .001; f.struck = false; f.wait = f.k.rest*(.8+Math.random()*.4); if(f.kind==='brute') omens.push({x:f.x+Math.sin(to)*1.7*f.size,z:f.z+Math.cos(to)*1.7*f.size,r:2*f.size,age:0,wait:.55,show:'mark',color:'#ff3a2a'}) } }
+        if(f.wait<=0&&may(f)){ f.hit = .001; f.struck = false; f.wait = f.k.rest*(.8+Math.random()*.5); f.cast = 1 }
+      }else if(far<reach*.86){ walk = 0; if(f.wait<=0&&mission.phase==='play'&&may(f)){ f.hit = .001; f.struck = false; f.wait = f.k.rest*(.8+Math.random()*.4); if(f.kind==='brute') omens.push({x:f.x+Math.sin(to)*1.7*f.size,z:f.z+Math.cos(to)*1.7*f.size,r:2*f.size,age:0,wait:.55,show:'mark',color:'#ff3a2a'}) } }
       if(walk){
         const way = dungeon.towards(f.x,f.z,hx,hz,Math.min(.8,f.k.wide*f.size)), wobble = f.kind==='bug'?Math.sin(glow.time.value*5+f.seed*7)*.5:0
         let vx = way.x*walk+way.z*wobble, vz = way.z*walk-way.x*wobble
@@ -1015,11 +1035,11 @@ export function createCrypt(page){
     if(!mission||mission.phase==='over') return
     mission.phase = 'over'; mission.reason = reason
     const d = mission.depth, done = reason==='won', all = mission.right+mission.wrong, share = all?mission.right/all:0
-    if(done){ mission.score += Math.max(0,FALLS-mission.falls)*150+Math.round(share*400); sound.win() }
+    if(done){ mission.score += Math.max(0,mission.rules.falls-mission.falls)*(450/mission.rules.falls)+Math.round(share*400); mission.score = Math.round(mission.score*mission.rules.points); sound.win() }
     else sound.lose()
     hero.life = Math.max(hero.life,1)
     saveHero(hero); keys.clear(); mouse.down = false; radio(''); openBag(false); offer(null); $('cryptBoss').hidden = true
-    const text = document.createDocumentFragment(), mark = share*.74+(1-mission.falls/FALLS)*.2+(mission.leaks?0:.06)
+    const text = document.createDocumentFragment(), mark = share*.74+(1-mission.falls/mission.rules.falls)*.2+(mission.leaks?0:.06)
     const rank = done?mark>=.95?'S':mark>=.84?'A':mark>=.68?'B':mark>=.5?'C':'D':'', stars = done?starsOf(mark):0
     if(done) line(text,'span',rank,'crypt-rank').dataset.rank = rank
     line(text,'p',t(`Ebene ${DEPTHS.indexOf(d)+1} · ${d.name[0]}`,`Floor ${DEPTHS.indexOf(d)+1} · ${d.name[1]}`),'crypt-floor')
@@ -1048,7 +1068,7 @@ export function createCrypt(page){
     if(mission) leave(true)
     document.body.classList.add('choosing')
     chooser.show('Dæmon',t('Unter dem Rechenzentrum liegt ein Verlies. Verhüllte Dienste wollen zum Altar: Wer im Codex steht, darf durch. Alle anderen sind Daemons.','A dungeon lies below the data centre. Cloaked services want to reach the altar: whoever is in the codex may pass. All others are daemons.'),
-      [...hero.level>1||Object.keys(hero.gear).length?[[t(`Neuer Wächter (jetzt Stufe ${hero.level})`,`New warden (now level ${hero.level})`),newHero]]:[],[t('Zurück zum Rundgang','Back to the walkthrough'),()=>page.leaveCrypt()]])
+      [[t(`Schwierigkeit: ${MODES[mode].name[0]}`,`Difficulty: ${MODES[mode].name[1]}`),()=>{ mode = mode==='normal'?'hard':'normal'; try { localStorage.setItem(MODE_KEY,mode) } catch { /* Storage can be disabled. */ } chooseDepth() }],...hero.level>1||Object.keys(hero.gear).length?[[t(`Neuer Wächter (jetzt Stufe ${hero.level})`,`New warden (now level ${hero.level})`),newHero]]:[],[t('Zurück zum Rundgang','Back to the walkthrough'),()=>page.leaveCrypt()]])
   }
   function newHero(){
     const text = document.createDocumentFragment()
@@ -1099,6 +1119,12 @@ export function createCrypt(page){
       const onTag = !o.k&&Math.abs(mouse.x-x)<44&&Math.abs(mouse.y-tagY)<14
       if((d<1||onTag)&&(onTag?.2:d)<near){ near = onTag?.2:d; best = o }
     }
+    // A click right beside an enemy means the enemy.
+    return best||nearby(mouse.wx,mouse.wz)
+  }
+  function nearby(x,z){
+    let best = null, near = 1.5
+    for(const f of foes) if(!f.dead&&f.rise<=.5){ const d = Math.hypot(f.x-x,f.z-z)-f.k.wide*f.size; if(d<near){ near = d; best = f } }
     return best
   }
   surface.onpointermove = e => { mouse.inside = true; point(e) }
@@ -1111,9 +1137,9 @@ export function createCrypt(page){
     if(e.button===2){ cast.wall(); return }
     if(e.button!==0) return
     surface.setPointerCapture(e.pointerId)
-    mouse.down = true; hero.target = mouse.over; hero.goal = hero.target||mouse.shift?null:{x:mouse.wx,z:mouse.wz}
+    mouse.down = true; hero.auto = null; hero.target = mouse.over; hero.goal = hero.target||mouse.shift?null:{x:mouse.wx,z:mouse.wz}
   }
-  surface.onpointerup = surface.onpointercancel = e => { if(e.button===0||e.type==='pointercancel'){ mouse.down = false; if(hero.target&&services.includes(hero.target)) return; if(hero.target&&Math.hypot(hero.target.x-hero.x,hero.target.z-hero.z)<3.2&&hero.hit>0) hero.target = null } }
+  surface.onpointerup = surface.onpointercancel = e => { if(e.button===0||e.type==='pointercancel'){ mouse.down = false } }
   surface.oncontextmenu = e => e.preventDefault()
   surface.addEventListener('wheel',e=>{ e.preventDefault(); game.zoom(Math.exp(-clamp(e.deltaY*.0015,-.3,.3))) },{passive:false})
 
@@ -1124,8 +1150,8 @@ export function createCrypt(page){
   showSpells(); showCodex(); showScore()
   const game = {
     keys,angle:0,horizon:.44,current:null,lift:null,visited:()=>false,
-    scene,lens,hero,foes,services,walls,things,shots,mouse,view,chooser,cast,startMission,begin,pause,leave,chooseDepth,wear,finish,openRoom,gain,expose,
-    get mission(){return mission},get dungeon(){return dungeon},get power(){return power},get info(){return renderer.info},get depth(){return depth},
+    scene,lens,hero,foes,services,walls,things,shots,mouse,view,chooser,cast,nearby,startMission,begin,pause,leave,chooseDepth,wear,finish,openRoom,gain,expose,
+    get mode(){return mode},set mode(name){if(MODES[name]) mode = name},get mission(){return mission},get dungeon(){return dungeon},get power(){return power},get info(){return renderer.info},get depth(){return depth},
     stop(){ keys.clear(); mouse.down = false; last = 0; sound.quiet() },
     prepareRoute(){ page.classic.prepareRoute(); leave(true); readyNow = true },
     reset(){ view.zoom = 1 },

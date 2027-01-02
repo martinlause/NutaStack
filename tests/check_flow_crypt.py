@@ -176,6 +176,19 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     page.keyboard.press('Escape')
     expect(frame.locator('#cryptPanel')).to_be_hidden()
 
+    # Who stands still strikes back, a click beside an enemy means the enemy, and the last coffee saves the knight.
+    fight=scene.evaluate("""()=>{
+      const h=tour.hero,m=tour.mission,r=tour.dungeon.rooms[0]
+      const put=(x,z)=>{tour.foes.length=0;m.rooms[0].waves=[{at:m.rooms[0].clock,list:['zombie']}];go(1);const f=tour.foes[0];Object.assign(f,{x:h.x+x,z:h.z+z,rise:0,stun:99});return f}
+      Object.assign(h,{x:r.x,z:r.z+3,target:null,goal:null,hit:0,safe:0,drinks:1})
+      let f=put(1.3,0);go(.8);const back=f.life<f.most
+      f=put(6,0);const aimed=tour.nearby(f.x+1.2,f.z)===f&&!tour.nearby(f.x+4,f.z)
+      f=put(1,0);Object.assign(f,{stun:0,wait:0,life:1e6,most:1e6,harm:1e6});h.safe=0;for(let i=0;i<60&&h.drinks;i++)go(.1)
+      const saved=[h.life>0,m.phase,h.drinks];tour.foes.length=0;m.rooms[0].waves=[]
+      return [back,aimed,...saved]
+    }""")
+    assert fight==[True,True,True,'play',0], fight
+
     # A few pictures at full speed, with sound
     scene.evaluate("()=>{tour.frame=draw}")
     page.wait_for_timeout(1500)
@@ -192,6 +205,13 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     assert frame.locator('#cryptPanel li').count()>5
     # The knight and the stars stay in this browser.
     assert scene.evaluate("()=>JSON.parse(localStorage.getItem('nutaflow_daemon_hero')).level===tour.hero.level&&JSON.parse(localStorage.getItem('nutaflow_daemon')).crypt.stars>0")
+
+    # The difficulty can be changed on the page with the floors, and stays.
+    scene.evaluate("()=>tour.chooseDepth()")
+    frame.locator('#cryptHud .levels').get_by_role('button',name='Schwierigkeit: Normal').click()
+    expect(frame.locator('#cryptHud .levels').get_by_role('button',name='Schwierigkeit: Schwer')).to_be_visible()
+    assert scene.evaluate("()=>tour.mode==='hard'&&localStorage.getItem('nutaflow_daemon_mode')==='hard'")
+    frame.locator('#cryptHud .levels').get_by_role('button',name='Schwierigkeit: Schwer').click()
 
     # The next floors start and draw, the last boss loses his privileges when allowed services reach the altar.
     guard=scene.evaluate("""()=>{
