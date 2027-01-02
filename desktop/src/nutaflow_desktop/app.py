@@ -180,7 +180,7 @@ def create_app(
         if origin and origin not in {f"http://{host}", f"https://{host}"}:
             return Response("Forbidden origin", status_code=403)
         public = request.url.path in {"/healthz", "/desktop/session", "/", "/desktop.js", "/desktop.css", "/stack.css"}
-        protected_api = request.url.path.startswith(("/api/", "/nutaflow/api/", "/nutadoc/api/", "/nutapi/api/", "/nutallm/"))
+        protected_api = request.url.path.startswith(("/api/", "/nutaflow/api/", "/nutadoc/api/", "/nutapi/api/", "/nutacheck/api/", "/nutallm/"))
         document = request.headers.get("sec-fetch-dest") == "document" or (
             "text/html" in request.headers.get("accept", "") and request.method == "GET"
         )
@@ -232,6 +232,7 @@ def create_app(
     def add_navigation(html: str, current: str, request: Request) -> str:
         items = (
             ("home", "/", "NutaStack"),
+            ("nutacheck", "/nutacheck/", "NutaCheck"),
             ("nutaflow", "/nutaflow/", "NutaFlow"),
             ("nutadoc", "/nutadoc/", "NutaDoc"),
             ("nutapi", "/nutapi/", "NutAPI"),
@@ -645,6 +646,46 @@ def create_app(
             media_type="application/javascript",
             headers={"Cache-Control": "public, max-age=31536000, immutable"},
         )
+
+    @app.get("/nutacheck/", response_class=HTMLResponse)
+    async def nutacheck_index(request: Request) -> HTMLResponse:
+        html = (request.app.state.assets_path / "nutacheck.html").read_text(encoding="utf-8")
+        return HTMLResponse(add_navigation(html, "nutacheck"), headers={"Cache-Control": "no-store"})
+
+    @app.get("/nutacheck/{filename}")
+    async def nutacheck_asset(filename: str, request: Request) -> Response:
+        types = {"nutacheck.js": "application/javascript", "nutacheck.css": "text/css"}
+        if filename not in types:
+            raise HTTPException(404)
+        return Response((request.app.state.assets_path / filename).read_bytes(), media_type=types[filename],
+                        headers={"Cache-Control": "no-store"})
+
+    @app.get("/nutacheck/api/prefill")
+    async def nutacheck_prefill(request: Request) -> dict[str, Any]:
+        from nutaflow_desktop.nutacheck import prefill
+
+        key = read_workspace().get("project")
+        try:
+            project = request.app.state.project_store.get(key) if key else None
+        except KeyError:
+            project = None
+        return {"project": project["name"], **prefill(project["data"])} if project else {"project": None}
+
+    @app.post("/nutacheck/api/run")
+    async def nutacheck_run(request: Request) -> Response:
+        from starlette.concurrency import run_in_threadpool
+        from nutaflow_desktop.nutacheck import CheckInputError, run
+
+        raw = await request.body()
+        try:
+            body = json.loads(raw) if len(raw) <= 65536 else None
+            if not isinstance(body, dict):
+                raise CheckInputError("input")
+            return JSONResponse(await run_in_threadpool(run, body))
+        except CheckInputError as error:
+            return JSONResponse({"code": error.code, "value": error.value}, status_code=422)
+        except ValueError:
+            return JSONResponse({"code": "input", "value": ""}, status_code=422)
 
     @app.get("/nutapi/", response_class=HTMLResponse)
     async def nutapi_index(request: Request) -> HTMLResponse:

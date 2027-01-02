@@ -84,6 +84,7 @@ input, select, button { font: inherit; }
 html[data-stack-mode=dark] .tool-list { --suite-line: #1f2326; --suite-panel: #2a2f32; --suite-raised: #343a3e; background-image: repeating-linear-gradient(transparent 0 12px, #0e1011 12px 20px, transparent 20px 32px), repeating-linear-gradient(transparent 0 12px, #0e1011 12px 20px, transparent 20px 32px); }
 .tool-list > li { position: relative; display: flex; min-height: 64px; padding-block: 2px; transition: transform .22s cubic-bezier(.2, .8, .2, 1); }
 .tool-list.is-sorting { user-select: none; }
+[data-tool=check] { --tool: var(--wire-check); }
 [data-tool=flow] { --tool: var(--wire-flow); }
 [data-tool=doc] { --tool: var(--wire-doc); }
 [data-tool=api] { --tool: var(--wire-api); }
