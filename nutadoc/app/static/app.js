@@ -172,7 +172,8 @@ function nutadocApp() {
     wordTemplateBase64: null,
     wordTemplateName: "",
     includeTopology: true,
-    includeDetailedPhysicalTopology: false,
+    accentColor: "",
+    logoBase64: "",
     includeStorageDiagram: true,
     operationalRules: ["ha", "uplink", "capacity", "pc_backup", "recovery"],
     operationalMinUplinks: 2,
@@ -634,7 +635,7 @@ function nutadocApp() {
       // Keep markup, external resources and embedded metadata out of the copy.
       const template=document.createElement('template');
       template.innerHTML=this.reportPreview;
-      template.content.querySelectorAll('script,style,svg,iframe,object').forEach(x=>x.remove());
+      template.content.querySelectorAll('script,style,svg,iframe,object,[hidden]').forEach(x=>x.remove());
       const values=new Set();
       function scan(obj){
         if(!obj || typeof obj!=='object')return;
@@ -669,7 +670,8 @@ function nutadocApp() {
           word_layout: this.maskExport?"standard":this.wordLayout,
           included_sections: this.reportSections,
           include_topology: this.includeTopology,
-          include_detailed_physical_topology: this.includeDetailedPhysicalTopology,
+          accent_color: this.accentColor,
+          logo_base64: this.maskExport ? "" : this.logoBase64,
           include_storage_diagram: this.includeStorageDiagram,
           drift_ignored_fields: this.driftIgnoredFields.split(",").map(field => field.trim()).filter(Boolean),
           operational: {
@@ -896,6 +898,23 @@ function nutadocApp() {
       }
     },
 
+    async selectLogo(event) {
+      const file = event.target.files[0];
+      event.target.value = "";
+      if (!file) return;
+      if (file.size > 1000000) {
+        this.error = "Das Logo darf höchstens 1 MB groß sein.";
+        return;
+      }
+      this.logoBase64 = await new Promise((done, fail) => {
+        const reader = new FileReader();
+        reader.onload = () => done(reader.result);
+        reader.onerror = fail;
+        reader.readAsDataURL(file);
+      });
+      this.reportPreview = "";
+    },
+
     async exportAs(format) {
       const endpoints = {
         markdown: { url: "api/export/markdown", ext: "md" },
@@ -904,8 +923,9 @@ function nutadocApp() {
         pdf: { url: "api/export/pdf", ext: "pdf" },
         handover: { url: "api/export/handover", ext: "zip" },
         excel: { url: "api/export/excel", ext: "xlsx" },
-        physicalSvg: { url: "api/export/topology/physical.svg", ext: "svg" },
-        physicalPng: { url: "api/export/topology/physical.png", ext: "png" },
+        summary: { url: "api/export/summary", ext: "pdf" },
+        plans: { url: "api/export/plans.zip", ext: "zip" },
+        drawio: { url: "api/export/plans.drawio", ext: "drawio" },
       };
       const target = endpoints[format];
       this.error = null;

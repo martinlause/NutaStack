@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-import base64
-import io
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 
-from PIL import Image, ImageDraw
-
 from app.models.snapshot import Snapshot
-from app.nutaflow.diagram import _font, _label
-from app.renderers.report import Heading, ImageBlock, Paragraph, Table
+from app.renderers.art import charts
+from app.renderers.i18n import tr
+from app.renderers.report import Heading, ImageBlock, Paragraph, Table, pictures
 
 
 @dataclass(frozen=True)
@@ -75,28 +72,8 @@ def _records(snapshot: Snapshot) -> list[FlowRecord]:
     return rows
 
 
-def _image(title: str, lines: list[tuple[str, str, str]], *, footer: str) -> ImageBlock:
-    """Compact policy landscape with explicit labels; no implied traffic measurement."""
-    width, height = 1120, 150 + 100 * len(lines)
-    im = Image.new("RGB", (width, height), "#f5f6f8")
-    draw = ImageDraw.Draw(im)
-    draw.text((34, 22), title, font=_font(31, bold=True), fill="#203c56")
-    for index, (name, detail, accent) in enumerate(lines):
-        top = 75 + index * 100
-        draw.rounded_rectangle(
-            (30, top, width - 30, top + 85), radius=12, fill="#ffffff", outline="#cbd5e1", width=2
-        )
-        draw.rounded_rectangle((30, top, 42, top + 85), radius=5, fill=accent)
-        draw.text((62, top + 10), _label(name, 58), font=_font(25, bold=True), fill="#111827")
-        draw.text((62, top + 47), _label(detail, 88), font=_font(20), fill="#64748b")
-    draw.text((34, height - 42), footer, font=_font(19), fill="#64748b")
-    output = io.BytesIO()
-    im.save(output, format="PNG", optimize=True)
-    return ImageBlock(title, base64.b64encode(output.getvalue()).decode(), width, height)
-
-
 def flow_insights(
-    snapshot: Snapshot, baseline: Snapshot | None
+    snapshot: Snapshot, baseline: Snapshot | None, *, language: str = "de", accent: str = ""
 ) -> list[Heading | Paragraph | Table | ImageBlock]:
     records = _records(snapshot)
     policy_names = {(r.origin, r.policy, r.policy_type, r.state) for r in records}
@@ -115,24 +92,11 @@ def flow_insights(
             "Die Grafik zeigt Konfigurationen und Policy-Zustände, keine gemessenen Verbindungen."
         ),
     ]
-    for start in range(0, len(policy_rows), 8):
-        chunk = policy_rows[start : start + 8]
-        blocks.append(
-            _image(
-                f"Policy-Landschaft · {start + 1}–{start + len(chunk)}",
-                [
-                    (
-                        name,
-                        f"{origin} · {kind} · {state} · "
-                        f"{sum(r.policy == name and r.origin == origin for r in records)} Regeln",
-                        "#0f766e" if state.upper() == "ENFORCE" else "#b45309",
-                    )
-                    for origin, name, kind, state in chunk
-                ],
-                footer="ENFORCE = aktiv · MONITOR = beobachtend · Status gemäß Snapshot",
-            )
-        )
-
+    blocks += pictures(charts.rules(
+        tr(language, "Flow-Regeln als Strombild", "Flow rules as a stream", "Reglas Flow como corriente"),
+        [(r.source, r.target, r.service, r.action, r.state.upper() != "ENFORCE") for r in records],
+        language=language, accent=accent,
+    ))
     blocks += [Heading("Policy-Anwendung")]
     blocks.append(
         Table(
@@ -173,24 +137,6 @@ def flow_insights(
             )
         )
         flow_items = sorted(flows.items(), key=lambda item: (-len(item[1]), item[0]))
-        for start in range(0, len(flow_items), 6):
-            chunk = flow_items[start : start + 6]
-            blocks.append(
-                _image(
-                    f"Verbindungsübersicht · {start + 1}–{start + len(chunk)}",
-                    [
-                        (
-                            f"{source}  →  {target}",
-                            f"{len(items)} Regeln · {', '.join(sorted({r.policy for r in items}))}",
-                            "#b91c1c"
-                            if any(r.action.upper() == "DENY" for r in items)
-                            else "#0369a1",
-                        )
-                        for (source, target), items in chunk
-                    ],
-                    footer="Aggregierte Konfiguration · keine Aussage über beobachteten Traffic",
-                )
-            )
         blocks.append(
             Table(
                 ["Quelle", "Ziel", "Policies", "Regeln / Aktionen"],

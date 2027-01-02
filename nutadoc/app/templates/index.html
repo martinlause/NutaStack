@@ -462,9 +462,24 @@
               <p class="hint" x-show="wordLayout === 'custom' && wordTemplateName" x-text="wordTemplateName"></p>
               <button type="button" class="btn secondary" x-show="wordLayout === 'custom'" @click="downloadWordTemplate()">Word-Vorlage v1 herunterladen</button>
             </div>
+            <div>
+              <label for="accentColor">Farbe des Kunden</label>
+              <div class="actions">
+                <input id="accentColor" type="color" :value="accentColor || '#1f5fc4'" @input="accentColor = $event.target.value; reportPreview = ''" style="width:64px;height:40px;padding:3px">
+                <button type="button" class="btn secondary small" x-show="accentColor" @click="accentColor = ''; reportPreview = ''">Zurücksetzen</button>
+              </div>
+            </div>
+            <div>
+              <label for="brandLogo">Logo des Kunden</label>
+              <input id="brandLogo" type="file" accept="image/png,image/jpeg,image/webp" @change="selectLogo($event)">
+              <div class="actions" x-show="logoBase64">
+                <img :src="logoBase64" alt="Logo des Kunden" style="max-width:180px;max-height:56px;background:#fff;padding:6px;border-radius:6px">
+                <button type="button" class="btn secondary small" @click="logoBase64 = ''; reportPreview = ''">Entfernen</button>
+              </div>
+              <p class="hint">PNG, JPEG oder WebP bis 1 MB. Logo und Farbe gelten für Word, PDF und HTML. Maskierte Exporte enthalten kein Logo.</p>
+            </div>
             <p class="hint">Zusammenfassung, Umgebung und Erfassungsstand sind immer enthalten. Kapitel ohne Daten werden automatisch ausgelassen.</p>
             <label x-show="!isVmware()"><input type="checkbox" x-model="includeTopology" @change="reportPreview = ''"> Topologiediagramme im Bericht</label>
-            <label x-show="!isVmware() && includeTopology"><input type="checkbox" x-model="includeDetailedPhysicalTopology" @change="reportPreview = ''"> Detaillierte NIC-Verbindungsliste als Grafik</label>
             <label x-show="!isVmware() && includeTopology"><input type="checkbox" x-model="includeStorageDiagram" @change="reportPreview = ''"> Storage-Übersicht als Grafik</label>
             <details>
               <summary>Kapitel auswählen</summary>
@@ -534,8 +549,9 @@
               <button type="button" class="btn" @click="$refs.presentation.close()">Schließen</button>
             </dialog>
             <button type="button" class="btn" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('handover')">Customer Handover (.zip)</button>
-            <button class="btn secondary" x-show="platform === 'nutanix'" :disabled="exporting" @click="exportAs('physicalSvg')">Netztopologie (.svg)</button>
-            <button class="btn secondary" x-show="platform === 'nutanix'" :disabled="exporting" @click="exportAs('physicalPng')">Netztopologie (.png)</button>
+            <button type="button" class="btn secondary" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('summary')">Lagebericht, eine Seite (.pdf)</button>
+            <button type="button" class="btn secondary" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('drawio')">Pläne für draw.io (.drawio)</button>
+            <button type="button" class="btn secondary" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('plans')">Alle Bilder als SVG (.zip)</button>
           </div>
           <section class="suite-inventory" aria-label="NutaView">
             <button type="button" class="btn secondary" :disabled="exporting || nutaflowBusy || baselineBusy" @click="exportAs('excel')">NutaView AHV / vSphere (.xlsx)</button>
@@ -592,7 +608,7 @@
         <p style="overflow-wrap:anywhere" x-text="residuals().join(' · ') || 'Keine erkannten Resttreffer. Bitte trotzdem prüfen.'"></p>
         <label><input type="checkbox" :checked="!!reviewedCopy && reviewedCopy===previewInput" @change="reviewedCopy=$event.target.checked?previewInput:''"> Vorschau und Resttreffer geprüft</label>
       </div>
-      <iframe class="document-preview" title="As Built Dokumentvorschau" sandbox="" :srcdoc="reportPreview"></iframe>
+      <iframe class="document-preview" title="As Built Dokumentvorschau" sandbox="allow-scripts" :srcdoc="reportPreview"></iframe>
     </div>
     <div class="card" x-show="step === 'review' && snapshot && reviewTab === 'rules'">
       <h2>Firewall und Mikrosegmentierung übernehmen</h2>

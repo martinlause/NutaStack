@@ -12,10 +12,10 @@ from pydantic import BaseModel, Field
 
 from app.models.any_snapshot import AnySnapshot
 from app.models.report import ReportLanguage, ReportOptions
-from app.renderers import render_excel, render_html, render_markdown, render_pdf, render_word
+from app.renderers import render_excel, render_html, render_markdown, render_pdf, render_summary, render_word
 from app.renderers.enhancements import action_items
 from app.renderers.insights import findings
-from app.renderers.physical_topology import physical_topology_svg, render_physical_topology
+from app.renderers.art import plans
 from app.renderers.word import render_word_style_template
 
 router = APIRouter(prefix="/api/export", tags=["export"])
@@ -37,7 +37,8 @@ def _unpack(
         if body.options.masked:
             from app.renderers.workspace import masked_copies
             snapshot, baseline = masked_copies(body.snapshot, body.baseline, extra=body.options.extra_masks)
-            return snapshot, baseline, body.options
+            # The logo names the customer as clearly as the text does.
+            return snapshot, baseline, body.options.model_copy(update={"logo_base64": ""})
         return body.snapshot, body.baseline, body.options
     return body, None, ReportOptions()
 
@@ -137,32 +138,31 @@ async def export_excel(body: AnySnapshot | ExportRequest) -> Response:
     return Response(content=content, media_type=_EXCEL_MEDIA_TYPE, headers=headers)
 
 
-@router.post("/topology/physical.svg")
-async def export_physical_topology_svg(body: AnySnapshot | ExportRequest) -> Response:
-    snapshot, _baseline, options = _unpack(body)
-    if getattr(snapshot, "platform", None) == "vmware":
-        raise HTTPException(status_code=404, detail="Keine physische Topologie erfasst.")
-    content = physical_topology_svg(snapshot, language=options.language)
+@router.post("/summary")
+async def export_summary(body: AnySnapshot | ExportRequest) -> Response:
+    snapshot, baseline, options = _unpack(body)
+    content = render_summary(snapshot, baseline=baseline, options=options)
+    headers = {"Content-Disposition": f'attachment; filename="{_filename(snapshot, "pdf")}"'}
+    return Response(content=content, media_type="application/pdf", headers=headers)
+
+
+@router.post("/plans.zip")
+async def export_plans(body: AnySnapshot | ExportRequest) -> Response:
+    """Every picture of the report as SVG, plus the plans for draw.io."""
+    snapshot, baseline, options = _unpack(body)
+    content = plans.archive(plans.collect(snapshot, baseline=baseline, options=options))
+    headers = {"Content-Disposition": f'attachment; filename="{_filename(snapshot, "zip")}"'}
+    return Response(content=content, media_type="application/zip", headers=headers)
+
+
+@router.post("/plans.drawio")
+async def export_drawio(body: AnySnapshot | ExportRequest) -> Response:
+    snapshot, baseline, options = _unpack(body)
+    content = plans.drawio(plans.collect(snapshot, baseline=baseline, options=options))
     if content is None:
-        raise HTTPException(status_code=404, detail="Keine physische Topologie erfasst.")
-    headers = {"Content-Disposition": f'attachment; filename="{_filename(snapshot, "svg")}"'}
-    return Response(content=content, media_type="image/svg+xml", headers=headers)
-
-
-@router.post("/topology/physical.png")
-async def export_physical_topology_png(body: AnySnapshot | ExportRequest) -> Response:
-    import base64
-
-    snapshot, _baseline, options = _unpack(body)
-    if getattr(snapshot, "platform", None) == "vmware":
-        raise HTTPException(status_code=404, detail="Keine physische Topologie erfasst.")
-    diagram = render_physical_topology(snapshot, language=options.language)
-    if diagram is None:
-        raise HTTPException(status_code=404, detail="Keine physische Topologie erfasst.")
-    headers = {"Content-Disposition": f'attachment; filename="{_filename(snapshot, "png")}"'}
-    return Response(
-        content=base64.b64decode(diagram.png_base64), media_type="image/png", headers=headers
-    )
+        raise HTTPException(status_code=404, detail="Der Snapshot enthält keine Daten für einen Plan.")
+    headers = {"Content-Disposition": f'attachment; filename="{_filename(snapshot, "drawio")}"'}
+    return Response(content=content, media_type="application/vnd.jgraph.mxfile", headers=headers)
 
 
 @router.post("/handover")

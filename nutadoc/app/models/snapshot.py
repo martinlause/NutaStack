@@ -774,6 +774,7 @@ class NutaFlowRackDevice(BaseModel):
     rack: str = ""
     start: str = ""
     height: str = ""
+    nodes: list[str] = Field(default_factory=list)  # hosts inside a shared chassis
 
 
 class NutaFlowRackCable(BaseModel):

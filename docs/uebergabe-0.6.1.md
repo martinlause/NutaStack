@@ -46,7 +46,7 @@ python tests/check_updates.py
 python -m unittest discover -s tests -p 'test*.py'
 python tests/check_workspace.py
 python tests/check_xmas_inventory.py   # braucht pdftotext
-python tests/check_schematics.py
+PYTHONPATH=nutadoc:tests python tests/check_nutadoc_art.py
 python -m container.check
 node tests/check_language_catalog.mjs
 node tests/check_matrix_locales.mjs

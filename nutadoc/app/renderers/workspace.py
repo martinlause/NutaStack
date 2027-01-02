@@ -50,13 +50,30 @@ def change_groups(before, after, ignored):
     return diff, [{"name": name, "items": items} for name, items in sorted(groups.items())]
 
 
+def readable(field, value):
+    """Bytes as TiB, presence as a tick and lists without their Python form."""
+    if value is None:
+        return "—"
+    if field in {"added", "removed"}:
+        return "✓" if value else "—"
+    if isinstance(value, bool):
+        return "ja" if value else "nein"
+    if field.endswith("_bytes") and isinstance(value, int | float):
+        from app.renderers.common import bytes_to_gib
+
+        return bytes_to_gib(value)
+    if isinstance(value, list) and all(isinstance(x, str) for x in value):
+        return ", ".join(value) or "—"
+    return str(value)
+
+
 def selected_rows(groups, excluded):
     skip = {tuple(key) for key in excluded}
     for group in groups:
         for item in group["items"]:
             if tuple(item["id"]) not in skip:
                 yield [group["name"] + " · " + item["label"], item["field"],
-                       *["—" if item[k] is None else str(item[k]) for k in ("before","after")]]
+                       *[readable(item["field"], item[k]) for k in ("before", "after")]]
 
 
 ADDRESS = re.compile(r"(?<![\w:])(?:[a-fA-F0-9]{0,4}:){2,7}[a-fA-F0-9]{0,4}(?![\w:])|(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?!\d)")

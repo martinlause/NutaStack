@@ -189,19 +189,11 @@ def action_plan(snapshot: Snapshot, checks: list[list[str]]) -> Section:
     if items:
         blocks.append(
             Table(
-                ["ID", "Priorität", "Bereich", "Befund", "Empfohlene Maßnahme"],
-                [[item["id"], item["priority"], item["area"], item["finding"],
-                  item["recommendation"]]
+                ["ID", "Priorität", "Bereich", "Befund", "Empfohlene Maßnahme", "Verantwortlich", "Status"],
+                [[item["id"], item["priority"], item["area"], item["finding"], item["recommendation"],
+                  item["owner"] or "Nicht zugewiesen", item["status"]]
                  for item in items],
-                [0.8, 0.6, 1.1, 2.1, 2.2],
-            )
-        )
-        blocks.append(
-            Table(
-                ["ID", "Verantwortlich", "Status"],
-                [[item["id"], item["owner"] or "Nicht zugewiesen", item["status"]]
-                 for item in items],
-                [0.8, 2.2, 1],
+                [1.15, 0.65, 1.05, 1.9, 2, 1.05, 0.65],
             )
         )
     else:

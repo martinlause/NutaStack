@@ -33,8 +33,10 @@ class ReportOptions(BaseModel):
     language: ReportLanguage = "de"
     included_sections: list[str] | None = Field(default=None, max_length=40)
     include_topology: bool = True
-    include_detailed_physical_topology: bool = False
     include_storage_diagram: bool = True
+    # Brand of the customer. Empty values keep the NutaDoc look.
+    accent_color: str = Field(default="", pattern=r"^(#[0-9a-fA-F]{6})?$")
+    logo_base64: str = Field(default="", max_length=1_400_000)
     word_layout: Literal["standard", "compact", "custom"] = "standard"
     operational: OperationalOptions = Field(default_factory=OperationalOptions)
     drift_ignored_fields: list[str] = Field(default_factory=list, max_length=40)

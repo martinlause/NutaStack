@@ -282,6 +282,6 @@ def software_rows(components: list[SoftwareComponent], snapshot: Snapshot) -> li
         )
         groups[key].append(names.get(c.location_uuid or "", c.location_uuid or "Unbekannt"))
     return [
-        [*key[:4], f"{len(locations)}: " + ", ".join(sorted(set(locations))), key[4]]
+        [*key[:4], " / ".join(filter(None, [str(len(locations)), ", ".join(sorted(set(locations) - {"Unbekannt"}))])), key[4]]
         for key, locations in sorted(groups.items())
     ]

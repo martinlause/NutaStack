@@ -15,12 +15,13 @@ from app.hardware import ordered_inventory
 
 from collections import Counter, defaultdict
 
-from app.diff.vmware_compare import compare_vmware_snapshots
 from app.models.report import ReportOptions
 from app.models.vmware_snapshot import VmwareSnapshot, VmwareVm
 from app.renderers.common import group_chapters
 from app.renderers.i18n import tr, translate_status
-from app.renderers.report import Heading, Paragraph, Section, Table
+from app.renderers.art import charts, scenes
+from app.renderers.art import vmware as plans
+from app.renderers.report import ArtBlock, Heading, Paragraph, Section, Table, condense, pictures
 from app.renderers.vmware_report_ext import extended_findings, extended_sections
 
 _GIB = 1024**3
@@ -61,8 +62,18 @@ def _dash(v: object) -> str:
     return "–" if v is None or v == "" else str(v)
 
 
+def _power(language: str, value: str | None) -> str:
+    return {
+        "POWERED_ON": tr(language, "läuft", "running", "activa"), "POWERED_OFF": tr(language, "aus", "off", "apagada"),
+        "SUSPENDED": tr(language, "angehalten", "suspended", "suspendida"), "STANDBY": "Standby",
+        "RUNNING": tr(language, "läuft", "running", "activa"), "NOT_RUNNING": tr(language, "aus", "off", "apagada"),
+        "CONNECTED": tr(language, "verbunden", "connected", "conectado"), "DISCONNECTED": tr(language, "getrennt", "disconnected", "desconectado"),
+        "NOT_RESPONDING": tr(language, "antwortet nicht", "not responding", "sin respuesta"),
+    }.get(value or "", _dash(value))
+
+
 def _gib(value: int | None) -> str:
-    return "–" if value is None else f"{value / _GIB:.1f}"
+    return "–" if value is None else f"{value / _GIB:.0f}" if value >= 100 * _GIB else f"{value / _GIB:.1f}"
 
 
 def _yn(language: str, value: bool | None) -> str:
@@ -495,8 +506,8 @@ def build_vmware_report(
                     [
                         h.name,
                         cluster_name(h.cluster_id),
-                        _dash(h.connection_state),
-                        _dash(h.power_state),
+                        _power(lang, h.connection_state),
+                        _power(lang, h.power_state),
                         str(len(vms_by_host[h.id])),
                     ]
                     for h in sorted(
@@ -618,13 +629,13 @@ def build_vmware_report(
                 [
                     [
                         v.name,
-                        _dash(v.power_state),
+                        _power(lang, v.power_state),
                         _dash(v.cpu_count),
                         f"{(v.memory_mib or 0) / _MIB_PER_GIB:.1f}",
                         v.guest_full_name or v.guest_os or "–",
                         ", ".join(v.ip_addresses) or "–",
                         hosts[v.host_id].name if v.host_id in hosts else "–",
-                        _dash(v.tools_run_state),
+                        _power(lang, v.tools_run_state),
                     ]
                     for v in sorted(snapshot.vms, key=lambda x: x.name.lower())
                 ],
@@ -861,6 +872,31 @@ def build_vmware_report(
             if rows else Paragraph(t("Keine Änderungen festgestellt.", "No changes found.", "No se encontraron cambios.")),
         ]))
 
+    # ---- graphics ---------------------------------------------------------------
+    plan = plans.as_plan(snapshot)
+    look = dict(language=lang, accent=options.accent_color)
+    by_id = {s.id: s for s in sections}
+
+    def draw(section: str, blocks: list, at: int = 0) -> None:
+        if section in by_id:
+            by_id[section].blocks[at:at] = blocks
+
+    lights = plans.checks(snapshot, plan, t)
+    draw("zusammenfassung", [ArtBlock(charts.overview(plan, checks=lights, used=plans.usage(snapshot), **look))])
+    draw("umgebung", pictures(scenes.environment(plan, platform="vmware", **look), t(
+        "Alle erfassten Cluster mit ihren Hosts.", "All collected clusters with their hosts.", "Todos los clústeres recopilados con sus hosts.")))
+    draw("infrastruktur", pictures(charts.failure(plan, **look), t(
+        "Geprüft wird nur der Arbeitsspeicher laufender VMs beim Verlust des größten Hosts. CPU, HA-Reserven und Regeln sind nicht berücksichtigt.",
+        "Only the memory of running VMs after losing the largest host is checked. CPU, HA reservations and rules are not considered.",
+        "Solo se comprueba la memoria de las VM activas al perder el host más grande. No se consideran CPU, reservas de HA ni reglas.")))
+    draw("storage", pictures(plans.datastores(snapshot, **look)))
+    draw("netzwerk", pictures(scenes.network(plan, platform="vmware", **look)), 1)
+    dated = charts.timeline(plan, **look)
+    if dated is not None:
+        draw("lizenzen", [ArtBlock(dated)])
+    if baseline is not None:
+        draw("aenderungen", pictures(charts.changes(plan, plans.as_plan(baseline), **look)), 1)
+
     # drop empty detail tables with their direct heading (same rule as the Nutanix report)
     for section in sections:
         kept: list = []
@@ -871,6 +907,9 @@ def build_vmware_report(
                 continue
             kept.append(block)
         section.blocks = kept
+        condense(section, lang)
+        if not section.blocks:
+            section.blocks = [Paragraph(t("Dazu meldet das vCenter keine Einträge.", "vCenter reports no entries for this.", "vCenter no informa entradas."))]
 
     if options.included_sections is not None:
         selected = set(options.included_sections)

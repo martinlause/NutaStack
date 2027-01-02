@@ -2,7 +2,6 @@
 
 from collections import defaultdict
 
-from app.diff.compare import compare_snapshots
 from app.models.snapshot import Snapshot
 from app.renderers.insights import resource_rows
 from app.renderers.report import Heading, Paragraph, Section, Table

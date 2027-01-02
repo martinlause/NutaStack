@@ -201,6 +201,7 @@ def _map_rack(data: dict[str, Any]) -> tuple[list[NutaFlowRackDevice], list[Nuta
             devices.append(NutaFlowRackDevice(
                 environment=name, name=label, rack=text(device.get("rack")),
                 start=str(device.get("start") or ""), height=str(device.get("height") or ""),
+                nodes=[name for node in records(device.get("nodes")) if (name := text(node.get("name")))],
             ))
             for node in records(device.get("nodes")):
                 for cable in records(node.get("cables")):
