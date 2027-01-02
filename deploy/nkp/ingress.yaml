@@ -1,0 +1,23 @@
+# Name und Klasse kommen aus settings.env. Traefik nimmt die Verschlüsselung an.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: nutastack
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: from-settings
+  tls:
+    - hosts: [from-settings]
+      secretName: nutastack-tls
+  rules:
+    - host: from-settings
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: nutastack
+                port: {name: http}
