@@ -106,3 +106,18 @@ assert later.metadata.action_tracking and not later.collection_errors
 empty = [name for name in type(later).model_fields if not getattr(later, name)]
 assert empty == ["audit", "collection_errors"], empty
 print("Demo document OK")
+
+# An anonymous copy names nobody, also in texts that people wrote in another spelling.
+from app.renderers.workspace import masked_copies
+
+for platform in SECTIONS:
+    now, before = load(platform)
+    now.metadata.site = "RZ Süd, Raum 7"
+    now.metadata.operational_notes = "Die Musterwerke AG betreibt rz-sued. Rückfragen: +49 170 1234567, freigegeben von K. Muster."
+    now.metadata.customer_name = "Musterwerke AG"
+    hidden, old = masked_copies(now, before)
+    page = render_html(hidden, baseline=old, options=ReportOptions(masked=True))
+    for word in ("Musterwerke", "J. Beispiel", "K. Muster", "Team Plattform", "RZ Nord", "RZ-NORD", "RZ Süd", "rz-sued", "RZ-SUED", "170 1234567", "svc-backup"):
+        assert word.casefold() not in page.casefold(), (platform, word)
+    assert "2027" in page and "Zusammenfassung" in page
+print("Anonymous copies OK")

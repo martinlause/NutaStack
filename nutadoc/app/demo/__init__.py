@@ -6,6 +6,7 @@ import json
 import re
 from datetime import date, timedelta
 from typing import Literal
+from uuid import NAMESPACE_DNS, uuid5
 
 from app.models.snapshot import ActionTracking, Snapshot
 from app.models.vmware_snapshot import VmwareSnapshot
@@ -16,6 +17,7 @@ _OWNERS = {
     "AOS": ("Team Plattform", "In Arbeit"),
     "AHV": ("Team Plattform", "In Arbeit"),
 }
+_ID = re.compile(r"(^|_)uuids?$|ExtIds?$|^extId$|^categories$")
 _DATE = re.compile(r"(?<!\d)20\d\d-\d\d-\d\d(?!\d)")
 
 
@@ -32,7 +34,7 @@ def load(
     shift = (today or date.today()) - now.metadata.created_at.date()
 
     def moved(snapshot):
-        text = json.dumps(snapshot.model_dump(mode="json", warnings=False), ensure_ascii=False)
+        text = json.dumps(_ids(snapshot.model_dump(mode="json", warnings=False)), ensure_ascii=False)
         text = _DATE.sub(lambda found: _move(found.group(), shift), text)
         return type(snapshot).model_validate_json(text)
 
@@ -50,6 +52,21 @@ def _assign(snapshot: Snapshot) -> None:
     for item in action_items(snapshot, findings(snapshot)):
         owner, status = _OWNERS.get(item["area"].split(" ")[0], ("Team Plattform", "Offen"))
         snapshot.metadata.action_tracking[item["id"]] = ActionTracking(owner=owner, status=status)
+
+
+def _ids(value, field: str = ""):
+    """The data uses speaking ids. The document shows some of them, so they become what Prism would deliver."""
+    if isinstance(value, dict):
+        if field == "scores":
+            return {_id(key): score for key, score in value.items()}
+        return {key: _ids(item, key) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_ids(item, field) for item in value]
+    return _id(value) if isinstance(value, str) and value and _ID.search(field) else value
+
+
+def _id(text: str) -> str:
+    return str(uuid5(NAMESPACE_DNS, f"{text}.musterwerke.test"))
 
 
 def _move(text: str, shift: timedelta) -> str:

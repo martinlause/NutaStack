@@ -81,6 +81,9 @@ class _Contents(TableOfContents):
 class _PdfDocument(BaseDocTemplate):
     chapter = ""
 
+    def beforeDocument(self) -> None:
+        self.chapter = ""  # the contents are built in several passes, and the last one left its chapter here
+
     def afterFlowable(self, flowable) -> None:
         title = getattr(flowable, "_toc_title", None)
         if title is not None:

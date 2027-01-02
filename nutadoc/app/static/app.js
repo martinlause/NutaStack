@@ -946,7 +946,7 @@ function nutadocApp() {
       function scan(obj){
         if(!obj || typeof obj!=='object')return;
         for(const [key,value] of Object.entries(obj)){
-          if(typeof value==='string' && /^(name|customer_name|host_name|hostname|fqdn|project_name|contact|created_by|site|ip|ip_address)$/i.test(key) && value.trim())values.add(value);
+          if(typeof value==='string' && /^(name|customer_name|host_name|hostname|fqdn|project_name|contact|created_by|reviewer|approved_by|owner|escalation_contact|principal|site|ip|ip_address)$/i.test(key) && value.trim())values.add(value);
           else if(typeof value==='object')scan(value);
         }
       }
