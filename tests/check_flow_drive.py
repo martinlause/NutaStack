@@ -361,11 +361,11 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     button=frame.locator('#quality')
     expect(button).to_contain_text('Auto')
     levels=[]
-    for name in ('Hoch','Sparsam','Auto'):
+    for name in ('Ultra','Hoch','Sparsam','Auto'):
         button.evaluate('el=>el.click()')
         expect(button).to_contain_text(name)
-        levels.append(scene.evaluate("()=>tour.pace.level"))
-    assert levels[0]==0 and levels[1]>1, levels
+        levels.append(scene.evaluate("()=>[tour.pace.level,tour.pace.ultra,tour.pace.ratio(1000,600)]"))
+    assert levels[0]==[0,True,2] and levels[1]==[0,False,1] and levels[2][0]>1 and not levels[3][1], levels
     scene.evaluate("()=>draw(performance.now())")
     page.set_viewport_size({'width':390,'height':808})
     assert frame.locator('body').evaluate('el=>el.scrollWidth<=el.clientWidth')

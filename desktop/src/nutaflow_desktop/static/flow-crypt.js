@@ -3,7 +3,7 @@
 // others are daemons in disguise. The firewall of the knight is a wall of fire that burns only what no rule allows.
 import * as T from './three.min.js'
 import { createGuide } from './flow-guide.js'
-import { createPace } from './flow-quality.js'
+import { createPace, smoothing, thrifty } from './flow-quality.js'
 import { createProgress, createChooser, starsOf, starRow } from './flow-levels.js'
 import { createDungeon } from './flow-crypt-map.js'
 import { createHalls, createFlames, createCircles, createMotes, glow, PLACES, SPOTS } from './flow-crypt-look.js'
@@ -61,11 +61,12 @@ export function createCrypt(page){
   renderer.toneMappingExposure = 1.2
   const scene = new T.Scene(), lens = new T.PerspectiveCamera(30,1,1,110)
   const halls = createHalls(scene), flames = createFlames(scene,190), circles = createCircles(scene,40), motes = createMotes(scene), beings = createBeings(scene)
-  const sound = createCryptSound(), guide = createGuide(t), progress = createProgress('nutaflow_daemon'), pace = createPace(renderer,5)
+  const sound = createCryptSound(), guide = createGuide(t), progress = createProgress('nutaflow_daemon')
 
   /* Pictures */
 
   const LEVELS = [[2,true],[1.4,true],[1,true],[.8,true],[.62,false]]
+  const pace = createPace(renderer,LEVELS.map(([most])=>most),()=>render())
   const composer = new T.EffectComposer(renderer,new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,samples:4}))
   const bloom = new T.UnrealBloomPass(new T.Vector2(1,1),.5,.55,1)
   bloom.materialHighPassFilter.fragmentShader = bloom.materialHighPassFilter.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );','vec4 texel = texture2D( tDiffuse, vUv ); texel.rgb = min( max( texel.rgb, 0.0 ), 5.0 );')
@@ -83,14 +84,16 @@ export function createCrypt(page){
         c+=(hash(gl_FragCoord.xy+fract(time)*91.)-.5)*.014;
         gl_FragColor=vec4(max(c,0.),1.);}`
   }))
+  thrifty(composer)
   composer.addPass(new T.RenderPass(scene,lens)); composer.addPass(bloom); composer.addPass(grade); composer.addPass(new T.OutputPass())
   let sized = '', width = 1, height = 1, fine = 1
   function render(){
     const w = main.clientWidth, h = main.clientHeight
     if(!w||!h) return
-    const [most,shine] = LEVELS[pace.level], ratio = Math.min(most,devicePixelRatio||1)*pace.scale, key = [w,h,ratio].join()
+    const [,shine] = LEVELS[pace.level], ratio = pace.ratio(w,h), key = [w,h,ratio].join()
     if(key!==sized){
-      sized = key; width = w; height = h; fine = Math.min(2,devicePixelRatio||1)
+      sized = key; width = w; height = h; fine = Math.min([2,1.6,1.4,1.2,1][pace.level],devicePixelRatio||1)
+      smoothing(composer,pace.level,ratio)
       renderer.setPixelRatio(ratio); renderer.setSize(w,h,false); composer.setPixelRatio(ratio); composer.setSize(w,h)
       lens.aspect = w/h; lens.updateProjectionMatrix()
       motes.high.value = h*ratio
@@ -153,7 +156,7 @@ export function createCrypt(page){
     if(!codex.length){ toast(t('Für diese Auswahl gibt es keine Ports.','This selection has no ports.'),RED); return }
     sound.wake(); keys.clear(); chooser.hide(); panel(null); openBag(false)
     clearAll()
-    enterDepth(d)
+    enterDepth(d); pace.renew()
     const first = roomOf(0)
     Object.assign(hero,{x:first.x,z:first.z+2,h:Math.PI,fall:0,gone:0,hurt:0,hit:0,blow:0,cast:0,target:null,goal:null,drinks:DRINKS,offer:null,dash:0,safe:0})
     for(const k of Object.keys(hero.cool)) hero.cool[k] = 0
@@ -1192,7 +1195,7 @@ export function createCrypt(page){
     frame(at){
       if(!readyNow) return
       const ms = last?at-last:16
-      if((mission?.paused||mission?.phase==='over')&&ms<32) return
+      if(pace.early(ms)||(mission?.paused||mission?.phase==='over')&&ms<32) return
       last = at
       pace.judge(ms)
       // The last blow against a boss is shown slowly.

@@ -1859,11 +1859,12 @@ const aside=()=>Object.values(sides).find(side=>side.game&&side.game===tour)
 // Picture quality: follows the computer unless somebody chooses.
 let pace=null
 function qualityButton(){
-  const mode=pace?.quality.mode||'auto'
-  $('quality').textContent=t('Grafik: ','Graphics: ')+{auto:t('Auto','auto'),high:t('Hoch','high'),low:t('Sparsam','light')}[mode]
-  $('quality').title={auto:t('Passt sich an, damit das Spiel flüssig bleibt','Adapts so the game stays smooth'),high:t('Immer volle Bildqualität, braucht eine Grafikkarte','Always full quality, needs a graphics card'),low:t('Schont Lüfter und Akku','Easy on fan and battery')}[mode]
+  const mode=pace?.quality.mode||'auto',{rate,ratio:fine,ultra}=(aside()?.game||walkGame)?.pace.report||{}
+  $('quality').textContent=t('Grafik: ','Graphics: ')+{auto:t('Auto','auto')+(ultra?' (Ultra)':''),ultra:'Ultra',high:t('Hoch','high'),low:t('Sparsam','light')}[mode]+(rate?` · ${rate} fps`:'')
+  $('quality').title={auto:t('Passt sich an, damit das Spiel flüssig bleibt','Adapts so the game stays smooth'),ultra:t('Alles, was geht: doppelt feines Bild, schärfere Spiegelungen, weite Sicht. Für starke Grafikkarten','Everything there is: a picture twice as fine, sharper mirrors, a wide view. For strong graphics cards'),high:t('Immer volle Bildqualität, braucht eine Grafikkarte','Always full quality, needs a graphics card'),low:t('Schont Lüfter und Akku','Easy on fan and battery')}[mode]+(rate?t(` · Schärfe ${Math.round(fine/Math.min(2,devicePixelRatio||1)*100)} %`,` · sharpness ${Math.round(fine/Math.min(2,devicePixelRatio||1)*100)} %`):'')
 }
 qualityButton()
+setInterval(()=>{if(!document.hidden&&walkGame)qualityButton()},1000)
 $('quality').onclick=()=>{
   if(!pace)return
   const {quality,MODES}=pace

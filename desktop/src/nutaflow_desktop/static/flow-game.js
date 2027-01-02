@@ -7,7 +7,7 @@ import { EPISODES, createProgress, createChooser, starsOf, starRow } from './flo
 import { createSound } from './flow-sound.js'
 import { createTrench } from './flow-trench.js'
 import { createFlight } from './flow-flight.js'
-import { createPace } from './flow-quality.js'
+import { createPace, smoothing, thrifty } from './flow-quality.js'
 
 const PITCH = 44            // distance between two gates
 const FLAT = 12             // level ground before and after a gate
@@ -1251,6 +1251,7 @@ export function createGame(page){
     chooser.hide()
     episode = EPISODES.find(e=>e.key===key)||episode
     if(real) trench.settle(episode.world)
+    pace_.renew()
     $('gameStory').hidden = true
     hud.style.setProperty('--tone',real?episode.tone:'#ffbb58')
     const questions = questionsOf()
@@ -2404,6 +2405,7 @@ export function createGame(page){
   // A coin that mirrors the sun for a moment must not flood the whole picture with light.
   const bright = bloom.materialHighPassFilter, sample = 'vec4 texel = texture2D( tDiffuse, vUv );'
   bright.fragmentShader = bright.fragmentShader.replace(sample,sample+' texel.rgb = min( max( texel.rgb, 0.0 ), 6.0 );')
+  thrifty(composer)
   composer.addPass(new T.RenderPass(scene,lens))
   composer.addPass(bloom)
   // Speed blurs the edge of the picture towards the middle.
@@ -2421,15 +2423,17 @@ export function createGame(page){
   composer.addPass(rush)
   composer.addPass(new T.OutputPass())
   const LEVELS = [[2,true],[1.4,true],[1.1,true],[.9,false],[.75,false]]
-  const pace_ = createPace(renderer,LEVELS.length)
+  const pace_ = createPace(renderer,LEVELS.map(([most])=>most),()=>render())
   let sized = ''
   function render(){
     const w = main.clientWidth, h = main.clientHeight
     if(!w||!h) return
-    const ratio = Math.min(LEVELS[pace_.level][0],devicePixelRatio||1)*pace_.scale
+    const ratio = pace_.ratio(w,h), shade = pace_.ultra?2048:1024
+    if(sun.shadow.mapSize.x!==shade){ sun.shadow.mapSize.set(shade,shade); sun.shadow.map?.dispose(); sun.shadow.map = null }
     const key = [w,h,ratio].join()
     if(key!==sized){
       sized = key
+      smoothing(composer,pace_.level,ratio)
       renderer.setPixelRatio(ratio)
       renderer.setSize(w,h,false)
       composer.setPixelRatio(ratio)
@@ -2612,6 +2616,7 @@ export function createGame(page){
     },
     frame(at,ambient){
       const ms = last?at-last:16
+      if(pace_.early(ms)) return
       const busy = keys.size||mission||player.fly||talking>=0||player.falling||player.vs**2+player.vu**2>.01||!player.grounded||page.dragging()||stale
       idle = busy?0:idle+ms
       // At rest a third of the pictures is enough. The first half second lets the camera settle.

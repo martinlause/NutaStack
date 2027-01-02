@@ -11,7 +11,7 @@ import { SPAN, LANES, LIFT } from './flow-map.js'
 import { createGarage, createCockpit, newCar, drive, MODELS, TOP } from './flow-car.js'
 import { createThreats, KINDS, PULSE } from './flow-threats.js'
 import { createShow } from './flow-show.js'
-import { createPace } from './flow-quality.js'
+import { createPace, smoothing, thrifty } from './flow-quality.js'
 import { createNeon } from './flow-neon.js'
 import { createLife } from './flow-life.js'
 import { SHIFTS, createProgress, createChooser, starsOf, starRow } from './flow-levels.js'
@@ -867,7 +867,7 @@ export function createDrive(page){
     chooser.hide()
     document.body.classList.remove('cinema')
     $('driveToast').classList.remove('on')
-    dress(shift)
+    dress(shift); pace.renew()
     layGates(questions.map(q=>q.link))
     const orders = questions.slice(0,stops.length).map(q=>({...q,row:rowOf(q.link,q.answer),denied:new Set(),tries:0,solved:false}))
     mission = {shift,phase:told.has(shift.key)?'drive':'intro',clock:0,at:0,orders,ttl:shift.ttl,shields:SHIELDS,score:0,first:0,streak:0,bestStreak:0,elapsed:0,paused:false,warned:false,chase:0,reason:'',
@@ -1642,20 +1642,23 @@ export function createDrive(page){
         gl_FragColor=vec4(max(c,0.),1.);
       }`
   }))
+  thrifty(composer)
   composer.addPass(new T.RenderPass(scene,lens))
   composer.addPass(bloom)
   composer.addPass(grade)
   composer.addPass(new T.OutputPass())
   // Pixels per point, bloom, size of the mirror in the street, how far small parts of the houses are drawn
   const LEVELS = [[2,true,.5,360],[1.4,true,.45,260],[1,true,.38,200],[.85,true,.25,150],[.7,false,0,110]]
-  const pace = createPace(renderer,LEVELS.length)
+  const ULTRA = [2,true,.8,760]
+  const pace = createPace(renderer,LEVELS.map(([most])=>most),()=>render())
   let sized = ''
   function render(){
     const w = main.clientWidth, h = main.clientHeight
     if(!w||!h) return
-    const [most,glow,mirror,sight] = LEVELS[pace.level], ratio = Math.min(most,devicePixelRatio||1)*pace.scale, key = [w,h,ratio].join()
+    const [,glow,mirror,sight] = pace.ultra?ULTRA:LEVELS[pace.level], ratio = pace.ratio(w,h), key = [w,h,ratio].join()
     if(key!==sized){
       sized = key
+      smoothing(composer,pace.level,ratio)
       renderer.setPixelRatio(ratio)
       renderer.setSize(w,h,false)
       composer.setPixelRatio(ratio)
@@ -1667,6 +1670,7 @@ export function createDrive(page){
     }
     bloom.enabled = glow
     city.sight = sight
+    city.rich = pace.ultra
     city.taps = pace.level<2?5:3
     grade.uniforms.rush.value = reduce.matches?0:ease(grade.uniforms.rush.value,mission&&['intro','finale'].includes(mission.phase)?0:clamp((car.speed-30)/32,0,1)*(car.boost?1.8:.75),.2,1)
     grade.uniforms.grey.value = ease(grade.uniforms.grey.value,['wreck','card'].includes(mission?.phase)?mission.clock>1.15&&!car.total?.12:.8:0,.12,1)
@@ -2046,7 +2050,7 @@ export function createDrive(page){
       if(!ready) return
       const ms = last?at-last:16
       // A picture that stands still needs less power.
-      if((mission?.paused||['card','over'].includes(mission?.phase))&&ms<32) return
+      if(pace.early(ms)||(mission?.paused||['card','over'].includes(mission?.phase))&&ms<32) return
       last = at
       pace.judge(ms)
       this.advance(Math.min(.05,ms/1000))

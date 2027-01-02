@@ -930,7 +930,7 @@ export function createCity(scene){
     for(const {meshes,x:bx,z:bz,far} of blocks.values()){
       const away = Math.hypot(bx-x,bz-z)-far
       // From the front to the back, so what is hidden does not get painted first.
-      meshes.forEach((mesh,k)=>{ if(!mesh) return; mesh.renderOrder = -1000+away; mesh.visible = k%2?away<(mirrored?60:sight):!mirrored||away<300 })
+      meshes.forEach((mesh,k)=>{ if(!mesh) return; mesh.renderOrder = -1000+away; mesh.visible = k%2?away<(mirrored?rich?130:60:sight):!mirrored||away<300 })
     }
   }
 
@@ -1190,12 +1190,13 @@ export function createCity(scene){
   sky.frustumCulled = false
   // Behind everything and painted last, so only the open sky costs anything
   sky.renderOrder = 1
-  const RAIN = 2600, BOX = 46
+  const RAIN = 2600, POURING = 4200, BOX = 46
   const rainShape = new T.BufferGeometry()
   {
-    const at = new Float32Array(RAIN*6), end = new Float32Array(RAIN*2)
-    for(let i=0;i<RAIN;i++){
-      const p = [rand()*BOX,rand()*BOX,rand()*BOX]
+    const at = new Float32Array(POURING*6), end = new Float32Array(POURING*2)
+    for(let i=0;i<POURING;i++){
+      // The additional drops of the ultra quality are the first ones, moved a little.
+      const p = i<RAIN?[rand()*BOX,rand()*BOX,rand()*BOX]:[17.3,9.1,29.7].map((by,k)=>(at[(i-RAIN)*6+k]+by)%BOX)
       at.set([...p,...p],i*6)
       end[i*2+1] = 1
     }
@@ -1240,7 +1241,8 @@ export function createCity(scene){
     return mesh
   })()
   /** Dresses the city for a level. */
-  let mood = null, storm = 18, rainy = 1
+  let mood = null, storm = 18, rainy = 1, rich = false
+  const pour = () => rainShape.setDrawRange(0,Math.round((rich?POURING:RAIN)*rainy)*2)
   function dress(name){
     if(mood===MOODS[name]) return mood
     mood = MOODS[name]
@@ -1253,7 +1255,7 @@ export function createCity(scene){
     storm = mood.storm
     rainy = mood.rain
     rain.visible = rainy>0
-    rainShape.setDrawRange(0,Math.round(RAIN*rainy)*2)
+    pour()
     flakes.visible = mood.snow>0
     dark()
     return mood
@@ -1550,6 +1552,8 @@ export function createCity(scene){
     map,gates,posts,lampPosts,lampHeads,iron,lampPost,
     lights,heightAt:map.heightAt,collide,spread,solid,built,quarter,animate,reflect,shine,rain,signal,solids,clear,
     fly:drift,fronts,flakes,dress,relight,dark,grip:1,get mood(){return mood},
+    /** The strongest computers see more rain, and more small parts in the wet street. */
+    set rich(v){ if(v!==rich){ rich = v; pour() } },
     get sight(){return sight},set sight(v){sight = v},
     /** How often the wet ground looks into its mirror: 5 is soft, 3 is quick. */
     set taps(n){ ground.uniforms.taps.value = n }
