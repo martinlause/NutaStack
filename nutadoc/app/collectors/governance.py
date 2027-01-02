@@ -27,15 +27,22 @@ class GovernanceResult(CollectorOutcome):
     security_policies: list[SecurityPolicy] = field(default_factory=list)
 
 
-def _service_label(x: dict[str, Any]) -> str:
+def _ports(x: dict[str, Any]) -> list[str]:
     parts = []
     for proto, key in (("TCP", "tcpServices"), ("UDP", "udpServices"), ("ICMP", "icmpServices")):
         for svc in x.get(key) or []:
             start = svc.get("startPort") or svc.get("type") or ""
             end = svc.get("endPort")
+            if not start and end == 65535:
+                start, end = "", None
             parts.append(
                 f"{proto} {start}{('-' + str(end)) if end and end != start else ''}".strip()
             )
+    return parts
+
+
+def _service_label(x: dict[str, Any]) -> str:
+    parts = _ports(x)
     return f"{x.get('name', 'Service')} ({', '.join(parts)})" if parts else x.get("name", "Service")
 
 
@@ -47,6 +54,13 @@ def _rule(x: dict[str, Any], categories: dict[str, str], services: dict[str, str
     spec = x.get("spec") or {}
     src = _refs(spec, "srcCategoryReferences", categories)
     dst = _refs(spec, "destCategoryReferences", categories)
+    # An isolation has two sides of equal rank instead of a source and a destination.
+    src += _refs(spec, "firstIsolationGroup", categories)
+    dst += _refs(spec, "secondIsolationGroup", categories)
+    groups = ((spec.get("spec") or {}).get("isolationGroups")) or []
+    secured = _refs(spec, "securedGroupCategoryReferences", categories) + [
+        label for g in groups for label in _refs(g, "groupCategoryReferences", categories)
+    ]
     if spec.get("srcAllowSpec"):
         src.append(spec["srcAllowSpec"])
     if spec.get("destAllowSpec"):
@@ -60,10 +74,10 @@ def _rule(x: dict[str, Any], categories: dict[str, str], services: dict[str, str
         rule_type=x.get("type", ""),
         description=x.get("description"),
         logging_enabled=x.get("isLoggingEnabled"),
-        secured_groups=_refs(spec, "securedGroupCategoryReferences", categories),
+        secured_groups=secured,
         sources=src,
         destinations=dst,
-        services=_refs(spec, "serviceGroupReferences", services),
+        services=_refs(spec, "serviceGroupReferences", services) + _ports(spec),
         action=spec.get("securedGroupAction"),
         all_protocols=spec.get("isAllProtocolAllowed"),
     )

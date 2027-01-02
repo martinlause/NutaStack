@@ -8,22 +8,24 @@ the clean error types in app.prism.errors.
 Only read-only calls are made here -- see architecture guardrail "Schreibende
 Operationen gegen Prism [sind] nicht im Scope" (Bewusst nicht im Scope, phasenplan.md).
 
-NOTE: the v2.0 "/cluster/" call used to read the PC version has not been verified
-against a real Prism Central instance yet (no live PC available while building this
-phase) -- same caveat NutaFlow's own PC import code carries for its v3 field paths.
-Re-check the response shape against a real PC as soon as one is available.
+The connection uses the v4 API. Whenever a v4 question is not answered, for whatever
+reason, the same question goes to the older v3, v2 or v1 API (see app.prism.legacy), and
+`fallbacks` keeps which resources were read that way.
 """
 
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
 
+from app.prism import legacy
 from app.prism.errors import (
     PrismAuthError,
+    PrismError,
     PrismNetworkError,
     PrismNotFoundError,
     PrismPermissionError,
@@ -34,12 +36,19 @@ _PORT = 9440
 _DEFAULT_TIMEOUT = 20.0
 _V4_PAGE_LIMIT = 50
 _V4_MAX_PAGES = 500
+_V3_PAGE_LENGTH = 250
 _V2_PAGE_COUNT = 100
 _V2_MAX_PAGES = 200
 # Live gegen eine echte Prism Central beobachtet (siehe NutaFlow, main.py): mehrere
 # v4-Aufrufe hintereinander können ein HTTP 429 auslösen -- kurzer Retry mit Backoff
 # statt einen ganzen Collector-Lauf daran scheitern zu lassen.
 _V4_MAX_RETRIES_429 = 3
+# The newest minor version per namespace whose fields were checked against the
+# official SDK (January 2027). A newer server still answers these versions.
+_V4_KNOWN = {
+    "aiops": 0, "clustermgmt": 4, "datapolicies": 3, "dataprotection": 4, "iam": 0,
+    "licensing": 4, "monitoring": 3, "objects": 1, "prism": 4, "security": 2, "volumes": 3,
+}
 
 
 def _is_prism_central_entity(cluster_entity: dict[str, Any]) -> bool:
@@ -74,6 +83,9 @@ class PrismCredentials:
     verify_ssl: bool = False
     cvm_cli_username: str | None = None
     cvm_cli_password: str | None = None
+    ndb_host: str | None = None  # Nutanix Database Service has its own server and login
+    ndb_username: str | None = None
+    ndb_password: str | None = None
 
 
 @dataclass
@@ -104,6 +116,10 @@ class PrismClient:
         self._client = httpx.AsyncClient(
             verify=credentials.verify_ssl, timeout=timeout, transport=transport
         )
+        self._versions: dict[str, asyncio.Future[str]] = {}
+        self._v3_lists: dict[str, asyncio.Future[list[dict[str, Any]]]] = {}
+        # Resource -> version of the old API that answered instead of v4.
+        self.fallbacks: dict[str, str] = {}
         self.base_url: str | None = None  # set by connect(), e.g. "https://10.0.0.1:9440"
 
     async def aclose(self) -> None:
@@ -118,6 +134,10 @@ class PrismClient:
         username = self._credentials.cvm_cli_username
         password = self._credentials.cvm_cli_password
         return (username, password) if username and password else None
+
+    @property
+    def credentials(self) -> PrismCredentials:
+        return self._credentials
 
     async def _request(
         self, method: str, host: str, url_path: str, **kwargs: Any
@@ -134,6 +154,20 @@ class PrismClient:
                 f"Zeitüberschreitung bei Prism Central ({host}, "
                 f"keine Antwort nach {self._timeout:.0f}s)."
             ) from exc
+        except httpx.TransportError as exc:
+            raise PrismNetworkError(
+                f"Die Verbindung zu Prism Central ({host}) wurde unterbrochen."
+            ) from exc
+
+    @staticmethod
+    def _json(resp: httpx.Response, *, context: str) -> Any:
+        """The body. A proxy or a service that is starting answers with a web page."""
+        try:
+            return resp.json()
+        except ValueError as exc:
+            raise PrismResponseError(
+                f"Prism Central antwortete bei {context} nicht mit Daten.", resp.status_code
+            ) from exc
 
     @staticmethod
     def _raise_for_status(resp: httpx.Response, *, context: str) -> None:
@@ -143,7 +177,7 @@ class PrismClient:
             raise PrismPermissionError(
                 f"Zugriff verweigert bei {context} -- reicht der Read-only-User nicht aus?"
             )
-        if resp.status_code in (404, 501):
+        if resp.status_code in (404, 410, 501):
             raise PrismNotFoundError(f"{context} ist auf dieser Prism Central nicht verfügbar.")
         if resp.status_code >= 400:
             raise PrismResponseError(
@@ -154,7 +188,10 @@ class PrismClient:
     async def connect(self) -> PrismSession:
         """Validate credentials against the first reachable host and return the PC
         version plus the list of managed PE clusters (Prism Central's own
-        self-entity is excluded, see _is_prism_central_entity).
+        self-entity is excluded).
+
+        The v4 API is asked first. Only a Prism Central that does not know it is
+        read through the older v3 and v2 calls.
 
         Only network-level failures (unreachable host, timeout) fall through to try
         the next host in the list -- an auth/permission/response error from a host
@@ -163,35 +200,126 @@ class PrismClient:
         """
         last_network_error: PrismNetworkError | None = None
         for host in self.hosts:
-            try:
-                clusters_resp = await self._request(
-                    "POST",
-                    host,
-                    "/api/nutanix/v3/clusters/list",
-                    json={"kind": "cluster", "length": 200},
-                )
-            except PrismNetworkError as exc:
-                last_network_error = exc
-                continue
-            self._raise_for_status(clusters_resp, context="Cluster-Abruf")
-            clusters_data = clusters_resp.json()
-
-            version_resp = await self._request(
-                "GET", host, "/PrismGateway/services/rest/v2.0/cluster/"
-            )
-            self._raise_for_status(version_resp, context="Versions-Abruf")
-            pc_version = version_resp.json().get("version", "unbekannt")
-
             self.base_url = f"https://{host}:{_PORT}"
-            clusters = [
-                cluster_summary(c)
-                for c in clusters_data.get("entities", [])
-                if not _is_prism_central_entity(c)
-            ]
-            return PrismSession(pc_version=pc_version, clusters=clusters, used_host=host)
+            try:
+                return await self._connect_v4(host)
+            except PrismAuthError:
+                self.base_url = None
+                raise
+            except PrismError as v4_error:
+                self.base_url = None
+                if isinstance(v4_error, PrismNetworkError) and isinstance(
+                    v4_error.__cause__, httpx.ConnectError | httpx.ConnectTimeout
+                ):
+                    last_network_error = v4_error  # nobody there, the old API is no help
+                    continue
+                try:
+                    session = await self._connect_legacy(host)
+                except PrismNetworkError as exc:
+                    last_network_error = exc
+                    continue
+                except PrismNotFoundError:
+                    if isinstance(v4_error, PrismNetworkError):
+                        last_network_error = v4_error
+                        continue
+                    # Neither API is there. The newer one gives the useful answer.
+                    raise v4_error from None
+                self.base_url = f"https://{host}:{_PORT}"
+                return session
         raise last_network_error or PrismNetworkError(
             "Prism Central war unter keiner der angegebenen Adressen erreichbar."
         )
+
+    async def _connect_v4(self, host: str) -> PrismSession:
+        raw = await self._read_v4_pages(
+            await self.v4_path("clustermgmt", "config/clusters")
+        )
+        version = ""
+        clusters = []
+        for entity in raw:
+            config = entity.get("config") or {}
+            build = (config.get("buildInfo") or {}).get("version")
+            if "PRISM_CENTRAL" in (config.get("clusterFunction") or []):
+                version = version or build or ""
+                continue
+            clusters.append(
+                {"uuid": entity.get("extId", ""), "name": entity.get("name") or "", "aos_version": build}
+            )
+        try:
+            managers = await self._read_v4_pages(
+                await self.v4_path("prism", "config/domain-managers")
+            )
+            version = next(
+                (
+                    found
+                    for m in managers
+                    if (found := ((m.get("config") or {}).get("buildInfo") or {}).get("version"))
+                ),
+                version,
+            )
+        except PrismError:
+            pass  # a role without this right can still document the clusters
+        return PrismSession(pc_version=version or "unbekannt", clusters=clusters, used_host=host)
+
+    async def _connect_legacy(self, host: str) -> PrismSession:
+        clusters_resp = await self._request(
+            "POST",
+            host,
+            "/api/nutanix/v3/clusters/list",
+            json={"kind": "cluster", "length": 200},
+        )
+        self._raise_for_status(clusters_resp, context="Cluster-Abruf")
+        version_resp = await self._request(
+            "GET", host, "/PrismGateway/services/rest/v2.0/cluster/"
+        )
+        self._raise_for_status(version_resp, context="Versions-Abruf")
+        return PrismSession(
+            pc_version=self._json(version_resp, context="Versions-Abruf").get("version", "unbekannt"),
+            clusters=[
+                cluster_summary(c)
+                for c in self._json(clusters_resp, context="Cluster-Abruf").get("entities", [])
+                if not _is_prism_central_entity(c)
+            ],
+            used_host=host,
+        )
+
+    async def v4_version(self, namespace: str) -> str:
+        """The version this Prism Central speaks in one v4 namespace, asked once.
+
+        The official SDKs do the same: the server names its newest version, and both
+        sides then use the lower of the two. Without an answer v4.0 is used, which
+        every Prism Central with the released v4 API knows.
+        """
+        if namespace not in self._versions:
+            self._versions[namespace] = asyncio.ensure_future(self._ask_version(namespace))
+        return await self._versions[namespace]
+
+    async def _ask_version(self, namespace: str) -> str:
+        try:
+            resp = await self._request(
+                "OPTIONS", self.pc_host(), f"/api/{namespace}/unversioned/info"
+            )
+            answer = resp.json().get("data") if resp.status_code == 200 else None
+        except (PrismNetworkError, ValueError, AttributeError):
+            answer = None
+        found = re.fullmatch(r"v4\.(\d+)", answer) if isinstance(answer, str) else None
+        if not found:
+            return "v4.0"
+        return f"v4.{min(int(found[1]), _V4_KNOWN.get(namespace, 0))}"
+
+    async def v4_path(self, namespace: str, resource: str) -> str:
+        return f"/api/{namespace}/{await self.v4_version(namespace)}/{resource}"
+
+    async def _from_old_api(self, path: str, v4_error: PrismError) -> Any:
+        """The answer of the old API in the shape of v4. Without one the v4 error counts."""
+        try:
+            found = await legacy.answer(self, path)
+        except PrismError:
+            found = None
+        if found is None:
+            raise v4_error
+        self.fallbacks[legacy.resource_of(path)] = found[0]
+        return found[1]
 
     async def get_v4_paginated(
         self,
@@ -199,6 +327,26 @@ class PrismClient:
         *,
         extra_params: dict[str, Any] | None = None,
         max_items: int | None = None,
+        limit: int = _V4_PAGE_LIMIT,
+    ) -> list[dict[str, Any]]:
+        """A v4 list. If v4 does not answer, or stops halfway, the old API is asked.
+
+        The old API ignores `$filter` and `$orderby`, so callers check entries themselves."""
+        try:
+            return await self._read_v4_pages(
+                path, extra_params=extra_params, max_items=max_items, limit=limit
+            )
+        except PrismError as exc:
+            found = await self._from_old_api(path, exc)
+            return found if max_items is None else found[:max_items]
+
+    async def _read_v4_pages(
+        self,
+        path: str,
+        *,
+        extra_params: dict[str, Any] | None = None,
+        max_items: int | None = None,
+        limit: int = _V4_PAGE_LIMIT,
     ) -> list[dict[str, Any]]:
         """Generic paginated v4 GET with 429 retry-with-backoff, for Phase 3
         collectors to build on -- ported 1:1 from NutaFlow's _fetch_v4_paginated.
@@ -211,10 +359,10 @@ class PrismClient:
         page = 0
         total_available: int | None = None
         while page < _V4_MAX_PAGES:
-            params = {"$page": page, "$limit": _V4_PAGE_LIMIT, **(extra_params or {})}
+            params = {"$page": page, "$limit": limit, **(extra_params or {})}
             resp = await self._get_v4_with_retry(host, path, params)
             self._raise_for_status(resp, context=f"v4-Abruf ({path})")
-            body = resp.json()
+            body = self._json(resp, context=f"v4-Abruf ({path})")
             page_items = body.get("data") or []
             items.extend(page_items)
             if max_items is not None and len(items) >= max_items:
@@ -239,12 +387,50 @@ class PrismClient:
             page += 1
         return items
 
-    async def get_v4(self, path: str) -> dict[str, Any]:
-        """Fetch one v4 object with the same status handling as paginated calls."""
+    async def get_v4(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        """Fetch one v4 object, or a short list without pages, with the same status
+        handling as paginated calls."""
         host = self.pc_host()
-        resp = await self._get_v4_with_retry(host, path, {})
-        self._raise_for_status(resp, context=f"v4-Abruf ({path})")
-        return resp.json().get("data") or {}
+        try:
+            resp = await self._get_v4_with_retry(host, path, params or {})
+            self._raise_for_status(resp, context=f"v4-Abruf ({path})")
+            return self._json(resp, context=f"v4-Abruf ({path})").get("data") or {}
+        except PrismError as exc:
+            return await self._from_old_api(path, exc)
+
+    async def get_v3_list(self, kind: str, path: str) -> list[dict[str, Any]]:
+        """All entries of one v3 list, read once per connection."""
+        if path not in self._v3_lists:
+            self._v3_lists[path] = asyncio.ensure_future(self._read_v3_list(kind, path))
+        return await asyncio.shield(self._v3_lists[path])
+
+    async def _read_v3_list(self, kind: str, path: str) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        for _ in range(_V2_MAX_PAGES):
+            resp = await self._request(
+                "POST", self.pc_host(), f"/api/nutanix/v3/{path}",
+                json={"kind": kind, "length": _V3_PAGE_LENGTH, "offset": len(items)},
+            )
+            self._raise_for_status(resp, context=f"v3-Abruf ({path})")
+            body = self._json(resp, context=f"v3-Abruf ({path})")
+            page = [x for x in body.get("entities") or [] if isinstance(x, dict)]
+            items.extend(page)
+            total = (body.get("metadata") or {}).get("total_matches")
+            if not page or (total is not None and len(items) >= total) or (
+                total is None and len(page) < _V3_PAGE_LENGTH
+            ):
+                break
+        return items
+
+    async def get_old_lifecycle(self) -> list[dict[str, Any]]:
+        """Firmware and software from the lifecycle API before v4."""
+        context = "LCM-Abruf (v1)"
+        resp = await self._request(
+            "POST", self.pc_host(), "/lcm/v1.r0.b1/resources/entities/list", json={}
+        )
+        self._raise_for_status(resp, context=context)
+        data = self._json(resp, context=context).get("data") or {}
+        return [x for x in data.get("entities") or [] if isinstance(x, dict)]
 
     def pc_host(self) -> str:
         """The host connect() succeeded against -- for callers that need the PC's
@@ -267,9 +453,21 @@ class PrismClient:
         """
         resp = await self._request("GET", host, f"/PrismGateway/services/rest/v2.0{path}")
         self._raise_for_status(resp, context=f"v2-Abruf ({path})")
-        return resp.json()
+        return self._json(resp, context=f"v2-Abruf ({path})")
 
-    async def get_v2_entities(self, host: str, path: str) -> list[dict[str, Any]]:
+    async def get_v2_any(self, host: str, path: str) -> Any:
+        """Like get_v2(), for the few v2 resources that answer with a bare list."""
+        return await self.get_v2(host, path)
+
+    async def get_v1(self, host: str, path: str) -> dict[str, Any]:
+        resp = await self._request("GET", host, f"/PrismGateway/services/rest/v1{path}")
+        self._raise_for_status(resp, context=f"v1-Abruf ({path})")
+        body = self._json(resp, context=f"v1-Abruf ({path})")
+        return body if isinstance(body, dict) else {}
+
+    async def get_v2_entities(
+        self, host: str, path: str, *, max_items: int | None = None
+    ) -> list[dict[str, Any]]:
         """Paginated v2 PrismGateway GET for entity lists -- v2's own offset/count
         pagination (`metadata.grand_total_entities`), distinct from v4's
         $page/$limit envelope. See get_v2() for the `host` parameter rationale."""
@@ -283,9 +481,13 @@ class PrismClient:
                 params={"count": _V2_PAGE_COUNT, "offset": offset},
             )
             self._raise_for_status(resp, context=f"v2-Abruf ({path})")
-            body = resp.json()
+            body = self._json(resp, context=f"v2-Abruf ({path})")
             page_items = body.get("entities") or []
+            if offset and page_items and page_items == items[-len(page_items):]:
+                break  # some v2 lists do not know `offset` and repeat themselves
             items.extend(page_items)
+            if max_items is not None and len(items) >= max_items:
+                return items[:max_items]
             total = (body.get("metadata") or {}).get("grand_total_entities")
             if not page_items or (total is not None and len(items) >= total):
                 break
@@ -310,7 +512,7 @@ class PrismClient:
                 params={"count": _V2_PAGE_COUNT, "page": page},
             )
             self._raise_for_status(resp, context=f"v1-Abruf ({path})")
-            body = resp.json()
+            body = self._json(resp, context=f"v1-Abruf ({path})")
             page_items = body.get("entities") or []
             items.extend(page_items)
             metadata = body.get("metadata") or {}

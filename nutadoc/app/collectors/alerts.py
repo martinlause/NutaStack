@@ -1,13 +1,11 @@
-"""alerts collector -- Alert configuration, PC-wide -- Phase 3c
-(Prism-Element-v2-Fallback, see docs/pe-fallbacks.md). Field paths are best-effort,
-NOT verified against a real Prism Central -- see docs/prism-v4-api-notes.md.
-"""
+"""alerts collector -- who is told about alerts, PC-wide. v4 first, v2 when it is missing."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from app.collectors.base import Clock, CollectorOutcome, utcnow
+from app.collectors.v4 import Reader, flag, managed_clusters
 from app.models.snapshot import AlertConfig, CollectionError, SourceInfo
 from app.prism.client import PrismClient
 from app.prism.errors import PrismError
@@ -24,6 +22,27 @@ class AlertsResult(CollectorOutcome):
 
 
 async def collect(client: PrismClient, *, clock: Clock = utcnow) -> AlertsResult:
+    reader = Reader(client, clock)
+    raw = await reader.one("monitoring", "serviceability/alerts/email-config", area=_NAMESPACE)
+    if isinstance(raw, dict) and raw:
+        pulse = [
+            state for c in await managed_clusters(reader, _NAMESPACE)
+            if (state := flag(((c.get("config") or {}).get("pulseStatus") or {}).get("isEnabled"))) is not None
+        ]
+        return AlertsResult(
+            errors=reader.errors,
+            alerts=AlertConfig(
+                source=SourceInfo(
+                    namespace="monitoring", api_version=await client.v4_version("monitoring"),
+                    collected_at=clock(),
+                ),
+                alerts_enabled=flag(raw.get("isEnabled")),
+                email_digest_enabled=flag(raw.get("isEmailDigestEnabled")),
+                pulse_enabled=all(pulse) if pulse else None,
+                email_contacts=[str(x) for x in raw.get("emailContactList") or []],
+            ),
+        )
+
     try:
         host = client.pc_host()
     except PrismError as exc:

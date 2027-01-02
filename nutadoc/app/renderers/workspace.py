@@ -80,7 +80,8 @@ ADDRESS = re.compile(r"(?<![\w:])(?:[a-fA-F0-9]{0,4}:){2,7}[a-fA-F0-9]{0,4}(?![\
 CONTACT = re.compile(r"[\w.+-]+@[\w.-]+|\b(?:[\w-]+\.)+[A-Za-z]{2,}\b")
 SENSITIVE = {"name","hostname","host_name","fqdn","customer_name","project_name","site",
              "created_by","contact","serial_number","serial","node_serial","username","display_name","domain","host",
-             "cluster_name","switch_name","system_name","node_name","server","address","ip"}
+             "cluster_name","switch_name","system_name","node_name","server","address","ip",
+             "subject","issuer","entity","ssh_keys","key_servers","approval_policies","clients","servers","time_machine","target"}
 
 
 def masked_copies(*objects, extra=()):

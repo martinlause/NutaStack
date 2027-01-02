@@ -31,8 +31,9 @@ def _text(value: Any, limit: int = 2000) -> str:
     return str(value or "").replace("\x00", "")[:limit]
 
 
-def _entry(kind: str, item: dict[str, Any], source: SourceInfo) -> OperationalLogEntry:
+def entry_from_v4(kind: str, item: dict[str, Any], source: SourceInfo) -> OperationalLogEntry:
     user = item.get("userReference") or item.get("user") or {}
+    causes = [x for x in item.get("rootCauseAnalysis") or [] if isinstance(x, dict)]
     return OperationalLogEntry(
         source=source,
         uuid=_text(item.get("extId")),
@@ -41,7 +42,9 @@ def _entry(kind: str, item: dict[str, Any], source: SourceInfo) -> OperationalLo
         message=_text(item.get("message") or item.get("description")),
         severity=_text(item.get("severity"), 80),
         status=_text(item.get("status") or item.get("operationStatus"), 80),
-        cluster_uuid=item.get("clusterUuid") or item.get("originatingClusterUuid"),
+        # The API spells it in capitals. The other form was seen in older answers.
+        cluster_uuid=item.get("clusterUUID") or item.get("originatingClusterUUID")
+        or item.get("clusterUuid") or item.get("originatingClusterUuid"),
         username=_text(user.get("username") or user.get("name"), 255) or None,
         created_at=item.get("creationTime") or item.get("createdTime"),
         updated_at=item.get("lastUpdatedTime") or item.get("updatedTime"),
@@ -49,6 +52,10 @@ def _entry(kind: str, item: dict[str, Any], source: SourceInfo) -> OperationalLo
         impact_types=[_text(v, 100) for v in item.get("impactTypes") or []],
         acknowledged=item.get("isAcknowledged", item.get("acknowledged")),
         resolved=item.get("isResolved", item.get("resolved")),
+        entity=_text((item.get("sourceEntity") or {}).get("name"), 255) or None,
+        cause=_text(next((x["cause"] for x in causes if x.get("cause")), ""), 600) or None,
+        solution=_text(next((x["resolution"] for x in causes if x.get("resolution")), ""), 800) or None,
+        kb_articles=[_text(v, 300) for v in item.get("kbArticles") or []][:5],
     )
 
 
@@ -61,7 +68,7 @@ async def collect(client: PrismClient, *, clock: Clock = utcnow) -> MonitoringRe
             items = await client.get_v4_paginated(
                 path, extra_params={"$orderby": "creationTime desc"}, max_items=_MAX_PER_KIND
             )
-            logs.extend(_entry(kind, item, source) for item in items)
+            logs.extend(entry_from_v4(kind, item, source) for item in items)
         except PrismError as exc:
             errors.append(
                 CollectionError(
