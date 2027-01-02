@@ -44,7 +44,10 @@ packages = (
     "asyncssh", "pyVmomi", "structlog", "pydantic_settings", "reportlab", "mcp", "src",
 )
 for package in packages + (() if browser else ("webview",)):
-    package_datas, package_binaries, package_hidden = collect_all(package)
+    # The command line of the mcp package needs typer, which NutaStack does not use, and ends the build without it.
+    package_datas, package_binaries, package_hidden = collect_all(
+        package, filter_submodules=lambda module: not module.startswith("mcp.cli")
+    )
     datas += package_datas
     binaries += package_binaries
     hiddenimports += package_hidden

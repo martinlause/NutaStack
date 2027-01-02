@@ -25,7 +25,7 @@ jobs:
           kind load docker-image registry.example.com/nutastack:0.7.0-dev11
           helm repo add traefik https://traefik.github.io/charts
           helm install traefik traefik/traefik -n traefik --create-namespace \
-            --set ingressClass.name=kommander-traefik --set service.type=ClusterIP --wait --timeout 4m
+            --set ingressClass.name=kommander-traefik --set service.spec.type=ClusterIP --wait --timeout 4m
       - name: Roll out
         run: |
           set -eu
