@@ -1,16 +1,39 @@
-"""Schlanker Prism-Central-Client (v3-API, nur Lesezugriffe) mit verständlichen Fehlern."""
+"""Schlanker Prism-Central-Client mit verständlichen Fehlern.
+
+Listen kommen aus der API v4. Kann Prism Central sie nicht liefern, antwortet die alte API v3.
+Änderungen laufen über v3. Werkzeuge, die etwas ändern, lesen deshalb mit `old=True` auch dort:
+Vorschau und Änderung sollen dieselbe Sicht haben."""
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import ssl
+import time
 from typing import Any
 from urllib.parse import urlencode
 
 import httpx
 
+from . import prism_v4
 from .config import Settings
 from .tools import ToolError
+
+
+_REMEMBER = 600  # Sekunden, die Version, Namen und fehlende v4-Bereiche gelten
+
+
+class PrismError(ToolError):
+    """Fehler mit HTTP-Status. `status` ist None, wenn Prism Central gar nicht erreichbar ist."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+    @property
+    def old_api_may_help(self) -> bool:
+        """Nicht bei 401: ein zweiter Versuch mit falschem Passwort kann das Konto sperren."""
+        return self.status not in (None, 401, 429)
 
 
 class PrismClient:
@@ -31,6 +54,11 @@ class PrismClient:
             settings.prism_api_key.get_secret_value() if api_key is None and host is None else (api_key or "")
         )
         self._uses_api_key = bool(key)
+        self._versions: dict[str, tuple[float, str | None]] = {}
+        self._version_lock = asyncio.Lock()
+        self._names: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._without_v4: dict[str, float] = {}
+        self.read_by: dict[str, str] = {}  # Art -> API, die zuletzt geantwortet hat
         self._mcp_auth = (
             {"PC_HOST": self.host, "PC_API_KEY": key}
             if key
@@ -69,27 +97,34 @@ class PrismClient:
         try:
             r = await self._client.request(method, path, json=body)
         except httpx.ConnectError as exc:
-            raise ToolError(
+            raise PrismError(
                 f"Prism Central ({self.host}) ist nicht erreichbar ({exc}). Netz/VPN oder Adresse prüfen."
             ) from exc
+        except httpx.ConnectTimeout as exc:
+            raise PrismError(f"Prism Central ({self.host}) ist nicht erreichbar (Zeitüberschreitung).") from exc
         except httpx.TimeoutException as exc:
-            raise ToolError(f"Prism Central ({self.host}) antwortet nicht rechtzeitig.") from exc
+            raise PrismError(f"Prism Central ({self.host}) antwortet nicht rechtzeitig.", 408) from exc
         except httpx.HTTPError as exc:
-            raise ToolError(f"Verbindung zu Prism Central abgebrochen ({type(exc).__name__}).") from exc
+            raise PrismError(f"Verbindung zu Prism Central abgebrochen ({type(exc).__name__}).") from exc
         if r.status_code == 401:
-            raise ToolError(
-                "Prism Central lehnt Benutzername/Passwort ab oder der API-Schlüssel ist ungültig (HTTP 401)."
+            raise PrismError(
+                "Prism Central lehnt Benutzername/Passwort ab oder der API-Schlüssel ist ungültig (HTTP 401).",
+                401,
             )
         if r.status_code == 403:
-            raise ToolError(
-                "Dem Benutzer fehlt das Recht für diese Abfrage (HTTP 403). Er braucht mindestens eine Lese-/Viewer-Rolle."
+            raise PrismError(
+                "Dem Benutzer fehlt das Recht für diese Abfrage (HTTP 403). Er braucht mindestens eine Lese-/Viewer-Rolle.",
+                403,
             )
         if r.status_code >= 400:
-            raise ToolError(f"Prism Central meldet HTTP {r.status_code} bei {path}: {r.text[:200]}")
+            raise PrismError(f"Prism Central meldet HTTP {r.status_code} bei {path}: {r.text[:200]}", r.status_code)
         try:
-            return r.json()
+            found = r.json() if r.content or method != "DELETE" else {}
         except ValueError as exc:
-            raise ToolError("Prism Central hat keine gültige JSON-Antwort geliefert.") from exc
+            raise PrismError("Prism Central hat keine gültige JSON-Antwort geliefert.", 502) from exc
+        if not isinstance(found, dict):
+            raise PrismError("Prism Central hat eine unerwartete Antwort geliefert.", 502)
+        return found
 
     async def _call_cluster(self, host: str, path: str) -> dict[str, Any]:
         """Read-only Prism Element request, restricted to private cluster VIPs discovered via PC."""
@@ -146,6 +181,67 @@ class PrismClient:
         data = await self._call_cluster(host, f"v1/{resource.lstrip('/')}?{query}")
         return data.get("entities", [])[:count]
 
+    async def v4_version(self, namespace: str, fallback: str = "v4.0") -> str:
+        """Die v4-Version, die dieser Prism Central für den Bereich spricht, höchstens die geprüfte."""
+        async with self._version_lock:
+            seen, found = self._versions.get(namespace, (-_REMEMBER, None))
+            if time.monotonic() - seen >= _REMEMBER:
+                try:
+                    found = (await self._call("OPTIONS", f"/api/{namespace}/unversioned/info")).get("data")
+                except PrismError as exc:
+                    if not exc.old_api_may_help:
+                        raise
+                    found = None
+                self._versions[namespace] = (time.monotonic(), found)
+        return prism_v4.pick_version(found, namespace, fallback)
+
+    async def _names_of(self, what: str) -> dict[str, Any]:
+        """UUID -> Name. Fehlt das Recht dafür, zeigen die Werkzeuge die UUID."""
+        seen, found = self._names.get(what, (-_REMEMBER, {}))
+        if time.monotonic() - seen < _REMEMBER:
+            return found
+        area, resource, name = {
+            "host": ("clustermgmt", "config/hosts", lambda x: x.get("hostName")),
+            "subnet": ("networking", "config/subnets", lambda x: x.get("name")),
+            "category": ("prism", "config/categories", lambda x: (x.get("key"), x.get("value"))),
+        }[what]
+        try:
+            rows = (await self.v4_list(area, "v4.0", resource))["data"]
+            found = {x["extId"]: name(x) for x in rows if x.get("extId")}
+        except PrismError as exc:
+            if not exc.old_api_may_help:
+                raise
+            found = {}
+        self._names[what] = (time.monotonic(), found)
+        return found
+
+    async def _list_v4(self, kind: str, filter: str | None, sort: str | None, most: int | None) -> list[dict]:
+        area, resource, convert, order = prism_v4.KINDS[kind]
+        params = {"$filter": prism_v4.FILTERS[filter], "$orderby": f"{order} desc" if sort and order else None}
+        rows = (await self.v4_list(area, "v4.0", resource, params=params, most=most))["data"]
+        names = {what: await self._names_of(what) for what in ("host", "subnet", "category")} if kind == "vm" and rows else {}
+        found = [convert(row, names) for row in rows]
+        if kind == "host":
+            found += prism_v4.manager_hosts(await self._list_v4("cluster", None, None, None), found)
+        return found
+
+    async def _list(self, kind: str, filter: str | None, sort: str | None, most: int | None) -> list[dict] | None:
+        """Über v4. None heißt: die alte API fragen."""
+        if kind not in prism_v4.KINDS or filter not in prism_v4.FILTERS:
+            return None
+        if time.monotonic() - self._without_v4.get(kind, -_REMEMBER) < _REMEMBER:
+            return None
+        try:
+            found = await self._list_v4(kind, filter, sort, most)
+        except PrismError as exc:
+            if not exc.old_api_may_help:
+                raise
+            if exc.status == 404:
+                self._without_v4[kind] = time.monotonic()
+            return None
+        self.read_by[kind] = "v4"
+        return found
+
     async def list(
         self,
         kind: str,
@@ -154,8 +250,11 @@ class PrismClient:
         filter: str | None = None,
         sort: str | None = None,
         offset: int = 0,
+        old: bool = False,
     ) -> list[dict]:
-        """Eine Seite einer v3-Liste (kind: vm, host, cluster, subnet, image, alert, task)."""
+        """Höchstens `length` Einträge (kind: vm, host, cluster, subnet, image, alert, task), ab `offset` nur über v3."""
+        if not old and not offset and (found := await self._list(kind, filter, sort, length)) is not None:
+            return found
         body: dict[str, Any] = {"kind": kind, "length": length}
         if offset:
             body["offset"] = offset
@@ -163,16 +262,24 @@ class PrismClient:
             body["filter"] = filter
         if sort:
             body["sort_attribute"], body["sort_order"] = sort, "DESCENDING"
-        data = await self._call("POST", f"/api/nutanix/v3/{kind}s/list", body)
+        data = await self._call("POST", f"/api/nutanix/v3/{self._plural(kind)}/list", body)
+        if not old:
+            self.read_by[kind] = "v3"
         return data.get("entities", [])
+
+    @staticmethod
+    def _plural(kind: str) -> str:
+        return "categories" if kind == "category" else f"{kind}s"
 
     async def get(self, kind: str, uuid: str) -> dict:
         return await self._call("GET", f"/api/nutanix/v3/{kind}s/{uuid}")
 
     async def list_all(
-        self, kind: str, *, length: int = 500, filter: str | None = None, sort: str | None = None
+        self, kind: str, *, length: int = 500, filter: str | None = None, sort: str | None = None, old: bool = False
     ) -> list[dict]:
-        """Read every v3 page; fail rather than present a partial inventory as complete."""
+        """Read every page; fail rather than present a partial inventory as complete."""
+        if not old and (found := await self._list(kind, filter, sort, None)) is not None:
+            return found
         result: list[dict] = []
         for page_number in range(200):
             body: dict[str, Any] = {"kind": kind, "length": length, "offset": len(result)}
@@ -180,7 +287,9 @@ class PrismClient:
                 body["filter"] = filter
             if sort:
                 body["sort_attribute"], body["sort_order"] = sort, "DESCENDING"
-            response = await self._call("POST", f"/api/nutanix/v3/{kind}s/list", body)
+            response = await self._call("POST", f"/api/nutanix/v3/{self._plural(kind)}/list", body)
+            if not old:
+                self.read_by[kind] = "v3"
             page = response.get("entities") or []
             if page_number and page and page == result[-len(page) :]:
                 raise ToolError("Prism liefert wiederholt dieselbe Seite; das Ergebnis wäre unvollständig.")
@@ -209,22 +318,29 @@ class PrismClient:
         return await self._call("POST", "/api/nutanix/v3/groups", body)
 
     async def v4_list(
-        self, namespace: str, version: str, resource: str, *, limit: int = 100
+        self, namespace: str, version: str, resource: str, *, limit: int = 100,
+        params: dict[str, str | None] | None = None, most: int | None = None,
     ) -> dict[str, Any]:
-        """Read all v4 pages. The caller's limit is the page size, not a silent total cap."""
+        """Read all v4 pages. `limit` is the page size, not a silent total cap; `most` is the total cap.
+
+        `version` is what counts if Prism Central does not say which version it speaks."""
+        version = await self.v4_version(namespace, version)
+        extra = {k: x for k, x in (params or {}).items() if x}
         items: list[Any] = []
         response: dict[str, Any] = {}
         for page_number in range(1000):
             response = await self._call(
                 "GET",
-                f"/api/{namespace}/{version}/{resource}?{urlencode({'$page': page_number, '$limit': limit})}",
+                f"/api/{namespace}/{version}/{resource}?{urlencode({'$page': page_number, '$limit': limit, **extra})}",
             )
-            page = response.get("data", [])
+            page = response.get("data") or []
             if not isinstance(page, list):
-                raise ToolError("Prism lieferte ein unerwartetes Listenformat; Ergebnis wäre unvollständig.")
+                raise PrismError("Prism lieferte ein unerwartetes Listenformat; Ergebnis wäre unvollständig.", 502)
             if page_number and page and page == items[-len(page) :]:
                 raise ToolError("Prism liefert wiederholt dieselbe Seite; das Ergebnis wäre unvollständig.")
             items.extend(page)
+            if most is not None and len(items) >= most:
+                return {**response, "data": items[:most]}
             total = (response.get("metadata") or {}).get("totalAvailableResults")
             if isinstance(total, int) and len(items) < total:
                 if not page:
@@ -239,12 +355,18 @@ class PrismClient:
         raise ToolError("Prism-Abfrage überschreitet die Sicherheitsgrenze; Ergebnis wäre unvollständig.")
 
     async def v4_get(self, namespace: str, version: str, resource: str, ext_id: str) -> dict[str, Any]:
+        version = await self.v4_version(namespace, version)
         return await self._call("GET", f"/api/{namespace}/{version}/{resource}/{ext_id}")
 
     async def v4_query(
         self, namespace: str, version: str, resource: str, params: dict[str, str]
     ) -> dict[str, Any]:
+        version = await self.v4_version(namespace, version)
         return await self._call("GET", f"/api/{namespace}/{version}/{resource}?{urlencode(params)}")
+
+    async def v1_get(self, resource: str) -> dict[str, Any]:
+        """Read-only Prism Gateway v1 resource on the connected Prism Central."""
+        return await self._call("GET", f"/PrismGateway/services/rest/v1/{resource.lstrip('/')}")
 
     async def v2_get(self, resource: str) -> dict[str, Any]:
         """Read-only Prism Gateway v2 resource on the connected Prism Central."""

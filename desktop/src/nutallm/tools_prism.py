@@ -6,10 +6,12 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from .prism import PrismClient
+from . import prism_v4
+from .prism import PrismClient, PrismError
 from .tools import Tool, ToolError, ToolRegistry
 
 _PLACEHOLDER = re.compile(r"\{([a-zA-Z0-9_]+)\}")
@@ -44,6 +46,34 @@ def _tib(b: float) -> str:
     return f"{b / 1024**4:.1f} TiB"
 
 
+def _hours(hours: int) -> dict[str, str]:
+    end = datetime.now(UTC)
+    form = "%Y-%m-%dT%H:%M:%S.000Z"
+    return {
+        "$startTime": (end - timedelta(hours=hours)).strftime(form),
+        "$endTime": end.strftime(form),
+        "$samplingInterval": "300",
+    }
+
+
+def _newest(stats: dict[str, Any], key: str) -> Any:
+    """Der jüngste Messwert einer v4-Zeitreihe."""
+    rows = [x for x in stats.get(key) or [] if isinstance(x, dict) and x.get("value") is not None]
+    return max(rows, key=lambda x: str(x.get("timestamp") or ""))["value"] if rows else None
+
+
+async def _storage_by_cluster(prism: PrismClient, clusters: list[dict]) -> list[str]:
+    rows = []
+    for c in clusters:
+        answer = await prism.v4_query("clustermgmt", "v4.0", f"stats/clusters/{c['metadata']['uuid']}",
+                                      {**_hours(1), "$select": "storageCapacityBytes,storageUsageBytes"})  # fmt: skip
+        stats = answer.get("data") if isinstance(answer.get("data"), dict) else {}
+        cap, use = _newest(stats, "storageCapacityBytes"), _newest(stats, "storageUsageBytes")
+        if cap and use is not None:
+            rows.append(f"{c['status'].get('name')}: {_tib(use)} von {_tib(cap)} ({use / cap:.0%})")
+    return rows
+
+
 async def cluster_overview(prism: PrismClient) -> str:
     clusters = await prism.list("cluster", length=50)
     hosts = await prism.list("host", length=200)
@@ -62,13 +92,24 @@ async def cluster_overview(prism: PrismClient) -> str:
         lines.append(f"{kind} {st.get('name')}: Version {ver}{vip}{extra}")
         for h in by_cluster.get(c["metadata"]["uuid"], []):
             hs, hr = h["status"], h["status"].get("resources", {})
-            gpus = ", ".join(f"{g.get('name')} [{g.get('status', '?')}]" for g in hr.get("gpu_list") or [])
+            gpus = ", ".join(
+                f"{g.get('name')} [{g['status']}]" if g.get("status") else str(g.get("name")) for g in hr.get("gpu_list") or []
+            )
             lines.append(
                 f"  - {hs.get('name') or '(PCVM)'}: CVM {(hr.get('controller_vm') or {}).get('ip', '?')}, "
                 f"Hypervisor {(hr.get('hypervisor') or {}).get('ip', '?')}, {hr.get('num_cpu_cores', '?')} Kerne, "
                 f"{_gib(hr.get('memory_capacity_mib'))} RAM" + (f", GPU {gpus}" if gpus else "")
             )
-    try:  # Speicher je Host (best effort)
+    try:  # Speicher je Cluster über v4, sonst je Host über v3 (best effort)
+        rows = await _storage_by_cluster(
+            prism, [c for c in clusters if "PRISM_CENTRAL" not in (c["status"].get("resources", {}).get("config", {}).get("service_list") or [])]
+        )
+        if rows:
+            return "\n".join([*lines, "Speicher je Cluster: " + "; ".join(rows)])
+    except PrismError as exc:
+        if not exc.old_api_may_help:
+            return "\n".join(lines) or "Keine Cluster gefunden."
+    try:
         g = await prism.groups(
             {
                 "entity_type": "host",
@@ -287,12 +328,32 @@ def _v4_items(response: dict[str, Any]) -> list[dict[str, Any]]:
     return data if isinstance(data, list) else []
 
 
+async def _v4_or_old(
+    prism: PrismClient,
+    new: tuple[str, str],
+    old: Callable[[], Awaitable[list[dict]]],
+    convert: Callable[[dict], dict] = lambda x: x,
+) -> tuple[list[dict[str, Any]], bool]:
+    """(Einträge, aus der alten API?). Hat auch die alte API nichts, zählt der Fehler von v4."""
+    try:
+        return _v4_items(await prism.v4_list(new[0], "v4.0", new[1])), False
+    except PrismError as exc:
+        if not exc.old_api_may_help:
+            raise
+        try:
+            return [convert(x) for x in await old()], True
+        except PrismError as second:
+            raise (exc if second.status in (404, 405) else second) from None
+
+
 async def flow_policies_list(prism: PrismClient, name_contains: str | None = None, limit: int = 50) -> str:
     """Flow Network Security Policies inkl. Status und Regelanzahl (read-only, Prism Central v4)."""
-    response = await prism.v4_list(
-        "microseg", "v4.0", "config/policies", limit=min(max(limit, 1), 100)
+    policies, _ = await _v4_or_old(
+        prism,
+        ("microseg", "config/policies"),
+        lambda: prism.list_all("network_security_rule", old=True),
+        prism_v4.old_policy,
     )
-    policies = _v4_items(response)
     if name_contains:
         policies = [p for p in policies if name_contains.casefold() in str(p.get("name", "")).casefold()]
     rows = []
@@ -315,18 +376,22 @@ async def flow_policies_list(prism: PrismClient, name_contains: str | None = Non
 
 async def vm_snapshots_list(prism: PrismClient, name_contains: str | None = None, limit: int = 30) -> str:
     """AHV VM Recovery Points (lokale/geschützte Snapshots), read-only."""
-    response = await prism.v4_list("vmm", "v4.2", "ahv/config/vm-recovery-points", limit=100)
-    points = _v4_items(response)
-    vm_names: dict[str, str] = {}
+    try:
+        points = _v4_items(await prism.v4_list("vmm", "v4.2", "ahv/config/vm-recovery-points", limit=100))
+    except PrismError as exc:
+        if not exc.old_api_may_help:
+            raise
+        # Ältere Prism Central führen sie nur unter Data Protection, je Recovery Point mit allen VMs darin.
+        found = _v4_items(await prism.v4_list("dataprotection", "v4.0", "config/recovery-points", limit=100))
+        points = [{**point, "vmExtId": vm.get("vmExtId")} for point in found for vm in point.get("vmRecoveryPoints") or []]
+    vm_names = {e["metadata"]["uuid"]: e["status"]["name"] for e in await prism.list_all("vm", length=500)} if points or name_contains else {}
     if name_contains:
-        for vm in await prism.list_all("vm", length=500):
-            if name_contains.casefold() in vm.get("status", {}).get("name", "").casefold():
-                vm_names[vm.get("metadata", {}).get("uuid", "")] = vm["status"]["name"]
+        vm_names = {k: n for k, n in vm_names.items() if name_contains.casefold() in n.casefold()}
         if not vm_names:
             return f"Keine VM mit '{name_contains}' gefunden; für Snapshots wird der VM-Name gefiltert."
     rows = []
     for point in points:
-        vm_id = point.get("vmExtId") or point.get("vmExtIdList", [None])[0]
+        vm_id = point.get("vmExtId")
         vm_name = vm_names.get(vm_id, "")
         if name_contains and vm_id not in vm_names:
             continue
@@ -359,61 +424,38 @@ async def storage_containers_list(
     prism: PrismClient, name_contains: str | None = None, hours: int = 1, limit: int = 30
 ) -> str:
     """Storage Container configuration and recent capacity/IOPS stats, read-only."""
-    response = await prism.v4_list("clustermgmt", "v4.0", "config/storage-containers", limit=100)
-    containers = _v4_items(response)
+    containers, old = await _v4_or_old(
+        prism,
+        ("clustermgmt", "config/storage-containers"),
+        lambda: prism.v2_list("storage_containers/"),
+        prism_v4.old_container,
+    )
     if name_contains:
         containers = [c for c in containers if name_contains.casefold() in str(c.get("name", "")).casefold()]
-    end = datetime.now(UTC)
-    start = end - timedelta(hours=max(1, min(hours, 24)))
-    start_s, end_s = (
-        start.isoformat(timespec="seconds").replace("+00:00", "Z"),
-        end.isoformat(timespec="seconds").replace("+00:00", "Z"),
-    )
+    span = _hours(max(1, min(hours, 24)))
     rows = []
     for c in containers[:limit]:
-        ext_id = c.get("extId")
-        stat = {}
-        if ext_id:
+        ext_id, stats = c.get("containerExtId"), {}
+        if ext_id and not old:
             try:
-                data = await prism.v4_query(
-                    "clustermgmt",
-                    "v4.0",
-                    f"config/storage-containers/{ext_id}/$stats",
-                    {
-                        "$startTime": start_s,
-                        "$endTime": end_s,
-                        "$samplingInterval": "300",
-                        "$statType": "AVG",
-                    },
+                answer = await prism.v4_query(
+                    "clustermgmt", "v4.0", f"stats/storage-containers/{ext_id}", {**span, "$statType": "AVG"}
                 )
-                stat_items = data.get("data", [])
-                stat = stat_items[-1] if stat_items and isinstance(stat_items, list) else {}
-            except ToolError:
-                stat = {}
-
-        def last_value(key: str, stats: dict[str, Any] = stat) -> Any:
-            values = stats.get(key) or []
-            return (
-                values[-1].get("value")
-                if isinstance(values, list) and values and isinstance(values[-1], dict)
-                else None
-            )
-
-        cap, used, free = (
-            last_value("storageCapacityBytes"),
-            last_value("storageUsageBytes"),
-            last_value("storageFreeBytes"),
-        )
-        if cap is not None and used is not None:
+                stats = answer["data"] if isinstance(answer.get("data"), dict) else {}
+            except PrismError as exc:
+                if not exc.old_api_may_help:
+                    raise
+        cap, used, free = (_newest(stats, f"storage{x}Bytes") for x in ("Capacity", "Usage", "Free"))
+        if cap and used is not None:
             capacity = f"{_fmt_bytes(used)} / {_fmt_bytes(cap)} ({float(used) / float(cap):.0%})"
         else:
             capacity = f"max {_fmt_bytes(c.get('maxCapacityBytes'))}; Stats nicht verfügbar"
-        iops = last_value("controllerNumIops") or "?"
-        latency = last_value("controllerAvgIoLatencyUSecs") or "?"
+        iops = _newest(stats, "controllerNumIops")
+        latency = _newest(stats, "controllerAvgIoLatencyuSecs")
         rows.append(
-            f"- {c.get('name', '(ohne Name)')} | {c.get('clusterName', '?')} | Belegung {capacity}"
+            f"- {c.get('name', '(ohne Name)')} | {c.get('clusterName') or '?'} | Belegung {capacity}"
             + (f" | frei {_fmt_bytes(free)}" if free is not None else "")
-            + f" | IOPS {iops} | Ø Latenz {latency} µs | RF {c.get('replicationFactor', '?')}"
+            + f" | IOPS {'?' if iops is None else iops} | Ø Latenz {'?' if latency is None else latency} µs | RF {c.get('replicationFactor') or '?'}"
         )
     return (
         f"{len(containers)} Storage Container, gezeigt {len(rows)} (Stats: letzte {max(1, min(hours, 24))} h):\n"
@@ -537,6 +579,26 @@ def _redact_inventory(value: Any) -> Any:
     return value
 
 
+async def _old_license(prism: PrismClient) -> list[dict]:
+    return [await prism.v1_get("license")]
+
+
+async def _parts(prism: PrismClient, *parts: tuple[str, str, str, str | None]) -> dict[str, Any]:
+    """Mehrere Listen. Fehlt eine, steht dort der Grund, und die übrigen kommen trotzdem."""
+    found: dict[str, Any] = {}
+    for key, area, path, kind in parts:
+        try:
+            if kind:
+                found[key], _ = await _v4_or_old(prism, (area, path), lambda kind=kind: prism.list_all(kind, old=True))
+            else:
+                found[key] = _v4_items(await prism.v4_list(area, "v4.0", path))
+        except PrismError as exc:
+            if not exc.old_api_may_help:
+                raise
+            found[key] = {"unavailable": str(exc)}
+    return found
+
+
 async def nutadoc_inventory(prism: PrismClient, dataset: str, limit: int = 50) -> str:
     """Read further datasets collected by Nutadoc, using Prism Central only."""
     limit = max(1, min(int(limit or 50), 100))
@@ -547,9 +609,9 @@ async def nutadoc_inventory(prism: PrismClient, dataset: str, limit: int = 50) -
     elif dataset == "alerts_config":
         records = await prism.v2_get("alerts/configuration")
     elif dataset == "licenses":
-        records = _v4_items(await prism.v4_list("licensing", "v4.0", "config/licenses", limit=limit))
+        records, _ = await _v4_or_old(prism, ("licensing", "config/licenses"), lambda: _old_license(prism))
     elif dataset == "disks":
-        records = _v4_items(await prism.v4_list("clustermgmt", "v4.0", "config/disks", limit=limit))
+        records, _ = await _v4_or_old(prism, ("clustermgmt", "config/disks"), lambda: prism.v2_list("disks/"))
     elif dataset == "software":
         records = _v4_items(await prism.v4_list("lifecycle", "v4.0", "resources/entities", limit=limit))
     elif dataset == "storage_containers":
@@ -584,25 +646,23 @@ async def nutadoc_inventory(prism: PrismClient, dataset: str, limit: int = 50) -
                     entry[key] = {"unavailable": str(exc)}
             records.append(entry)
     elif dataset == "networking":
-        records = {}
-        for key, path in (
-            ("subnets", "config/subnets"),
-            ("virtual_switches", "config/virtual-switches"),
-            ("vpcs", "config/vpcs"),
-        ):
-            records[key] = _v4_items(await prism.v4_list("networking", "v4.0", path, limit=limit))
+        records = await _parts(
+            prism,
+            ("subnets", "networking", "config/subnets", "subnet"),
+            ("virtual_switches", "networking", "config/virtual-switches", None),
+            ("vpcs", "networking", "config/vpcs", "vpc"),
+        )
     elif dataset == "governance":
-        records = {}
-        for key, namespace, path in (
-            ("categories", "prism", "config/categories"),
-            ("flow_policies", "microseg", "config/policies"),
-            ("service_groups", "microseg", "config/service-groups"),
-        ):
-            records[key] = _v4_items(await prism.v4_list(namespace, "v4.0", path, limit=limit))
+        records = await _parts(
+            prism,
+            ("categories", "prism", "config/categories", "category"),
+            ("flow_policies", "microseg", "config/policies", "network_security_rule"),
+            ("service_groups", "microseg", "config/service-groups", "service_group"),
+        )
         # Policies are summaries; Nutadoc also reads each full policy to expose its rules.
         details = []
-        for policy in records["flow_policies"]:
-            ext_id = policy.get("extId")
+        for policy in records["flow_policies"] if isinstance(records["flow_policies"], list) else []:
+            ext_id = policy.get("extId")  # Einträge aus v3 haben keine extId und sind schon vollständig
             if ext_id:
                 details.append(await prism.v4_get("microseg", "v4.0", f"config/policies/{ext_id}"))
         records["flow_policy_details"] = details
@@ -660,6 +720,11 @@ async def _cluster_vips(prism: PrismClient) -> list[tuple[str, str]]:
 async def prism_capabilities(prism: PrismClient) -> str:
     """Probe a small set of read-only APIs; absence and access denied are not equivalent."""
     checks = [
+        ("VMs", "vmm", "v4.0", "ahv/config/vms"),
+        ("Cluster und Hosts", "clustermgmt", "v4.0", "config/clusters"),
+        ("Netze", "networking", "v4.0", "config/subnets"),
+        ("Alerts", "monitoring", "v4.0", "serviceability/alerts"),
+        ("Tasks", "prism", "v4.0", "config/tasks"),
         ("Flow Network Security", "microseg", "v4.0", "config/policies"),
         ("VM Recovery Points", "vmm", "v4.2", "ahv/config/vm-recovery-points"),
         ("Storage Container", "clustermgmt", "v4.0", "config/storage-containers"),
@@ -670,15 +735,20 @@ async def prism_capabilities(prism: PrismClient) -> str:
         try:
             await prism.v4_query(namespace, version, resource, {"$page": "0", "$limit": "1"})
             state = "verfügbar und lesbar"
-        except ToolError as exc:
-            error = str(exc)
-            if "403" in error:
+        except PrismError as exc:
+            if not exc.old_api_may_help:
+                raise
+            if exc.status == 403:
                 state = "nicht prüfbar: Leseberechtigung fehlt (403)"
-            elif "404" in error:
+            elif exc.status == 404:
                 state = "Endpunkt nicht gefunden (404): Version oder Dienst prüfen"
             else:
-                state = "Prüfung fehlgeschlagen: " + error
+                state = "Prüfung fehlgeschlagen: " + str(exc)
+        version = await prism.v4_version(namespace, version)
         lines.append(f"- {label} ({version}): {state}")
+    old = sorted(kind for kind, api in prism.read_by.items() if api == "v3" and kind in prism_v4.KINDS)
+    if old:
+        lines.append(f"Über die alte API v3 gelesen: {', '.join(old)}")
     return "Prism-Funktionsprüfung (nur Lesezugriffe; zeitpunktbezogen):\n" + "\n".join(lines)
 
 
@@ -771,7 +841,7 @@ def register_prism_tools(reg: ToolRegistry, prism: PrismClient) -> None:
     )
     tool(
         "storage_containers_list",
-        "Storage Container und (wenn vom Prism Central unterstützt) aktuelle Kapazitäts-/Belegungs-/IOPS-/Latenzstatistiken. Nur lesend, Prism Central v4.0.",
+        "Storage Container und (wenn vom Prism Central unterstützt) aktuelle Kapazitäts-/Belegungs-/IOPS-/Latenzstatistiken. Nur lesend.",
         {"name_contains": {"type": "string"}, "hours": {"type": "integer"}, "limit": {"type": "integer"}},
         storage_containers_list,
     )
