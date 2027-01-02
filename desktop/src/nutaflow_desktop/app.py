@@ -650,7 +650,7 @@ def create_app(
     @app.get("/nutacheck/", response_class=HTMLResponse)
     async def nutacheck_index(request: Request) -> HTMLResponse:
         html = (request.app.state.assets_path / "nutacheck.html").read_text(encoding="utf-8")
-        return HTMLResponse(add_navigation(html, "nutacheck"), headers={"Cache-Control": "no-store"})
+        return HTMLResponse(add_navigation(html, "nutacheck", request), headers={"Cache-Control": "no-store"})
 
     @app.get("/nutacheck/{filename}")
     async def nutacheck_asset(filename: str, request: Request) -> Response:

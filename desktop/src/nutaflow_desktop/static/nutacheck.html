@@ -9,13 +9,13 @@
 </head>
 <body>
   <main class="check">
-    <header>
+    <header id="intro">
       <h1 data-suite-de="Was hast du vor?" data-suite-en="What are you planning?">Was hast du vor?</h1>
       <p data-suite-de="NutaCheck prüft vorab oder bringt dich direkt ins passende Werkzeug." data-suite-en="NutaCheck runs the checks first or takes you straight to the right tool.">NutaCheck prüft vorab oder bringt dich direkt ins passende Werkzeug.</p>
     </header>
-    <div class="goals">
-      <button type="button" data-goal="install" aria-pressed="false"><strong data-suite-de="Neu installieren" data-suite-en="New installation">Neu installieren</strong><span data-suite-de="Adressen frei, IPMI, DNS, Zeit und Netze prüfen" data-suite-en="Check free addresses, IPMI, DNS, time and networks">Adressen frei, IPMI, DNS, Zeit und Netze prüfen</span></button>
-      <button type="button" data-goal="update" aria-pressed="false"><strong data-suite-de="Updaten" data-suite-en="Update">Updaten</strong><span data-suite-de="Cluster, Prism Central und LCM-Quellen prüfen" data-suite-en="Check the cluster, Prism Central and LCM sources">Cluster, Prism Central und LCM-Quellen prüfen</span></button>
+    <div class="goals" id="goals">
+      <a href="#install"><strong data-suite-de="Neu installieren" data-suite-en="New installation">Neu installieren</strong><span data-suite-de="Adressen frei, IPMI, DNS, Zeit und Netze prüfen" data-suite-en="Check free addresses, IPMI, DNS, time and networks">Adressen frei, IPMI, DNS, Zeit und Netze prüfen</span></a>
+      <a href="#update"><strong data-suite-de="Updaten" data-suite-en="Update">Updaten</strong><span data-suite-de="Cluster, Prism Central und LCM-Quellen prüfen" data-suite-en="Check the cluster, Prism Central and LCM sources">Cluster, Prism Central und LCM-Quellen prüfen</span></a>
       <a href="/nutadoc/"><strong data-suite-de="Aktuelle Doku erstellen" data-suite-en="Create current documentation">Aktuelle Doku erstellen</strong><span data-suite-de="Weiter in NutaDoc" data-suite-en="Continue in NutaDoc">Weiter in NutaDoc</span></a>
       <a href="/nutallm/"><strong data-suite-de="Die Umgebung per KI befragen" data-suite-en="Ask the environment using AI">Die Umgebung per KI befragen</strong><span data-suite-de="Weiter in NutaLLM" data-suite-en="Continue in NutaLLM">Weiter in NutaLLM</span></a>
     </div>

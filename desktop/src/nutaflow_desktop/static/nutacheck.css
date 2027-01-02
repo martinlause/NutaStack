@@ -12,7 +12,6 @@
 .goals strong { font: 600 1.3rem/1.2 var(--suite-head); }
 .goals span { color: var(--suite-muted); font-size: .9375rem; line-height: 1.35; }
 .goals > :hover { background: var(--suite-raised); }
-.goals > [aria-pressed=true] { background: var(--suite-selected); border-color: var(--suite-action); }
 #plan, #report { margin-top: 36px; }
 #prefilled:not(:empty) { margin-bottom: 20px; }
 .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 48px; }

@@ -68,7 +68,7 @@
   const fill = (pair, values) => t(...pair).replace(/\{(\d)\}/g, (_, i) => roles[values[i]] ? role(values[i]) : values[i] ?? '').trim();
   const el = (tag, text, name) => { const node = document.createElement(tag); if (text != null) node.textContent = text; if (name) node.className = name; return node; };
 
-  let goal = '', last = null;
+  let goal = '', last = null, run = 0;
 
   function addRole(name) {
     const row = el('div', null, 'role');
@@ -105,15 +105,23 @@
     darksite: goal === 'update' ? form.elements.darksite.value : '',
   });
 
-  function choose(next) {
-    goal = next;
-    for (const button of document.querySelectorAll('[data-goal]')) button.setAttribute('aria-pressed', String(button.dataset.goal === goal));
+  // The address names the goal: /nutacheck/#install. Without one the page offers all goals.
+  const side = window.StackSide, head = side.pageHead();
+  document.querySelector('main').prepend(head.node);
+  function follow() {
+    const item = ['install', 'update'].includes(location.hash.slice(1)) ? side.find(location.hash.slice(1)) : null;
+    goal = item ? item.id : '';
+    for (const name of ['intro', 'goals']) id(name).hidden = Boolean(item);
     for (const node of form.querySelectorAll('[data-only]')) node.hidden = node.dataset.only !== goal;
-    form.hidden = false;
+    form.hidden = !item;
     id('report').hidden = true;
     id('status').textContent = '';
+    last = null;
+    head.show(item);
+    side.setFeature(goal);
   }
-  for (const button of document.querySelectorAll('[data-goal]')) button.onclick = () => choose(button.dataset.goal);
+  window.addEventListener('hashchange', follow);
+  follow();
 
   let project = null;
   const source = () => {
@@ -168,6 +176,7 @@
   form.onsubmit = async event => {
     event.preventDefault();
     const start = id('start'), status = id('status');
+    const mine = ++run, asked = goal;
     start.disabled = true;
     status.className = '';
     status.textContent = t('Prüfung läuft. Ohne Antwort dauert jede Adresse ein paar Sekunden.', 'Checking. Addresses that do not respond take a few seconds.');
@@ -175,12 +184,15 @@
       const response = await fetch('/nutacheck/api/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(read())});
       const data = await response.json();
       if (!response.ok) throw Error(inputErrors[data.code] ? fill(inputErrors[data.code], [data.value]) : data.detail || t('Die Eingaben sind unvollständig.', 'The input is incomplete.'));
+      // The goal was changed while the check ran: its result belongs to another page.
+      if (mine !== run || asked !== goal) return;
       last = data;
       status.textContent = '';
       show();
       id('verdict').focus({preventScroll: true});
       id('report').scrollIntoView({block: 'start'});
     } catch (error) {
+      if (asked !== goal) return;
       status.className = 'error';
       status.textContent = error instanceof TypeError ? t('NutaStack antwortet nicht.', 'NutaStack does not respond.') : error.message;
     } finally { start.disabled = false; }
