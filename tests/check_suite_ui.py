@@ -319,7 +319,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     page.goto(base+"/")
     order=lambda:page.evaluate("[...document.querySelectorAll('.tool-list>li')].map(li=>li.dataset.tool)")
     page.locator("[data-tool=flow] .unit-grip").press("ArrowDown")
-    assert order()==["doc","flow","api","llm"]
+    assert order()==["check","doc","flow","api","llm"]
     # Measure once the open project is drawn above the rack and the moved unit rests.
     page.wait_for_selector(".side-panel")
     page.locator(".tool-list").evaluate("list=>Promise.all(list.getAnimations({subtree:true}).map(a=>a.finished.catch(()=>{})))")
@@ -330,7 +330,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     page.mouse.move(grip["x"]+10,page.locator(".tool-list>li").first.bounding_box()["y"]+5,steps=5)
     page.mouse.up()
     page.reload()
-    assert order()==["llm","doc","flow","api"],order()
+    assert order()==["llm","check","doc","flow","api"],order()
     page.keyboard.press("Control+k")
     page.locator("#term").fill("alp")
     expect(page.locator("#hits>*")).to_have_count(1)

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>NutaCheck</title>
+  <link rel="stylesheet" href="/nutacheck/nutacheck.css">
+  <script defer src="/nutacheck/nutacheck.js"></script>
+</head>
+<body>
+  <main class="check">
+    <header id="intro">
+      <h1 data-suite-de="Was hast du vor?" data-suite-en="What are you planning?">Was hast du vor?</h1>
+      <p data-suite-de="NutaCheck prüft vorab oder bringt dich direkt ins passende Werkzeug." data-suite-en="NutaCheck runs the checks first or takes you straight to the right tool.">NutaCheck prüft vorab oder bringt dich direkt ins passende Werkzeug.</p>
+    </header>
+    <div class="goals" id="goals">
+      <a href="#install"><strong data-suite-de="Neu installieren" data-suite-en="New installation">Neu installieren</strong><span data-suite-de="Adressen frei, IPMI, DNS, Zeit und Netze prüfen" data-suite-en="Check free addresses, IPMI, DNS, time and networks">Adressen frei, IPMI, DNS, Zeit und Netze prüfen</span></a>
+      <a href="#update"><strong data-suite-de="Updaten" data-suite-en="Update">Updaten</strong><span data-suite-de="Cluster, Prism Central und LCM-Quellen prüfen" data-suite-en="Check the cluster, Prism Central and LCM sources">Cluster, Prism Central und LCM-Quellen prüfen</span></a>
+      <a href="/nutadoc/"><strong data-suite-de="Aktuelle Doku erstellen" data-suite-en="Create current documentation">Aktuelle Doku erstellen</strong><span data-suite-de="Weiter in NutaDoc" data-suite-en="Continue in NutaDoc">Weiter in NutaDoc</span></a>
+      <a href="/nutallm/"><strong data-suite-de="Die Umgebung per KI befragen" data-suite-en="Ask the environment using AI">Die Umgebung per KI befragen</strong><span data-suite-de="Weiter in NutaLLM" data-suite-en="Continue in NutaLLM">Weiter in NutaLLM</span></a>
+    </div>
+
+    <form id="plan" hidden novalidate>
+      <p id="prefilled" role="status"></p>
+      <div class="columns">
+        <section>
+          <h2 data-suite-de="Adressen" data-suite-en="Addresses">Adressen</h2>
+          <p class="hint" data-suite-de="Einzelne IPs oder Bereiche, zum Beispiel 10.0.0.11-14. Leere Felder werden nicht geprüft." data-suite-en="Single IPs or ranges, for example 10.0.0.11-14. Empty fields are skipped.">Einzelne IPs oder Bereiche, zum Beispiel 10.0.0.11-14. Leere Felder werden nicht geprüft.</p>
+          <div id="roles"></div>
+        </section>
+        <section>
+          <h2 data-suite-de="Dienste" data-suite-en="Services">Dienste</h2>
+          <label><span data-suite-de="DNS-Server" data-suite-en="DNS servers">DNS-Server</span><input name="dns" autocomplete="off" placeholder="10.0.0.5, 10.0.0.6"></label>
+          <label><span data-suite-de="Namen, die auflösen müssen" data-suite-en="Names that must resolve">Namen, die auflösen müssen</span><textarea name="names" rows="2" placeholder="pc01.example.test"></textarea></label>
+          <label><span data-suite-de="NTP-Server" data-suite-en="NTP servers">NTP-Server</span><input name="ntp" autocomplete="off" placeholder="10.0.0.5, ntp.example.test"></label>
+          <label data-only="update"><span data-suite-de="LCM-Dark-Site-Server (nur ohne Internetzugang)" data-suite-en="LCM dark site server (only without internet access)">LCM-Dark-Site-Server (nur ohne Internetzugang)</span><input name="darksite" autocomplete="off"></label>
+          <label><span>AOS</span><select name="version"><option value="7">AOS 7.x</option><option value="6">AOS 6.x</option></select></label>
+          <h2 data-suite-de="Netze" data-suite-en="Networks">Netze</h2>
+          <div id="nets"></div>
+          <button type="button" id="addNet" data-suite-de="Netz hinzufügen" data-suite-en="Add network">Netz hinzufügen</button>
+        </section>
+      </div>
+      <div class="go"><button type="submit" id="start" data-suite-de="Jetzt prüfen" data-suite-en="Run checks">Jetzt prüfen</button>
+      <p id="status" role="status"></p></div>
+    </form>
+
+    <section id="report" hidden>
+      <div class="verdict"><h2 id="verdict" tabindex="-1"></h2><p data-suite-de="Gemessen von dem Rechner, auf dem NutaStack läuft. Es wurde nur gelesen, nichts geändert." data-suite-en="Measured from the computer running NutaStack. Read only, nothing was changed.">Gemessen von dem Rechner, auf dem NutaStack läuft. Es wurde nur gelesen, nichts geändert.</p></div>
+      <div id="groups"></div>
+      <div class="next"><a id="next" href="/nutaflow/"></a><button type="button" id="copy" data-suite-de="Ergebnis kopieren" data-suite-en="Copy result">Ergebnis kopieren</button><span id="copied" role="status"></span></div>
+      <details><summary data-suite-de="Basis-Ports zwischen den Systemen" data-suite-en="Base ports between the systems">Basis-Ports zwischen den Systemen</summary>
+        <p data-suite-de="Diese Freigaben braucht das Vorhaben mindestens. Strecken zwischen zwei anderen Systemen kann NutaCheck von hier nicht messen. Die volle Matrix mit deinen Adressen liefert NutaFlow." data-suite-en="The minimum rules for this task. NutaCheck cannot measure paths between two other systems from here. NutaFlow provides the full matrix with your addresses.">Diese Freigaben braucht das Vorhaben mindestens. Strecken zwischen zwei anderen Systemen kann NutaCheck von hier nicht messen. Die volle Matrix mit deinen Adressen liefert NutaFlow.</p>
+        <div class="scroll"><table><thead><tr><th data-suite-de="Von" data-suite-en="From">Von</th><th data-suite-de="Nach" data-suite-en="To">Nach</th><th>Port</th><th data-suite-de="Dienst" data-suite-en="Service">Dienst</th></tr></thead><tbody id="ports"></tbody></table></div>
+      </details>
+    </section>
+  </main>
+</body>
+</html>

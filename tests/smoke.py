@@ -59,6 +59,7 @@ with TemporaryDirectory() as state:
             "/nutaflow/3d/flow-game.css": "#gameCard",
             "/nutaflow/3d/three.min.js": "three.js 0.188.0",
             "/nutadoc/": "NutaDoc",
+            "/nutacheck/": "Was hast du vor?",
             "/nutapi/": "Prism live abfragen",
             "/nutapi/live/": "Gemeinsames Prism-Profil",
             "/desktop.js": "Aktuelles Projekt als JSON exportieren",
@@ -77,11 +78,12 @@ with TemporaryDirectory() as state:
             "CloudNativePG", 'id="releaseNotes"', "internes Sprachmodell in NKP",
         ))
         assert client.post("/nutapi/api/query", json={}).status_code == 403
+        assert client.post("/nutacheck/api/run", json={}).status_code == 403
         assert client.put("/api/desktop/language", json={"language": "fr"}).status_code == 403
         assert client.post("/api/desktop/updates/install").status_code == 403
         assert 'data-stack-language' in client.get("/").text
         assert client.get("/stack-shell.css").status_code == 200
-        for route, current in (("/", "/"), ("/nutaflow/", "/nutaflow/"),
+        for route, current in (("/", "/"), ("/nutaflow/", "/nutaflow/"), ("/nutacheck/", "/nutacheck/"),
                                ("/nutadoc/", "/nutadoc/"), ("/nutapi/", "/nutapi/"),
                                ("/nutapi/live/", "/nutapi/")):
             page = client.get(route).text

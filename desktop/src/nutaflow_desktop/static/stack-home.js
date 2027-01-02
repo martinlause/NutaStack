@@ -270,7 +270,7 @@
   }
 
   for (const type of ['pointerover', 'pointerout', 'focusin', 'focusout']) list.addEventListener(type, () => requestAnimationFrame(() => {
-    for (const unit of units()) cables[unit.dataset.tool].group.classList.toggle('is-busy', unit.matches(':hover, :focus-within'));
+    for (const unit of units()) cables[unit.dataset.tool]?.group.classList.toggle('is-busy', unit.matches(':hover, :focus-within'));
   }));
   if ('boot' in document.documentElement.dataset) setTimeout(() => { delete document.documentElement.dataset.boot; }, 1900);
 

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from urllib.error import HTTPError, URLError
 
 import asyncio
 import base64
@@ -180,7 +179,7 @@ def create_app(
         if origin and origin not in {f"http://{host}", f"https://{host}"}:
             return Response("Forbidden origin", status_code=403)
         public = request.url.path in {"/healthz", "/desktop/session", "/", "/desktop.js", "/desktop.css", "/stack.css"}
-        protected_api = request.url.path.startswith(("/api/", "/nutaflow/api/", "/nutadoc/api/", "/nutapi/api/", "/nutallm/"))
+        protected_api = request.url.path.startswith(("/api/", "/nutaflow/api/", "/nutadoc/api/", "/nutapi/api/", "/nutacheck/api/", "/nutallm/"))
         document = request.headers.get("sec-fetch-dest") == "document" or (
             "text/html" in request.headers.get("accept", "") and request.method == "GET"
         )
@@ -232,6 +231,7 @@ def create_app(
     def add_navigation(html: str, current: str, request: Request) -> str:
         items = (
             ("home", "/", "NutaStack"),
+            ("nutacheck", "/nutacheck/", "NutaCheck"),
             ("nutaflow", "/nutaflow/", "NutaFlow"),
             ("nutadoc", "/nutadoc/", "NutaDoc"),
             ("nutapi", "/nutapi/", "NutAPI"),
@@ -646,6 +646,46 @@ def create_app(
             headers={"Cache-Control": "public, max-age=31536000, immutable"},
         )
 
+    @app.get("/nutacheck/", response_class=HTMLResponse)
+    async def nutacheck_index(request: Request) -> HTMLResponse:
+        html = (request.app.state.assets_path / "nutacheck.html").read_text(encoding="utf-8")
+        return HTMLResponse(add_navigation(html, "nutacheck", request), headers={"Cache-Control": "no-store"})
+
+    @app.get("/nutacheck/{filename}")
+    async def nutacheck_asset(filename: str, request: Request) -> Response:
+        types = {"nutacheck.js": "application/javascript", "nutacheck.css": "text/css"}
+        if filename not in types:
+            raise HTTPException(404)
+        return Response((request.app.state.assets_path / filename).read_bytes(), media_type=types[filename],
+                        headers={"Cache-Control": "no-store"})
+
+    @app.get("/nutacheck/api/prefill")
+    async def nutacheck_prefill(request: Request) -> dict[str, Any]:
+        from nutaflow_desktop.nutacheck import prefill
+
+        key = read_workspace().get("project")
+        try:
+            project = request.app.state.project_store.get(key) if key else None
+        except KeyError:
+            project = None
+        return {"project": project["name"], **prefill(project["data"])} if project else {"project": None}
+
+    @app.post("/nutacheck/api/run")
+    async def nutacheck_run(request: Request) -> Response:
+        from starlette.concurrency import run_in_threadpool
+        from nutaflow_desktop.nutacheck import CheckInputError, run
+
+        raw = await request.body()
+        try:
+            body = json.loads(raw) if len(raw) <= 65536 else None
+            if not isinstance(body, dict):
+                raise CheckInputError("input")
+            return JSONResponse(await run_in_threadpool(run, body))
+        except CheckInputError as error:
+            return JSONResponse({"code": error.code, "value": error.value}, status_code=422)
+        except ValueError:
+            return JSONResponse({"code": "input", "value": ""}, status_code=422)
+
     @app.get("/nutapi/", response_class=HTMLResponse)
     async def nutapi_index(request: Request) -> HTMLResponse:
         root = request.app.state.nutapi_path
@@ -682,9 +722,11 @@ def create_app(
         css = (request.app.state.nutapi_path / "style.css").read_text(encoding="utf-8")
         return Response(css, media_type="text/css")
 
-    @app.get("/nutapi/app.js")
-    async def nutapi_js(request: Request) -> Response:
-        script = (request.app.state.nutapi_path / "app.js").read_text(encoding="utf-8")
+    @app.get("/nutapi/{filename}.js")
+    async def nutapi_js(filename: str, request: Request) -> Response:
+        if filename not in {"app", "catalog", "lab"}:
+            raise HTTPException(404)
+        script = (request.app.state.nutapi_path / f"{filename}.js").read_text(encoding="utf-8")
         return Response(script, media_type="application/javascript")
 
     @app.get("/nutapi/live/", response_class=HTMLResponse)
@@ -708,8 +750,7 @@ def create_app(
 
     @app.post("/nutapi/api/query")
     async def nutapi_query(request: Request) -> Response:
-        from starlette.concurrency import run_in_threadpool
-        from nutaflow_desktop.nutapi import run_query
+        from nutaflow_desktop.nutapi import QueryError, run_query
         from nutaflow_desktop.prism import normalize_host
 
         try:
@@ -729,13 +770,11 @@ def create_app(
                             password=password, verify=verify)
             if not body.get("username") or not body.get("password"):
                 raise ValueError("Prism-Benutzer und Kennwort erforderlich.")
-            return JSONResponse(await run_in_threadpool(run_query, body))
+            return JSONResponse(await run_query(body))
         except HTTPException as error:
             return JSONResponse({"error": error.detail}, status_code=error.status_code)
-        except HTTPError as error:
-            return JSONResponse({"error": f"Prism antwortet mit HTTP {error.code}."}, status_code=502)
-        except (URLError, OSError):
-            return JSONResponse({"error": "Prism nicht erreichbar. Adresse, Netzwerk und Zertifikat prüfen."}, status_code=502)
+        except QueryError as error:
+            return JSONResponse({"error": str(error)}, status_code=502)
         except (ValueError, KeyError, TypeError) as error:
             return JSONResponse({"error": str(error)}, status_code=400)
 

@@ -2,6 +2,15 @@
    Texts are [German, English]; the other languages come from suite-text.js. `words` are extra search terms, `next` is the function a page head leads on to. */
 window.StackCatalog = [
   {
+    key: 'check', name: 'NutaCheck', url: '/nutacheck/',
+    groups: [
+      {name: ['Prüfen', 'Check'], items: [
+        {id: 'install', name: ['Neu installieren', 'New installation'], text: ['Freie Adressen, IPMI, DNS, Zeit und Netze vor der Installation prüfen.', 'Check free addresses, IPMI, DNS, time and networks before the installation.'], words: 'Installation Foundation IPMI DNS NTP VLAN Ports'},
+        {id: 'update', name: ['Updaten', 'Update'], text: ['Cluster, Prism Central und LCM-Quellen vor dem Update prüfen.', 'Check the cluster, Prism Central and LCM sources before the update.'], words: 'Upgrade LCM AOS Dark Site DNS NTP Ports'},
+      ]},
+    ],
+  },
+  {
     key: 'flow', name: 'NutaFlow', url: '/nutaflow/',
     groups: [
       {name: ['Daten erfassen', 'Enter data'], items: [

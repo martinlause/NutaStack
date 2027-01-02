@@ -1,0 +1,10 @@
+# Projekte, NutaDoc-Stände und Zugangsschlüssel. Ohne storageClassName gilt die Standardklasse des Clusters.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nutastack-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi

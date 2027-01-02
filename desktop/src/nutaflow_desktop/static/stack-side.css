@@ -62,6 +62,7 @@ html[data-suite] .stack-navigation select:hover {border-color:var(--suite-muted)
 /* Tools. The cable of the open tool runs to the function in use. */
 .side-tools {flex:1; min-height:0; overflow-y:auto; padding:6px 10px 16px; overscroll-behavior:contain; scrollbar-width:thin; border-top:1px solid var(--suite-line)}
 .side-tool {--tool:var(--wire-flow); padding-top:4px}
+.side-tool[data-tool=NutaCheck] {--tool:var(--wire-check)}
 .side-tool[data-tool=NutaDoc] {--tool:var(--wire-doc)}
 .side-tool[data-tool=NutAPI] {--tool:var(--wire-api)}
 .side-tool[data-tool=NutaLLM] {--tool:var(--wire-llm)}
@@ -190,6 +191,7 @@ html[data-suite][data-stack-mode] body .finder input {
 #hits strong {display:block; font-weight:600; color:var(--suite-ink)}
 #hits small {color:var(--suite-muted); font-size:13px}
 #hits i {width:9px; height:12px; border-radius:1.5px; background:var(--tool,transparent)}
+#hits>[data-tool=check] {--tool:var(--wire-check)}
 #hits>[data-tool=flow] {--tool:var(--wire-flow)}
 #hits>[data-tool=doc] {--tool:var(--wire-doc)}
 #hits>[data-tool=api] {--tool:var(--wire-api)}

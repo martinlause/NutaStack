@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nutastack
+  labels: {app.kubernetes.io/name: nutastack}
+spec:
+  # Ein Prozess, eine Person, ein Volume. Mehr Replikate teilen sich weder Anmeldung noch Prism-Passwörter.
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: nutastack}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: nutastack}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: nutastack
+          image: nutastack
+          ports:
+            - {name: http, containerPort: 8080}
+          env:
+            - name: NUTASTACK_HOSTS
+              valueFrom:
+                configMapKeyRef: {name: nutastack-settings, key: host}
+            # Port in der Adresse des Browsers, nicht der Port des Containers.
+            - {name: NUTASTACK_PORT, value: "443"}
+            - name: NUTASTACK_SHOW_KEY
+              value: kubectl -n nutastack-standalone exec deploy/nutastack -- cat /data/access-key
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {memory: 2Gi}
+          # Der Server beantwortet nur bekannte Namen, deshalb der Host-Header.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+              httpHeaders: [{name: Host, value: localhost}]
+            periodSeconds: 3
+            failureThreshold: 40
+          readinessProbe:
+            httpGet: &probe
+              path: /healthz
+              port: http
+              httpHeaders: [{name: Host, value: localhost}]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: *probe
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: nutastack-data}
+        - name: tmp
+          emptyDir: {sizeLimit: 1Gi}

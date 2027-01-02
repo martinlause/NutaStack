@@ -38,7 +38,7 @@ async def _list_all(prism: PrismClient, kind: str, cap: int = 5000) -> list[dict
     out: list[dict] = []
     offset = 0
     while True:
-        page = await prism.list(kind, length=500, offset=offset)
+        page = await prism.list(kind, length=500, offset=offset, old=True)
         out += page
         if len(page) < 500 or len(out) >= cap:
             return out

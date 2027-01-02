@@ -18,8 +18,8 @@
   --suite-bg:#141618; --suite-side:#0d0f10; --suite-panel:#1b1e20; --suite-raised:#272b2e;
   --suite-line:#2f3437; --suite-field:#0f1112;
   --suite-ink:#eef1f1; --suite-muted:#a4acb0;
-  --cable-flow:#f0c330; --cable-doc:#7fb6ff; --cable-api:#ff9a69; --cable-llm:#f29ac6;
-  --wire-flow:var(--cable-flow); --wire-doc:var(--cable-doc); --wire-api:var(--cable-api); --wire-llm:var(--cable-llm);
+  --cable-check:#b9a8ff; --cable-flow:#f0c330; --cable-doc:#7fb6ff; --cable-api:#ff9a69; --cable-llm:#f29ac6;
+  --wire-check:var(--cable-check); --wire-flow:var(--cable-flow); --wire-doc:var(--cable-doc); --wire-api:var(--cable-api); --wire-llm:var(--cable-llm);
   --suite-ok:#82d69c; --suite-bad:#ff9288;
   --suite-action:var(--suite-ink); --suite-on:#17181a;
   /* Filled buttons and checks. The light palette keeps the cable's own colour here, text needs the darker one. */
@@ -39,12 +39,13 @@
   --suite-bg:#fafbfb; --suite-side:#eceff0; --suite-panel:#fff; --suite-raised:#e6eaeb;
   --suite-line:#d6dcde; --suite-field:#fff;
   --suite-ink:#121516; --suite-muted:#535d61;
-  --cable-flow:#6b5200; --cable-doc:#1b54b0; --cable-api:#9c3b0b; --cable-llm:#a02169;
-  --wire-flow:#b38600; --wire-doc:#2a6bd6; --wire-api:#d9571a; --wire-llm:#cc3a86;
+  --cable-check:#5a3fc0; --cable-flow:#6b5200; --cable-doc:#1b54b0; --cable-api:#9c3b0b; --cable-llm:#a02169;
+  --wire-check:#7357e0; --wire-flow:#b38600; --wire-doc:#2a6bd6; --wire-api:#d9571a; --wire-llm:#cc3a86;
   --suite-ok:#1c6b3a; --suite-bad:#a9261d;
   --suite-on:#fff;
   color-scheme:light;
 }
+:root[data-suite=NutaCheck] {--suite-action:var(--cable-check)}
 :root[data-suite=NutaFlow] {--suite-action:var(--cable-flow); --suite-fill:#f0c330; --suite-on-fill:#17181a}
 :root[data-suite]:is([data-suite=NutaDoc],[data-suite=NutaView]) {--suite-action:var(--cable-doc)}
 :root[data-suite=NutAPI] {--suite-action:var(--cable-api)}
@@ -95,6 +96,7 @@ html[data-suite] .stack-navigation {
 }
 .stack-links a:first-child svg {width:22px; height:22px}
 .stack-navigation .stack-links a:hover {color:var(--suite-ink); background:var(--suite-raised)}
+.stack-links a[data-tool=NutaCheck] {--tool:var(--wire-check)}
 .stack-links a[data-tool=NutaFlow] {--tool:var(--wire-flow)}
 .stack-links a[data-tool=NutaDoc],.stack-links a[data-tool=NutaView] {--tool:var(--wire-doc)}
 .stack-links a[data-tool=NutAPI] {--tool:var(--wire-api)}
@@ -160,12 +162,16 @@ html[data-suite] .stack-context :is(.suite-mode,.suite-language) {flex:none}
 .stack-navigation .stack-version-panel a { padding-inline: .35rem; color: var(--stack-accent); }
 .stack-navigation .stack-version-number { font-variant-numeric: tabular-nums; }
 .stack-version-panel a {color:var(--suite-action)}
-@media(max-width:1240px) {
+/* Six tools leave no room for the project details next to the settings. */
+@media(min-width:1131px) and (max-width:1640px) {
+  .stack-context .suite-info {display:none}
+}
+@media(max-width:1380px) {
   .stack-links a:not(:first-child) svg {display:none}
   .stack-navigation .stack-links a {padding-inline:8px}
   .stack-navigation .stack-links a:first-child {margin:0}
 }
-@media(max-width:1050px) {
+@media(max-width:1130px) {
   html[data-suite] .stack-navigation {gap:2px 10px; padding-block:0 8px}
   .stack-navigation .stack-context {order:2; flex:1 0 calc(100% - 52px); justify-content:flex-start; flex-wrap:wrap}
   .stack-navigation .suite-mode {margin-left:auto!important}

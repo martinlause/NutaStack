@@ -33,6 +33,8 @@ desktop = [
   "asyncssh>=2.20",
   "cryptography>=43",
   "reportlab>=4.2",
+  "mcp>=1.27,<2",
+  "ntnx-api-mcp-server @ https://github.com/nutanix/ntnx-api-mcp-server/archive/dc447b3f948662b94c1ed61812eb0d1bb221470d.zip",
 ]
 dev = [
   "pytest>=8.4,<9",
@@ -40,6 +42,10 @@ dev = [
   "respx>=0.22,<1",
   "ruff>=0.14,<1",
 ]
+
+[tool.hatch.metadata]
+# The Nutanix MCP server is not on PyPI. The commit is version 0.8.
+allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["desktop/src/nutaflow_desktop", "desktop/src/nutallm"]

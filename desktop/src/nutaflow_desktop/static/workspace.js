@@ -15,6 +15,7 @@
   const t = window.suiteText;
   const icons = {
     NutaStack:'M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5',
+    NutaCheck:'M12 3l8 3v6c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V6z M8 12l3 3 5-6',
     NutaFlow:'M3 3h7v7H3z M14 14h7v7h-7z M10 6h5a3 3 0 0 1 3 3v5 M6 10v5a3 3 0 0 0 3 3h5',
     NutaDoc:'M5 2h9l5 5v15H5z M14 2v6h5 M9 12h6 M9 16h4',
     NutaView:'M3 4h18v16H3z M3 9h18 M3 14h18 M10 9v11',
@@ -46,7 +47,9 @@
     nav.setAttribute('aria-label','NutaStack');
     nav.setAttribute('data-no-i18n','');
     const nkp=!window.nutaStackDesktopLanguage;
-    const tools={NutaStack:nkp?'/nutastack/':'/',NutaFlow:'/nutaflow/',NutaDoc:'/nutadoc/'};
+    const tools={NutaStack:nkp?'/nutastack/':'/'};
+    if(!nkp)tools.NutaCheck='/nutacheck/';
+    Object.assign(tools,{NutaFlow:'/nutaflow/',NutaDoc:'/nutadoc/'});
     if(nkp)tools.NutaView='/nutaview/';
     tools.NutAPI='/nutapi/';
     if(!nkp)tools.NutaLLM='/nutallm/';
@@ -256,8 +259,8 @@
         const q=JSON.parse(raw);
         if(q.id===id && transferable(q)){
           restoreQuery({resource:q.resource,target:'Prism Central',
-            filters:q.op && q.op!=='none' && q.value ? [{field:q.field==='operationDescription'?'name':q.field,op:q.op,value:q.value}] : [],
-            order:q.sort?(({tasks:'operationDescription',categories:'key'}[q.resource]||'name')+' '+q.sort):'',fields:q.fields,limit:q.limit,all_pages:false});
+            filters:q.op && q.op!=='none' && q.value ? [{field:q.field,op:q.op,value:q.value}] : [],
+            order:q.sort?window.NutapiCatalog.resources[q.resource].sort[0]+' '+q.sort:'',fields:q.fields,limit:q.limit,all_pages:false});
           byId('url').value='';
           byId('url').dispatchEvent(new Event('input'));
           info.textContent=t('Ziel und Filter vor dem Start prüfen','Check target and filters before running');
@@ -459,7 +462,7 @@
     window.addEventListener('nutastack-language-change',localize);
   }
   function transferable(q){
-    return ['vms','clusters','subnets','images','storage','categories','tasks','files','volumes','recovery','alerts','lcm'].includes(q.resource);
+    return window.NutapiCatalog?.resources[q.resource]?.target==='Prism Central';
   }
   function setupQueries({active,templates}){
     const tools=el('div');

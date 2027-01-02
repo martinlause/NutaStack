@@ -133,7 +133,7 @@ def register_action_tools(
     }
 
     async def _find_vm(name: str) -> dict[str, Any]:
-        ents = await prism.list("vm", length=500)
+        ents = await prism.list_all("vm", old=True)
         hits = [e for e in ents if e["status"]["name"] == name]
         if not hits:
             raise ToolError(f"Keine VM mit genau dem Namen '{name}' gefunden (mit vm_list nachsehen).")
@@ -201,7 +201,7 @@ def register_action_tools(
 
     # ---- CPU/RAM einer ausgeschalteten VM anpassen -----------------------------------------------
     async def _find_vm_exact(name: str) -> dict[str, Any]:
-        hits = [e for e in await prism.list("vm", length=500) if e["status"]["name"] == name]
+        hits = [e for e in await prism.list_all("vm", old=True) if e["status"]["name"] == name]
         if not hits:
             raise ToolError(f"Keine VM mit genau dem Namen '{name}' gefunden.")
         if len(hits) > 1:
@@ -293,7 +293,7 @@ def register_action_tools(
     async def _target_cluster() -> dict[str, Any]:
         clusters = [
             c
-            for c in await prism.list("cluster", length=50)
+            for c in await prism.list_all("cluster", old=True)
             if "PRISM_CENTRAL"
             not in (c["status"].get("resources", {}).get("config", {}).get("service_list") or [])
         ]
@@ -401,7 +401,7 @@ def register_action_tools(
     ) -> str:
         p = _check_subnet(name, vlan_id, cidr, gateway, pool_start, pool_end, dns)
         cluster = await _target_cluster()
-        existing = await prism.list("subnet", length=200)
+        existing = await prism.list_all("subnet", old=True)
         for e in existing:
             st = e["status"]
             if st["name"].lower() == name.lower():
@@ -538,7 +538,7 @@ def register_action_tools(
     ) -> str:
         items = _batch_items(name_prefix, vlan_start, count, cidr_template, gateway_template, dns)
         cluster = await _target_cluster()
-        existing = await prism.list("subnet", length=500)
+        existing = await prism.list_all("subnet", old=True)
         pairs = {(e["status"]["name"].lower(), e["status"]["resources"].get("vlan_id")) for e in existing}
         skipped = [it for it in items if (it["name"].lower(), it["vlan_id"]) in pairs]
         items = [it for it in items if (it["name"].lower(), it["vlan_id"]) not in pairs]
@@ -603,7 +603,7 @@ def register_action_tools(
         cluster = await _target_cluster()
         pairs = {
             (e["status"]["name"].lower(), e["status"]["resources"].get("vlan_id"))
-            for e in await prism.list("subnet", length=500)
+            for e in await prism.list_all("subnet", old=True)
         }
         skipped = [it["name"] for it in items if (it["name"].lower(), it["vlan_id"]) in pairs]
         items = [it for it in items if (it["name"].lower(), it["vlan_id"]) not in pairs]
@@ -684,7 +684,7 @@ def register_action_tools(
             pairs = {f"{name_prefix}{v}": v for v in range(vlan_start, vlan_start + count)}
         if not 1 <= len(wanted) <= MAX_BATCH:
             raise ToolError(f"Es können 1 bis {MAX_BATCH} Subnetze auf einmal gelöscht werden.")
-        existing = await prism.list("subnet", length=500)
+        existing = await prism.list_all("subnet", old=True)
         by_name: dict[str, list[dict[str, Any]]] = {}
         for e in existing:
             by_name.setdefault(e["status"]["name"], []).append(e)
@@ -709,7 +709,7 @@ def register_action_tools(
             )
         ids = {e["metadata"]["uuid"] for e in found}
         in_use: dict[str, list[str]] = {}
-        for vm in await prism.list("vm", length=500):
+        for vm in await prism.list_all("vm", old=True):
             for nic in vm["status"]["resources"].get("nic_list") or []:
                 ref = (nic.get("subnet_reference") or {}).get("uuid")
                 if ref in ids:
@@ -798,7 +798,7 @@ def register_action_tools(
             if not pending:
                 break
             await asyncio.sleep(2)
-            alive = {e["metadata"]["uuid"] for e in await prism.list("subnet", length=500)}
+            alive = {e["metadata"]["uuid"] for e in await prism.list_all("subnet", old=True)}
             pending &= alive
         done = [n for u, n in issued.items() if u not in pending]
         for u in pending:

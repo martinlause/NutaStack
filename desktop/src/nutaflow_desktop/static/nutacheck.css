@@ -1,0 +1,53 @@
+/* NutaCheck. Colours and type come from stack-shell.css. */
+.check { max-width: 1180px; margin: auto; padding: 32px var(--suite-gutter) 72px; box-sizing: border-box; font: 500 1rem/1.5 var(--suite-font); }
+.check *, .check *::before, .check *::after { box-sizing: border-box; min-width: 0; }
+.check [hidden] { display: none; }
+.check :is(h1, h2, h3, p) { margin: 0; }
+.check h1 { font: var(--suite-title); }
+.check h2 { font: 600 1.5rem/1.2 var(--suite-head); }
+.check h3 { font: 600 1.2rem/1.25 var(--suite-head); }
+.check :is(header p, .hint, .verdict p, details p) { color: var(--suite-muted); max-width: 70ch; margin-top: 4px; }
+.goals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 24px; }
+.goals > * { display: grid; gap: 4px; align-content: start; padding: 18px; text-align: start; text-decoration: none; font: inherit; color: var(--suite-ink); background: var(--suite-panel); border: 1px solid var(--suite-line); border-radius: var(--suite-card-radius); }
+.goals strong { font: 600 1.3rem/1.2 var(--suite-head); }
+.goals span { color: var(--suite-muted); font-size: .9375rem; line-height: 1.35; }
+.goals > :hover { background: var(--suite-raised); }
+#plan, #report { margin-top: 36px; }
+#prefilled:not(:empty) { margin-bottom: 20px; }
+.columns { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 48px; }
+.columns section > h2 + .hint { margin-bottom: 12px; }
+.columns h2:not(:first-child) { margin-top: 28px; }
+.check label { display: grid; gap: 4px; margin-top: 12px; }
+.check :is(input, textarea, select) { width: 100%; min-height: 44px; padding: 9px 12px; font: inherit; color: var(--suite-ink); background: var(--suite-field); border: 1px solid var(--suite-line); border-radius: var(--suite-radius); }
+.check textarea { resize: vertical; }
+.role { display: grid; grid-template-columns: 1fr 88px; gap: 8px; }
+.net { display: grid; grid-template-columns: 76px 1.3fr 1fr; gap: 8px; }
+.check :is(.go button, .next button, .next a, #addNet) { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 18px; font: 600 1rem/1.2 var(--suite-font); color: var(--suite-ink); background: var(--suite-raised); border: 1px solid var(--suite-line); border-radius: var(--suite-radius); text-decoration: none; }
+#addNet { margin-top: 12px; }
+.check :is(#start, #next) { color: var(--suite-on); background: var(--suite-action); border-color: transparent; }
+.check button:disabled { opacity: .6; cursor: progress; }
+.go, .next { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; margin-top: 28px; }
+#status.error { color: var(--suite-bad); }
+.verdict { border-inline-start: 0; padding-bottom: 8px; }
+.verdict h2 { font-size: 1.9rem; outline: none; }
+#groups { display: grid; gap: 28px; margin-top: 20px; }
+#groups ul { list-style: none; margin: 8px 0 0; padding: 0; }
+#groups li { display: grid; grid-template-columns: 7.5rem minmax(9rem, 15rem) 1fr; gap: 4px 16px; padding: 9px 0; border-top: 1px solid var(--suite-line); }
+#groups li b { overflow-wrap: anywhere; font-weight: 600; }
+.state { display: flex; gap: 8px; align-items: center; align-self: start; font-weight: 600; }
+.state svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.is-ok .state { color: var(--suite-ok); } .is-bad .state { color: var(--suite-bad); }
+.is-info .state { color: var(--suite-muted); } .is-warn .state { color: var(--cable-flow); }
+.check details { margin-top: 32px; }
+.check summary { font: 600 1.2rem/1.4 var(--suite-head); min-height: 44px; }
+.scroll { overflow-x: auto; margin-top: 12px; }
+.check table { width: 100%; border-collapse: collapse; }
+.check :is(th, td) { text-align: start; padding: 8px 16px 8px 0; border-top: 1px solid var(--suite-line); }
+.check th { color: var(--suite-muted); font-weight: 600; }
+.check td { font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) { .goals { grid-template-columns: 1fr 1fr; } .columns { grid-template-columns: 1fr; } }
+@media (max-width: 660px) {
+  .goals { grid-template-columns: 1fr; }
+  .goals > * { padding: 14px 16px; }
+  #groups li { grid-template-columns: 1fr; gap: 0; }
+}

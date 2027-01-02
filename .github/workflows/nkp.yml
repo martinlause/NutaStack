@@ -1,0 +1,65 @@
+name: Kubernetes check
+# Builds the image and starts it in a throwaway cluster with the files from deploy/nkp. Publishes nothing.
+on:
+  workflow_dispatch:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      HOST: nutastack.example.com
+      NS: nutastack-standalone
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build -t registry.example.com/nutastack:0.7.0-dev11 .
+      - name: Start a cluster with Traefik
+        run: |
+          set -eu
+          kind create cluster --wait 120s
+          kind load docker-image registry.example.com/nutastack:0.7.0-dev11
+          helm repo add traefik https://traefik.github.io/charts
+          helm install traefik traefik/traefik -n traefik --create-namespace \
+            --set ingressClass.name=kommander-traefik --set service.spec.type=ClusterIP --wait --timeout 4m
+      - name: Roll out
+        run: |
+          set -eu
+          kubectl apply -f deploy/nkp/namespace.yaml
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj "/CN=$HOST" \
+            -addext "subjectAltName=DNS:$HOST" -keyout tls.key -out tls.crt
+          kubectl -n "$NS" create secret tls nutastack-tls --cert tls.crt --key tls.key
+          kubectl apply -k deploy/nkp
+          kubectl -n "$NS" rollout status deploy/nutastack --timeout 180s
+      - name: Sign in through the ingress and keep the data over a restart
+        run: |
+          set -eu
+          forward() {
+            kubectl -n traefik port-forward svc/traefik 8443:443 >/dev/null & sleep 4
+          }
+          ask() { curl -sS --fail-with-body --retry 8 --retry-all-errors --retry-delay 2 --cacert tls.crt --connect-to "$HOST:443:127.0.0.1:8443" -b jar -c jar "$@"; }
+          forward
+          key=$(kubectl -n "$NS" exec deploy/nutastack -- cat /data/access-key)
+          echo "::add-mask::$key"
+          test "$(ask -o /dev/null -w '%{http_code}' "https://$HOST/healthz")" = 200
+          ask "https://$HOST/login" | grep -q 'exec deploy/nutastack'
+          ask -o /dev/null -H "Origin: https://$HOST" --data-urlencode "key=$key" "https://$HOST/login"
+          for path in / /nutadoc/ /nutaflow/ /nutapi/ /nutallm/ /nutacheck/; do ask -o /dev/null -w "%{http_code} $path\n" "https://$HOST$path"; done
+          kubectl -n "$NS" exec deploy/nutastack -- python -m container.check
+          kubectl -n "$NS" rollout restart deploy/nutastack
+          kubectl -n "$NS" rollout status deploy/nutastack --timeout 180s
+          test "$key" = "$(kubectl -n "$NS" exec deploy/nutastack -- cat /data/access-key)"
+      - name: Show what went wrong
+        if: failure()
+        run: kubectl get pods -A || true; kubectl -n "$NS" describe pods || true; kubectl -n "$NS" logs deploy/nutastack --tail 60 || true
+      - name: Save the image for a registry without internet access
+        run: docker save registry.example.com/nutastack:0.7.0-dev11 | gzip -1 > nutastack-linux-amd64.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nutastack-linux-amd64
+          path: nutastack-linux-amd64.tar.gz
+          retention-days: 7

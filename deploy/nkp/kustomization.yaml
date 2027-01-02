@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: nutastack-standalone
+resources:
+  - namespace.yaml
+  - volume.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+# Hier die eigene Registry und die Version eintragen.
+images:
+  - name: nutastack
+    newName: registry.example.com/nutastack
+    newTag: 0.7.0-dev11
+configMapGenerator:
+  - name: nutastack-settings
+    envs: [settings.env]
+replacements:
+  - source: {kind: ConfigMap, name: nutastack-settings, fieldPath: data.host}
+    targets:
+      - select: {kind: Ingress}
+        fieldPaths: [spec.rules.0.host, spec.tls.0.hosts.0]
+  - source: {kind: ConfigMap, name: nutastack-settings, fieldPath: data.ingressClass}
+    targets:
+      - select: {kind: Ingress}
+        fieldPaths: [spec.ingressClassName]
