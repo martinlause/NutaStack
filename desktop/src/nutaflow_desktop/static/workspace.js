@@ -259,8 +259,8 @@
         const q=JSON.parse(raw);
         if(q.id===id && transferable(q)){
           restoreQuery({resource:q.resource,target:'Prism Central',
-            filters:q.op && q.op!=='none' && q.value ? [{field:q.field==='operationDescription'?'name':q.field,op:q.op,value:q.value}] : [],
-            order:q.sort?(({tasks:'operationDescription',categories:'key'}[q.resource]||'name')+' '+q.sort):'',fields:q.fields,limit:q.limit,all_pages:false});
+            filters:q.op && q.op!=='none' && q.value ? [{field:q.field,op:q.op,value:q.value}] : [],
+            order:q.sort?window.NutapiCatalog.resources[q.resource].sort[0]+' '+q.sort:'',fields:q.fields,limit:q.limit,all_pages:false});
           byId('url').value='';
           byId('url').dispatchEvent(new Event('input'));
           info.textContent=t('Ziel und Filter vor dem Start prüfen','Check target and filters before running');
@@ -462,7 +462,7 @@
     window.addEventListener('nutastack-language-change',localize);
   }
   function transferable(q){
-    return ['vms','clusters','subnets','images','storage','categories','tasks','files','volumes','recovery','alerts','lcm'].includes(q.resource);
+    return window.NutapiCatalog?.resources[q.resource]?.target==='Prism Central';
   }
   function setupQueries({active,templates}){
     const tools=el('div');

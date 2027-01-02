@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from urllib.error import HTTPError, URLError
 
 import asyncio
 import base64
@@ -723,9 +722,11 @@ def create_app(
         css = (request.app.state.nutapi_path / "style.css").read_text(encoding="utf-8")
         return Response(css, media_type="text/css")
 
-    @app.get("/nutapi/app.js")
-    async def nutapi_js(request: Request) -> Response:
-        script = (request.app.state.nutapi_path / "app.js").read_text(encoding="utf-8")
+    @app.get("/nutapi/{filename}.js")
+    async def nutapi_js(filename: str, request: Request) -> Response:
+        if filename not in {"app", "catalog", "lab"}:
+            raise HTTPException(404)
+        script = (request.app.state.nutapi_path / f"{filename}.js").read_text(encoding="utf-8")
         return Response(script, media_type="application/javascript")
 
     @app.get("/nutapi/live/", response_class=HTMLResponse)
@@ -749,8 +750,7 @@ def create_app(
 
     @app.post("/nutapi/api/query")
     async def nutapi_query(request: Request) -> Response:
-        from starlette.concurrency import run_in_threadpool
-        from nutaflow_desktop.nutapi import run_query
+        from nutaflow_desktop.nutapi import QueryError, run_query
         from nutaflow_desktop.prism import normalize_host
 
         try:
@@ -770,13 +770,11 @@ def create_app(
                             password=password, verify=verify)
             if not body.get("username") or not body.get("password"):
                 raise ValueError("Prism-Benutzer und Kennwort erforderlich.")
-            return JSONResponse(await run_in_threadpool(run_query, body))
+            return JSONResponse(await run_query(body))
         except HTTPException as error:
             return JSONResponse({"error": error.detail}, status_code=error.status_code)
-        except HTTPError as error:
-            return JSONResponse({"error": f"Prism antwortet mit HTTP {error.code}."}, status_code=502)
-        except (URLError, OSError):
-            return JSONResponse({"error": "Prism nicht erreichbar. Adresse, Netzwerk und Zertifikat prüfen."}, status_code=502)
+        except QueryError as error:
+            return JSONResponse({"error": str(error)}, status_code=502)
         except (ValueError, KeyError, TypeError) as error:
             return JSONResponse({"error": str(error)}, status_code=400)
 
