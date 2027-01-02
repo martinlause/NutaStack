@@ -68,6 +68,30 @@ async def list_actions(snapshot: AnySnapshot) -> list[dict[str, str]]:
     return action_items(snapshot, findings(snapshot))
 
 
+@router.post("/decisions")
+async def list_decisions(body: ExportRequest) -> list[dict[str, str]]:
+    if getattr(body.snapshot, "platform", None) == "vmware":
+        return []
+    from app.renderers.suggest import decision_rows
+    return decision_rows(body.snapshot, body.options.language)
+
+
+class SuggestionRequest(ExportRequest):
+    target: str = Field(max_length=80)
+
+
+@router.post("/suggestion")
+async def prepare_suggestion(body: SuggestionRequest) -> dict:
+    """What a language model would receive: masked facts. This call sends nothing anywhere."""
+    from app.renderers.suggest import request as prepare
+    if getattr(body.snapshot, "platform", None) == "vmware":
+        raise HTTPException(422, "Textvorschläge gibt es nur für Nutanix.")
+    try:
+        return prepare(body.snapshot, body.target, language=body.options.language, extra=body.options.extra_masks)
+    except KeyError:
+        raise HTTPException(404, "Unbekannter Text.") from None
+
+
 @router.get("/word-template")
 async def download_word_template(language: ReportLanguage = "de") -> Response:
     content = render_word_style_template(language=language)

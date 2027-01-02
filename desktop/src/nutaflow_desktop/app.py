@@ -11,7 +11,7 @@ import logging
 import re
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import ai_extract
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -99,6 +99,18 @@ class NutaDocPrismConnectInput(BaseModel):
     verify_ssl: bool = False
     cvm_cli_username: str | None = None
     cvm_cli_password: str | None = None
+    ndb_host: str | None = None
+    ndb_username: str | None = None
+    ndb_password: str | None = None
+
+
+class TextMessage(BaseModel):
+    role: Literal["system", "user"]
+    content: str = Field(max_length=20000)
+
+
+class TextSuggestionInput(BaseModel):
+    messages: list[TextMessage] = Field(min_length=1, max_length=4)
 
 
 def _profile_payload(store: ConfigStore, profile: PrismProfile) -> dict[str, Any]:
@@ -1046,6 +1058,25 @@ def create_app(
         except (ValueError, TypeError, AttributeError) as exc:
             raise HTTPException(422, "Das lokale NutaFlow-Projekt kann nicht gelesen werden.") from exc
 
+    @app.get("/nutadoc/api/texts/available")
+    async def nutadoc_texts_available(request: Request) -> dict[str, Any]:
+        ai = request.app.state.config_store.load().ai
+        return {"available": bool(ai.base_url and ai.model), "suite": True, "model": ai.model, "provider": ai.name or ai.provider}
+
+    @app.post("/nutadoc/api/texts/suggest")
+    async def nutadoc_text_suggestion(data: TextSuggestionInput, request: Request) -> dict[str, str]:
+        """Send exactly what the person saw on the page (masked facts) to the shared AI connection."""
+        connection = _provider_connection(None, request.app.state.config_store)
+        if not connection.base_url or not connection.model:
+            raise HTTPException(409, "Bitte zuerst die KI-Anbindung in NutaStack einrichten.")
+        try:
+            text = await call_provider(connection, [m.model_dump() for m in data.messages])
+        except ProviderError as exc:
+            raise HTTPException(exc.status, exc.message) from exc
+        if not text.strip():
+            raise HTTPException(502, "Das KI-Modell hat leer geantwortet.")
+        return {"text": text.strip()}
+
     @app.post("/nutadoc/api/prism/connect")
     async def nutadoc_prism_connect(data: NutaDocPrismConnectInput, request: Request) -> Response:
         password = data.password
@@ -1081,6 +1112,9 @@ def create_app(
                     verify_ssl=data.verify_ssl,
                     cvm_cli_username=data.cvm_cli_username,
                     cvm_cli_password=data.cvm_cli_password,
+                    ndb_host=data.ndb_host,
+                    ndb_username=data.ndb_username,
+                    ndb_password=data.ndb_password,
                 )
             )
             try:
@@ -1102,8 +1136,13 @@ def create_app(
         except ImportError as exc:
             raise HTTPException(503, "NutaDoc-Prism-Integration ist nicht verfügbar.") from exc
 
+    watches = getattr(nutadoc_app.state, "watches", None) if nutadoc_app is not None else None
     if nutadoc_app is not None:
         app.mount("/nutadoc", nutadoc_app, name="nutadoc")
+    if watches is not None:
+        store: ConfigStore = app.state.config_store
+        # Passwords of schedules go to the keyring if the person wants that. The container has none and keeps them in RAM.
+        watches.configure(store.data_dir / "nutadoc-automatik", store=store.secrets, persistent=store.keeps_secrets)
 
     from nutaflow_desktop.llm_bridge import create_desktop_llm
     llm_app = create_desktop_llm(app.state.config_store)
@@ -1113,6 +1152,12 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application):
         async with original_lifespan(application), llm_app.router.lifespan_context(llm_app):
-            yield
+            if watches is not None:
+                watches.start()
+            try:
+                yield
+            finally:
+                if watches is not None:
+                    await watches.stop()
     app.router.lifespan_context = lifespan
     return app

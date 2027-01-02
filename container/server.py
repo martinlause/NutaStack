@@ -19,6 +19,8 @@ from nutaflow_desktop.projects import ProjectStore
 
 
 class MemorySecrets:
+    persistent = False
+
     def __init__(self):
         self.items = {}
 

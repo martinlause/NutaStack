@@ -91,6 +91,12 @@ def evidence(snapshot: Snapshot) -> list[Evidence]:
             {"data-protection", "clustermgmt"},
         ),
         ("alerts", "Alarmierung", "alerts", snapshot.alerts, {"alerts"}),
+        ("alerts", "Gesundheit und offene Alarme", "health", snapshot.health, {"health"}),
+        ("sicherheit", "Sicherheit und Härtung", "security", snapshot.security, {"security"}),
+        ("volumes", "Nutanix Volumes", "platforms", snapshot.volume_groups, {"volumes"}),
+        ("objects", "Nutanix Objects", "platforms", snapshot.object_stores, {"objects"}),
+        ("kubernetes", "Kubernetes", "platforms", snapshot.kubernetes_clusters, {"kubernetes"}),
+        ("datenbanken", "Datenbanken (NDB)", "ndb", snapshot.database_services, {"ndb"}),
         (
             "security-policies",
             "Flow Policies",

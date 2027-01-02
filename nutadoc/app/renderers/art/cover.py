@@ -26,7 +26,7 @@ CHAPTER_ICONS = {
 # These chapters open a new page. The others follow on when there is room.
 NEW_PAGE = {
     "zusammenfassung", "aenderungen", "umgebung", "cluster-steckbriefe", "netzwerk", "storage", "datensicherung", "flow",
-    "plattform-firewall", "massnahmen", "hosts", "disk-inventar", "sicherheit", "kubernetes", "infrastruktur", "host-hardware",
+    "plattform-firewall", "massnahmen", "hosts", "disk-inventar", "sicherheit", "entscheidungen", "kubernetes", "infrastruktur", "host-hardware",
 }
 
 

@@ -775,3 +775,41 @@ body.ns-nkp :is(button, a, input, select, textarea, summary):focus-visible {
     scroll-behavior: auto !important;
   }
 }
+
+/* Texts proposed by NutaLLM and the reasons behind decisions */
+.label-row { display:flex; flex-wrap:wrap; align-items:end; justify-content:space-between; gap:4px 12px; margin-top:14px; }
+.label-row label { margin:0 0 6px; }
+.ai-button { color:var(--violet); margin-bottom:6px; }
+.decision-row { border-top:1px solid var(--border); padding-top:2px; margin-top:12px; }
+.ai-dialog { width:min(760px,92vw); max-height:88vh; overflow:auto; border:1px solid var(--border2); border-radius:16px; padding:24px; background:var(--panel); color:var(--text); }
+.ai-dialog::backdrop { background:rgba(3,8,18,.62); }
+.ai-dialog pre { max-height:34vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; background:var(--code); border:1px solid var(--border); border-radius:10px; padding:14px; font:12.5px/1.55 var(--mono); }
+
+/* Scheduled documentation */
+.auto-known { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:10px 0; }
+.auto-head { display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px 24px; align-items:start; }
+.auto-head h2 { margin:4px 0 2px; overflow-wrap:anywhere; }
+.auto-head .actions { margin-top:0; }
+.auto-login { border:1px solid var(--warn); border-radius:12px; padding:4px 16px 16px; margin:14px 0; }
+.auto-login .btn { margin-top:12px; }
+.auto-bars { display:flex; align-items:stretch; gap:2px; height:132px; margin-top:18px; padding:10px 10px 0; border-radius:12px 12px 0 0; background:var(--card-bg); border:1px solid var(--border); border-bottom:2px solid var(--border2); overflow-x:auto; }
+.auto-bars button { flex:1 1 0; min-width:9px; max-width:34px; display:flex; align-items:flex-end; justify-content:center; padding:0; border:0; border-radius:5px 5px 0 0; background:none; cursor:pointer; position:relative; }
+.auto-bars button:hover, .auto-bars button.picked { background:var(--hover); }
+.auto-bars button:focus-visible { outline:2px solid var(--brand2); outline-offset:-2px; }
+.auto-bars button.picked::after { content:""; position:absolute; inset:auto 0 0; height:3px; background:var(--brand2); }
+.auto-bars .bar { width:72%; display:flex; flex-direction:column; gap:1px; border-radius:4px 4px 0 0; overflow:hidden; }
+.auto-bars .bar i { flex:1 1 0; min-height:2px; }
+.auto-bars .quiet::before, .auto-bars .failed::before { content:""; width:6px; height:6px; margin-bottom:7px; border-radius:50%; background:var(--ok); }
+.auto-bars .failed::before { border-radius:1px; background:var(--muted); transform:rotate(45deg); }
+.auto-bars .quiet .bar, .auto-bars .failed .bar { display:none; }
+i.added { background:var(--ok); } i.changed { background:var(--warn); } i.removed { background:var(--err); } i.failed { background:var(--muted); }
+.auto-card .auto-legend { margin:12px 0 18px; color:var(--muted); font-size:13px; }
+.auto-card .auto-login .auto-check { display:flex; align-items:center; gap:8px; margin-top:12px; }
+.auto-card .auto-login .auto-check input { margin:0; flex:none; }
+.auto-legend i, .auto-items i { display:inline-block; width:10px; height:10px; border-radius:3px; margin:0 3px 0 12px; }
+.auto-legend i:first-child { margin-left:0; }
+.auto-items { list-style:none; padding:0; margin:10px 0; max-height:320px; overflow:auto; columns:320px; column-gap:28px; }
+.auto-items li { display:flex; gap:10px; break-inside:avoid; padding:5px 0; overflow-wrap:anywhere; }
+.auto-items i { flex:none; margin:5px 0 0; }
+.auto-tools { border-top:1px solid var(--border); padding-top:14px; }
+a.btn { text-decoration:none; }

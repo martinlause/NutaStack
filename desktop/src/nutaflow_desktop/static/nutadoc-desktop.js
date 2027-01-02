@@ -95,7 +95,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 
   let picked='';
   const source=()=>state.platform==='vmware'?'vcenter':'prism';
-  const feature=()=>({entry:picked,compare:'compare',review:state.jobId?source():'snapshot'})[state.step]??source();
+  const feature=()=>({entry:picked,compare:'compare',auto:'auto',review:state.jobId?source():'snapshot'})[state.step]??source();
   const busy=()=>state.step==='collecting'||state.step==='review'&&state.snapshot;
   const address=id=>history.replaceState(null,'',id?'#'+id:location.pathname);
   function open(id){
@@ -108,6 +108,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(id==='prism')state.goConnect('nutanix');
     else if(id==='vcenter')state.goConnect('vmware');
     else if(id==='compare')state.goCompare();
+    else if(id==='auto')state.goAutomation();
     else state.goEntry();
     show();
   }

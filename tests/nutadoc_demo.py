@@ -87,6 +87,43 @@ for c in snap.clusters:
 snap.licenses[1].expiry_date=date(2027,1,24); snap.licenses[2].expiry_date=date(2027,9,30); snap.licenses[0].expiry_date=date(2028,3,31)
 snap.prism_centrals[0].backup_targets=[m.PrismCentralBackupTarget(source=pe,uuid="bt",target_type="CLUSTER",target_name="NTX-RZ-SUED",is_paused=False,last_sync_time=T)]
 snap.operational_logs=[m.OperationalLogEntry(source=S("monitoring"),uuid=f"a{i}",kind="alert",title=t,severity=s,cluster_uuid=c,created_at="2026-12-%02dT0%d:12:00Z"%(20+i%9,i%9),resolved=r) for i,(t,s,c,r) in enumerate([("CVM reboot erkannt","WARNING","RZ-NORD",True),("Uplink eth1 getrennt","CRITICAL","RZ-SUED",False),("Speicherpool über 80 Prozent","WARNING","RZ-SUED",False),("NTP nicht synchron","WARNING","EDGE-HH",False),("Lizenz läuft ab","INFO","RZ-SUED",False)])]
+for e,(ent,cause,fix,kb) in zip(snap.operational_logs,[(None,)*4,("RZ-SUED-AHV3","Kabel, SFP oder Switch-Port defekt","Kabel und Port am Switch prüfen","KB-2566"),("default-storage-pool","Wachstum der Sicherungen","Kapazität erweitern oder alte Snapshots löschen","KB-1523"),("EDGE-HH-AHV2","Zeitserver nicht erreichbar","Firewall für UDP 123 prüfen","KB-4519"),(None,)*4]):
+    e.entity,e.cause,e.solution,e.kb_articles=ent,cause,fix,[kb] if kb else []
+sec=S("clustermgmt","v4.0"); new=S("security","v4.0")
+def CS(c,**k): return m.ClusterSecurity(source=sec,cluster_uuid=c.uuid,name=c.name,**k)
+def PW(u,system,status,days=None): return m.SystemPassword(username=u,system=system,status=status,expires_at=snap.metadata.created_at+timedelta(days=days) if days else None)
+log=[m.SyslogServer(name="syslog-01",address="192.0.2.61",port=6514,protocol="TCP")]
+snap.security=m.SecurityInventory(clusters=[
+ CS(N,profile="ELEVATED",encryption_options=["SOFTWARE"],encryption_scope=["CLUSTER"],encryption_in_transit=True,key_server="EXTERNAL",key_backup_at=T,password_login=False,remote_support=False,lockdown=True,log_forwarding=True,consent_banner=True,secure_boot=True,ssh_keys=["betrieb-01","betrieb-02"],syslog_servers=log,passwords=[PW("nutanix","AOS","SECURE"),PW("root","AHV","SECURE"),PW("ADMIN","IPMI","SECURE")],stig_passed=141,stig_failed=3,stig_not_applicable=12,vulnerabilities=4,refreshed_at=T),
+ CS(Sd,profile="DEFAULT",encryption_options=["SOFTWARE"],encryption_scope=["CONTAINER"],encryption_in_transit=False,key_server="EXTERNAL",key_backup_at=T,password_login=True,remote_support=False,lockdown=False,log_forwarding=True,consent_banner=True,secure_boot=True,ssh_keys=["betrieb-01"],syslog_servers=log,passwords=[PW("nutanix","AOS","SECURE",21),PW("root","AHV","SECURE"),PW("ADMIN","IPMI","SECURE")],stig_passed=128,stig_failed=16,stig_not_applicable=12,vulnerabilities=9,refreshed_at=T),
+ CS(H,profile="DEFAULT",encryption_in_transit=False,password_login=True,remote_support=True,lockdown=False,log_forwarding=False,consent_banner=False,secure_boot=False,passwords=[PW("nutanix","AOS","SECURE"),PW("root","AHV","DEFAULT"),PW("ADMIN","IPMI","DEFAULT")],stig_passed=104,stig_failed=40,stig_not_applicable=12,vulnerabilities=21,refreshed_at=T)],
+ key_servers=["kms-nord-01","kms-sued-01"],approval_policies=["Löschen nur zu zweit"],
+ stigs=[m.StigFinding(source=new,rule_id=r,title=t,severity=s,status="APPLICABLE",fix=f,cluster_uuids=cl) for r,t,s,f,cl in [
+  ("NTX-01-0001","Anmeldung mit Kennwort über SSH ist erlaubt","HIGH","Cluster Lockdown einschalten und nur Schlüssel zulassen.",["RZ-SUED","EDGE-HH"]),
+  ("NTX-01-0014","Protokolle werden nicht an einen Server gesendet","MEDIUM","Syslog-Server in Prism eintragen.",["EDGE-HH"]),
+  ("NTX-01-0027","Hinweistext vor der Anmeldung fehlt","LOW","Banner in Prism einschalten.",["EDGE-HH"])]])
+snap.certificates=[m.Certificate(source=sec,cluster_uuid=u,subject=n,issuer=i,purpose="Prism",key="RSA 2048",valid_from=date(2025,2,1),valid_until=d) for u,n,i,d in [("RZ-NORD","prism-nord.musterwerke.test","Musterwerke CA",date(2027,11,20)),("RZ-SUED","prism-sued.musterwerke.test","Musterwerke CA",date(2027,2,8)),("EDGE-HH","Nutanix Self Signed","Nutanix Self Signed",date(2031,6,1))]]
+snap.health=m.HealthInventory(source=S("monitoring"),checks_total=412,scores={"RZ-NORD":98,"RZ-SUED":24,"EDGE-HH":74},checks_disabled=[m.HealthCheck(title="NTP-Dienst auf den CVMs",clusters=["NTX-EDGE-HH"]),m.HealthCheck(title="Temperatur der Netzteile",clusters=["NTX-RZ-NORD","NTX-RZ-SUED"])])
+snap.alerts=m.AlertConfig(source=S("monitoring"),alerts_enabled=True,email_digest_enabled=True,pulse_enabled=True,email_contacts=["betrieb@musterwerke.test"])
+def KN(c,name,role,i,host,cpu,ram): return m.KubernetesNode(uuid=f"{name}{i}",name=f"{name}-{i:02}",role=role,vcpus=cpu,memory_bytes=ram<<30,host_uuid=c.hosts[host].uuid,power_state="ON",ip_addresses=[f"10.0.110.{60+i}"])
+snap.kubernetes_clusters=[
+ m.KubernetesCluster(source=S("vmm"),name="nkp-prod",cluster_uuid="RZ-NORD",nodes=[KN(N,"nkp-prod-cp","control",i+1,i,4,16) for i in range(3)]+[KN(N,"nkp-prod-md-0","worker",i+1,i%4,8,32) for i in range(6)]),
+ m.KubernetesCluster(source=S("vmm"),name="nkp-test",cluster_uuid="RZ-SUED",nodes=[KN(Sd,"nkp-test-cp","control",1,1,4,16)]+[KN(Sd,"nkp-test-md-0","worker",i+1,1+i%2,8,32) for i in range(3)])]
+def VG(c,i,name,gb,n,vms=(),clients=(),**k): return m.VolumeGroup(source=S("volumes"),uuid=f"vg{i}",name=name,cluster_uuid=c.uuid,disk_count=n,size_bytes=gb<<30,storage_container_uuids=[c.uuid+"Produktion"],vm_uuids=list(vms),clients=list(clients),protocol="ISCSI",**k)
+snap.volume_groups=[VG(N,1,"sql-cluster-daten",2048,4,["RZ-NORDv1","RZ-NORDv11"],sharing="SHARED",usage="USER",flash_mode=True),VG(N,2,"sql-cluster-quorum",10,1,["RZ-NORDv1","RZ-NORDv11"],sharing="SHARED",usage="USER"),
+ VG(N,3,"oracle-rac-daten",6144,8,clients=["iqn.1994-05.test:ora-01","iqn.1994-05.test:ora-02"],sharing="SHARED",usage="USER",authentication="CHAP"),VG(N,4,"archiv-alt",500,1,sharing="NOT_SHARED",usage="USER"),
+ *[VG(N,10+i,f"pvc-{i:04x}7c1e",[20,50,100,8][i%4],1,[f"nkp-prod-md-0{i%6+1}"],sharing="NOT_SHARED",usage="USER") for i in range(14)],*[VG(Sd,40+i,f"pvc-{i:04x}91aa",20,1,[f"nkp-test-md-0{i%3+1}"],sharing="NOT_SHARED",usage="USER") for i in range(4)]]
+def B(n,gb,o,**k): return m.Bucket(name=n,used_bytes=gb<<30,objects=o,**k)
+snap.object_stores=[m.ObjectStore(source=S("objects"),uuid="obj1",name="objects-nord",version="5.1",domain="s3.musterwerke.test",state="OBJECT_STORE_AVAILABLE",cluster_uuid="RZ-NORD",workers=3,capacity_bytes=60<<40,used_bytes=33<<40,object_count=4_812_400,bucket_count=6,public_ips=["192.0.2.71","192.0.2.72"],buckets=[
+  B("veeam-backup",19<<10,1_900_000,versioning="ENABLED",object_lock=True,lock_days=30,replicated=True),B("log-archiv",6100,2_400_000,versioning="SUSPENDED",object_lock=True,lock_days=365),B("dms-belege",4200,410_000,versioning="ENABLED",replicated=True),B("nkp-prod-velero",1800,88_000,versioning="ENABLED"),B("austausch",620,14_100,nfs=True),B("webseite",12,300,website=True)])]
+def DB(i,name,engine,v,gb,servers,sla=None,clone=False,**k): return m.DatabaseInstance(uuid=f"db{i}",name=name,engine=engine,version=v,status="READY",clone=clone,servers=servers,size_bytes=gb<<30,time_machine=f"{name}_TM" if sla else None,sla=sla,cluster_uuid="RZ-NORD",**k)
+snap.database_services=[m.DatabaseService(source=S("ndb","v0.9"),address="192.0.2.81",version="2.7",databases=[
+  DB(1,"erp-prod","PostgreSQL","15.6",820,["pg-prod-01","pg-prod-02","pg-prod-03"],"GOLD",clustered=True,databases=3,continuous_days=30,daily=90,weekly=16,monthly=12,quarterly=7,yearly=3),
+  DB(2,"mes-prod","Microsoft SQL Server","2022",1400,["sql-prod-01","sql-prod-02"],"SILVER",clustered=True,databases=5,continuous_days=14,daily=60,weekly=12,monthly=12),
+  DB(3,"portal","MySQL","8.0",95,["my-01"],"BRONZE",daily=30,weekly=4,continuous_days=7),
+  DB(4,"lager","PostgreSQL","14.11",60,["pg-lager-01"]),
+  DB(5,"erp-test","PostgreSQL","15.6",820,["pg-test-01"],clone=True),DB(6,"erp-schulung","PostgreSQL","15.6",820,["pg-test-02"],clone=True)])]
+snap.metadata.decision_reasons={"replication":"Die Produktion darf laut Betriebsvereinbarung keine Buchung verlieren. Die Leitung zwischen den Räumen hat unter 1 ms Laufzeit."}
 base=snap.model_copy(deep=True)
 base.metadata.created_at=base.metadata.created_at-timedelta(days=90)
 bb={c.uuid:c for c in base.clusters}
@@ -117,3 +154,23 @@ for c,(cn,n) in enumerate([("Produktion",4),("Management",3)]):
         net=random.randrange(3); vmware.vms.append(v.VmwareVm(source=S_VC,id=f"vm{c}{k}",name=f"app-{c+1}{k:02}",power_state="POWERED_ON" if k%9 else "POWERED_OFF",cpu_count=4,memory_mib=random.choice([8,16,32])*1024,guest_full_name="Ubuntu 24.04",ip_addresses=[f"10.{c}.{net}.{k+20}"],tools_run_state="RUNNING",host_id=f"h{c}{k%n}",datastore_ids=[f"ds{c}{k%(3-c)}"],nics=[v.VmNic(key="1",network_id=f"net{net}")],disks=[v.VmDisk(key="1",label="Disk 1",capacity_bytes=100<<30)]))
 vmware.licenses.append(v.VmwareLicense(source=S_VC,name="vSphere 8 Enterprise Plus",total=448,used=448,unit="cpuCore",expiration="2027-03-20"))
 vmware_base=vmware.model_copy(deep=True); vmware_base.metadata.created_at=vmware.metadata.created_at-timedelta(days=90); del vmware_base.vms[-3:]; del vmware_base.hosts[3]
+
+
+def _history():
+    """Twenty nights with a few changes, as the scheduled collection would leave them."""
+    from app.models.snapshot import HistoryEntry, HistoryItem
+
+    nights = {
+        3: [("vm", "web-07", "added"), ("vm", "web-08", "added")], 6: [("subnet", "VLAN-140-Kasse", "added"), ("security_policy", "Kasse", "changed")],
+        9: [("software", "AOS", "changed"), ("cluster", "NTX-RZ-NORD", "changed"), ("host", "RZ-NORD-AHV1", "changed"), ("host", "RZ-NORD-AHV2", "changed"), ("host", "RZ-NORD-AHV3", "changed"), ("host", "RZ-NORD-AHV4", "changed")],
+        13: [("vm", "test-alt-01", "removed"), ("volume_group", "archiv-alt", "changed")], 17: [("kubernetes_node", "nkp-prod-md-0-06", "added")], 19: [("certificate", "prism-nord.musterwerke.test", "changed")],
+    }
+    found = []
+    for i in range(20):
+        items = [HistoryItem(kind=k, name=n, status=s) for k, n, s in nights.get(i, [])]
+        found.append(HistoryEntry(at=snap.metadata.created_at - timedelta(days=19 - i), status="failed" if i == 11 else "ok", items=items,
+                                  **{key: sum(x.status == key for x in items) for key in ("added", "removed", "changed")}))
+    return found
+
+
+snap.history = _history()

@@ -340,6 +340,132 @@ def network_vms(snapshot) -> dict[str, list]:
     return found
 
 
+# Services and protection ---------------------------------------------------------
+
+
+def open_alerts(snapshot) -> list:
+    return [e for e in snapshot.operational_logs if e.kind == "alert" and not e.resolved]
+
+
+def score_word(score: int | None, tr) -> tuple[str, str]:
+    """Nutanix reports one of a few values: 100 good, 98 info, 74 warning, 24 critical, 13 error."""
+    if score is None:
+        return tr("nicht gemeldet", "not reported", "no informado"), "muted"
+    if score >= 98:
+        return tr("in Ordnung", "fine", "correcto"), "ok"
+    if score >= 50:
+        return tr("Warnung", "warning", "aviso"), "warn"
+    return tr("kritisch", "critical", "crítico"), "bad"
+
+
+def volume_users(snapshot, cluster_uuid):
+    """Volume groups of one cluster: single ones, and those of a Kubernetes cluster as one bundle."""
+    nodes = {n.uuid: k.name for k in snapshot.kubernetes_clusters for n in k.nodes}
+    single, bundles = [], defaultdict(list)
+    for group in (v for v in snapshot.volume_groups if v.cluster_uuid == cluster_uuid):
+        owners = {nodes.get(u) for u in group.vm_uuids}
+        if len(owners) == 1 and None not in owners and not group.clients:
+            bundles[owners.pop()].append(group)
+        else:
+            single.append(group)
+    return single, bundles
+
+
+def kubernetes_check(item, tr) -> Check:
+    """Does the control plane survive the loss of one host?"""
+    control = [n for n in item.nodes if n.role == "control"]
+    area = f"Kubernetes {item.name}"
+
+    def answer(status, text):
+        return Check(area, status, text, "kubernetes", "kubernetes")
+
+    if not control:
+        return answer("unknown", tr("Rollen nicht erkennbar", "Roles not recognizable", "Roles no reconocibles"))
+    if len(control) < 3:
+        return answer("warn", tr("Steuerung ohne Reserve", "Control plane has no reserve", "Control sin reserva"))
+    hosts = Counter(n.host_uuid for n in control)
+    if None in hosts:
+        return answer("unknown", tr("Verteilung nicht gemeldet", "Placement not reported", "Distribución no informada"))
+    # etcd needs more than half of its members.
+    if len(control) - max(hosts.values()) <= len(control) // 2:
+        return answer("bad", tr("Steuerung auf zu wenigen Hosts", "Control plane on too few hosts", "Control en muy pocos hosts"))
+    return answer("good", tr("Steuerung übersteht Hostausfall", "Control plane survives host loss", "Control sobrevive a la caída"))
+
+
+def security_rows(snapshot, clusters, tr) -> list[tuple[str, str, list[tuple[str, str]]]]:
+    """Symbol, topic and one judged answer per cluster. Topics nobody reported are left out."""
+    day = snapshot.metadata.created_at.date()
+    yes, no = tr("an", "on", "activado"), tr("aus", "off", "desactivado")
+    missing = ("unknown", tr("nicht gemeldet", "not reported", "no informado"))
+
+    def switch(value, good=True, on=yes, off=no, otherwise="warn"):
+        return missing if value is None else ("good" if value is good else otherwise, on if value else off)
+
+    def rest(item):
+        if not item.encryption_options and not item.encryption_scope:
+            return missing if item.encryption_in_transit is None else ("warn", tr("nicht eingerichtet", "not configured", "no configurado"))
+        kind = {"SOFTWARE": "Software", "HARDWARE": tr("selbstverschlüsselnde Disks", "self-encrypting disks", "discos autocifrados"),
+                "SOFTWARE_AND_HARDWARE": "Software + SED"}
+        scope = {"CLUSTER": tr("ganzer Cluster", "whole cluster", "todo el clúster"), "CONTAINER": tr("einzelne Container", "single containers", "contenedores sueltos")}
+        return "good", ", ".join([*(kind.get(x, x) for x in item.encryption_options), *(scope.get(x, x) for x in item.encryption_scope)])
+
+    def keys(item):
+        words = {"LOCAL": tr("auf dem Cluster selbst", "on the cluster itself", "en el propio clúster"), "PRISM_CENTRAL": "Prism Central",
+                 "EXTERNAL": tr("eigener Schlüsselserver", "external key server", "servidor de claves externo")}
+        return missing if not item.key_server else ("warn" if item.key_server == "LOCAL" else "good", words.get(item.key_server, item.key_server))
+
+    def passwords(item):
+        if not item.passwords:
+            return missing
+        factory = sorted({f"{p.username} ({p.system})" if p.system else p.username for p in item.passwords if p.status in {"DEFAULT", "NOPASSWD"}})
+        if factory:
+            return "bad", tr("ab Werk: {0}", "factory default: {0}", "de fábrica: {0}").format(", ".join(factory))
+        soon = [p for p in item.passwords if p.expires_at and (p.expires_at.date() - day).days <= 30]
+        if soon:
+            first = min(soon, key=lambda p: p.expires_at)
+            return "warn", tr("{0} läuft am {1} ab", "{0} expires on {1}", "{0} vence el {1}").format(first.username, first.expires_at.strftime("%d.%m.%Y"))
+        return "good", tr("geändert", "changed", "cambiadas")
+
+    def certificate(item):
+        dated = [x for x in snapshot.certificates if x.cluster_uuid == item.cluster_uuid and x.valid_until]
+        if not dated:
+            return missing
+        first = min(dated, key=lambda x: x.valid_until)
+        left = (first.valid_until - day).days
+        text = tr("bis {0}", "until {0}", "hasta {0}").format(first.valid_until.strftime("%d.%m.%Y"))
+        own = first.issuer and first.issuer == first.subject
+        if own:
+            text += ", " + tr("selbst signiert", "self-signed", "autofirmado")
+        return ("bad" if left <= 30 else "warn" if left <= 90 or own else "good"), text
+
+    def syslog(item):
+        if item.log_forwarding is None:
+            return missing
+        return ("good", ", ".join(s.address for s in item.syslog_servers) or yes) if item.log_forwarding else ("warn", no)
+
+    def profile(item):
+        words = {"DEFAULT": tr("Standard", "Default", "Estándar"), "ELEVATED": tr("Erhöht", "Elevated", "Elevado"), "STRICT": tr("Streng", "Strict", "Estricto")}
+        return missing if not item.profile else ("warn" if item.profile == "DEFAULT" else "good", words.get(item.profile, item.profile.replace("_", " ").capitalize()))
+
+    topics = [
+        ("lock", tr("Daten verschlüsselt", "Data encrypted", "Datos cifrados"), rest),
+        ("key", tr("Schlüssel liegen", "Keys are kept", "Claves guardadas"), keys),
+        ("network", tr("Verkehr im Cluster verschlüsselt", "Cluster traffic encrypted", "Tráfico del clúster cifrado"), lambda x: switch(x.encryption_in_transit)),
+        ("user", tr("Kennwörter der Systemkonten", "System account passwords", "Contraseñas del sistema"), passwords),
+        ("key", tr("SSH-Anmeldung mit Kennwort", "SSH login with password", "SSH con contraseña"), lambda x: switch(x.password_login, good=False)),
+        ("lock", "Cluster Lockdown", lambda x: switch(x.lockdown)),
+        ("node", "Secure Boot", lambda x: switch(x.secure_boot)),
+        ("license", tr("Zertifikat", "Certificate", "Certificado"), certificate),
+        ("files", tr("Protokolle an Syslog", "Logs to syslog", "Registros a syslog"), syslog),
+        ("shield", tr("Sicherheitsprofil", "Security profile", "Perfil de seguridad"), profile),
+        ("question", tr("Fernwartung durch Nutanix", "Remote support by Nutanix", "Soporte remoto de Nutanix"), lambda x: switch(x.remote_support, good=False)),
+        ("warning", tr("Bekannte Schwachstellen", "Known vulnerabilities", "Vulnerabilidades conocidas"),
+         lambda x: missing if x.vulnerabilities is None else ("warn" if x.vulnerabilities else "good", str(x.vulnerabilities))),
+    ]
+    rows = [(symbol, label, [judge(item) for item in clusters]) for symbol, label, judge in topics]
+    return [row for row in rows if any(status != "unknown" for status, _ in row[2])]
+
+
 # Health ------------------------------------------------------------------------
 
 
@@ -462,8 +588,23 @@ def health(snapshot, baseline, tr) -> list[Check]:
     else:
         add(area, "warn" if snapshot.prism_centrals else "unknown", tr("Kein Sicherungsziel gemeldet.", "No backup target reported.", "Sin destino de copia."), "prism-central", "backup")
 
-    alerts = [e for e in snapshot.operational_logs if e.kind == "alert" and not e.resolved]
-    requested = any(run.collector == "monitoring" and run.status in {"completed", "with_errors"} for run in snapshot.collection_runs)
+    inventory = snapshot.security
+    if inventory and inventory.clusters:
+        rows = security_rows(snapshot, inventory.clusters, tr)
+        red = [f"{c.name}: {label}" for _, label, cells in rows for c, (status, _) in zip(inventory.clusters, cells, strict=True) if status == "bad"]
+        yellow = sum(status == "warn" for _, _, cells in rows for status, _ in cells)
+        add(tr("Sicherheit", "Security", "Seguridad"), "bad" if red else "warn" if yellow else "good" if rows else "unknown",
+            tr("Handlungsbedarf: {0}.", "Action needed: {0}.", "Requiere acción: {0}.").format(", ".join(red[:2]) + (" …" if len(red) > 2 else "")) if red
+            else tr("{0} Einstellungen zum Prüfen.", "{0} settings to review.", "{0} ajustes por revisar.").format(yellow) if yellow
+            else tr("Keine Auffälligkeit in den gemeldeten Werten.", "Nothing unusual in the reported values.", "Sin anomalías en los valores informados."), "sicherheit", "lock")
+
+    alerts = open_alerts(snapshot)
+    failed = {e.namespace for e in snapshot.collection_errors}
+    requested = any(
+        run.status == "completed" or (run.status == "with_errors" and wanted not in failed)
+        for run in snapshot.collection_runs
+        for wanted in [{"monitoring-logs": "monitoring-alert", "health": "alerts-open"}.get(run.collector)] if wanted
+    )
     if alerts or requested or any(e.kind == "alert" for e in snapshot.operational_logs):
         critical = [e for e in alerts if "CRIT" in e.severity.upper()]
         add(tr("Alarme", "Alerts", "Alertas"), "bad" if critical else "warn" if alerts else "good",

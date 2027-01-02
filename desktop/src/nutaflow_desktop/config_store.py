@@ -88,6 +88,8 @@ class ConfigStore:
 
             secrets = keyring
         self.secrets = secrets
+        # False for a store that forgets everything when the program ends.
+        self.keeps_secrets = getattr(secrets, "persistent", True)
 
     def load(self) -> DesktopConfig:
         try:

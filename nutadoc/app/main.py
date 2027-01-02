@@ -7,6 +7,7 @@ for `if mode == ...` branches.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import structlog
 from fastapi import FastAPI, Request
@@ -25,6 +26,7 @@ from app.api.nutaflow import router as nutaflow_router
 from app.api.prism import router as prism_router
 from app.api.textblocks import router as textblocks_router
 from app.api.vmware import router as vmware_router
+from app.api.watch import router as watch_router
 from app.collectors.jobs import CollectionJobStore
 from app.config import Mode, Settings, get_settings
 from app.db import open_pool
@@ -32,6 +34,7 @@ from app.logging_setup import configure_logging
 from app.paths import app_dir
 from app.prism.session import PrismSessionStore
 from app.vmware.session import VmwareSessionStore
+from app.watch import Watches
 
 log = structlog.get_logger(__name__)
 
@@ -48,7 +51,9 @@ async def _lifespan(app: FastAPI):
     # server deployment without the DB) -- see app/db.py and
     # app/api/feature_requests.py for how that degrades instead of crashing.
     app.state.db_pool = await open_pool(settings)
+    app.state.watches.start()
     yield
+    await app.state.watches.stop()
     if app.state.db_pool is not None:
         await app.state.db_pool.close()
 
@@ -64,6 +69,10 @@ def create_app() -> FastAPI:
         ttl_seconds=settings.prism_session_ttl_seconds
     )
     app.state.collection_jobs = CollectionJobStore()
+    # Scheduled collections need a folder. NutaStack sets it for its own users, see app/watch.py.
+    app.state.watches = Watches()
+    if settings.watch_dir and settings.mode != Mode.SERVER:
+        app.state.watches.configure(Path(settings.watch_dir))
     # Real value is set by _lifespan() at startup (opened pool, or None if the
     # Feature-Request-Board isn't configured) -- defaulted here too so
     # app.state.db_pool always exists even for a TestClient used without
@@ -82,7 +91,7 @@ def create_app() -> FastAPI:
         app.add_middleware(
             CORSMiddleware,
             allow_origins=["null", "http://127.0.0.1:18766", "http://localhost:18766"],
-            allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+            allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
             allow_headers=["Content-Type", "X-NutaDoc-Session"],
             expose_headers=["X-NutaDoc-Session"],
         )
@@ -94,6 +103,7 @@ def create_app() -> FastAPI:
     app.include_router(export_router)
     app.include_router(diff_router)
     app.include_router(feature_requests_router)
+    app.include_router(watch_router)
 
     # Neither StaticFiles nor a plain HTMLResponse set Cache-Control -- browsers
     # then apply their own heuristic caching (roughly: reuse a response for a

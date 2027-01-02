@@ -724,6 +724,24 @@ class StigFinding(BaseModel):
     cluster_uuids: list[str] = Field(default_factory=list)
 
 
+class HistoryItem(BaseModel):
+    kind: str
+    name: str = ""
+    status: str = ""  # added, removed, changed
+    fields: list[str] = Field(default_factory=list)
+
+
+class HistoryEntry(BaseModel):
+    """One scheduled collection and what had changed since the one before."""
+
+    at: datetime
+    status: str = "ok"  # ok, partial, failed
+    added: int = 0
+    removed: int = 0
+    changed: int = 0
+    items: list[HistoryItem] = Field(default_factory=list)
+
+
 class SecurityInventory(BaseModel):
     clusters: list[ClusterSecurity] = Field(default_factory=list)
     stigs: list[StigFinding] = Field(default_factory=list)
@@ -1072,12 +1090,15 @@ class SnapshotMetadata(BaseModel):
     certificate_notes: str = ""
     action_tracking: dict[str, ActionTracking] = Field(default_factory=dict)
     decision_reasons: dict[str, str] = Field(default_factory=dict)  # why it was built this way
+    management_summary: str = ""
 
     @model_serializer(mode="wrap")
     def _serialize_tracking(self, handler):
         data = handler(self)
         if not self.decision_reasons:
             data.pop("decision_reasons", None)
+        if not self.management_summary:
+            data.pop("management_summary", None)
         if not self.action_tracking:
             data.pop("action_tracking", None)
         return data
@@ -1157,13 +1178,14 @@ class Snapshot(BaseModel):
     volume_groups: list[VolumeGroup] = Field(default_factory=list)
     object_stores: list[ObjectStore] = Field(default_factory=list)
     database_services: list[DatabaseService] = Field(default_factory=list)
+    history: list[HistoryEntry] = Field(default_factory=list)
 
     @model_serializer(mode="wrap")
     def _serialize_optional_audit(self, handler):
         data = handler(self)
         for name in (
             "security", "certificates", "health", "kubernetes_clusters", "volume_groups",
-            "object_stores", "database_services",
+            "object_stores", "database_services", "history",
         ):
             if not data[name]:
                 data.pop(name)

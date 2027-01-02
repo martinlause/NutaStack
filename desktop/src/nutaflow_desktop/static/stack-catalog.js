@@ -38,6 +38,9 @@ window.StackCatalog = [
         {id: 'snapshot', name: ['Snapshot laden', 'Load snapshot'], text: ['Einen gespeicherten Stand als Bericht, Übergabepaket oder Excel-Inventar ausgeben.', 'Turn a saved state into a report, handover package or Excel inventory.'], words: 'JSON NutaView Excel Übergabe Handover'},
         {id: 'compare', name: ['Snapshots vergleichen', 'Compare snapshots'], text: ['Zwei Datenstände vergleichen und die Änderungen sehen.', 'Compare two states and see what changed.'], words: 'Diff'},
       ]},
+      {name: ['Automatik', 'Automation'], items: [
+        {id: 'auto', name: ['Automatisch dokumentieren', 'Document automatically'], text: ['Die Umgebung nach Plan erfassen, Änderungen verfolgen und das Dokument aktuell halten.', 'Collect the environment on a schedule, follow changes and keep the document up to date.'], words: 'Zeitplan nächtlich Verlauf Historie schedule history Timeline'},
+      ]},
     ],
   },
   {

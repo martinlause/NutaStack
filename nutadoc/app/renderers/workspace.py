@@ -85,7 +85,12 @@ SENSITIVE = {"name","hostname","host_name","fqdn","customer_name","project_name"
 
 
 def masked_copies(*objects, extra=()):
-    aliases = {}
+    return mask(*objects, extra=extra)[0]
+
+
+def mask(*objects, extra=()):
+    """Masked copies, and the real name behind every alias."""
+    aliases, originals = {}, {}
     names = set(extra)
 
     def visit(value, field="", transform=None):
@@ -108,7 +113,9 @@ def masked_copies(*objects, extra=()):
         visit(obj)
     def alias(value):
         key = value.casefold()
-        return aliases.setdefault(key, f"Object-{len(aliases)+1:04d}")
+        found = aliases.setdefault(key, f"Object-{len(aliases)+1:04d}")
+        originals.setdefault(found, value)
+        return found
 
     def address(match):
         value = match.group()
@@ -129,4 +136,4 @@ def masked_copies(*objects, extra=()):
         if pattern:
             text = pattern.sub(lambda m:alias(m.group()),text)
         return text
-    return tuple(visit(obj,transform=transform) for obj in objects)
+    return tuple(visit(obj,transform=transform) for obj in objects), originals

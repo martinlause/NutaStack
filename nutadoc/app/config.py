@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     session_secret_key: str = ""
     prism_session_ttl_seconds: int = 1800
 
+    # Folder for scheduled collections (app/watch.py). Empty: the feature is switched off and
+    # nothing about a customer is ever written to disk.
+    watch_dir: str = ""
+
     # Optional company/team byline shown on the Word export's cover page and footer
     # (see app/renderers/word.py). Empty by default -- a stock NutaDoc build (the
     # public single-binary included) never names any company on its own. A deployer

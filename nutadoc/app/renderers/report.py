@@ -165,6 +165,7 @@ def readable_inventory(kind: str, snapshot: Snapshot, say) -> Table | None:
     return None
 
 
+SERVICE_SECTIONS = ("entscheidungen", "sicherheit", "kubernetes", "datenbanken", "volumes", "objects")
 _UNSET = {
     "", "–", "—", "Nicht erfasst", "Nicht gemeldet", "nicht gemeldet", "Unbekannt", "unbekannt",
     "Von Prism nicht gemeldet", "Nicht verfügbar", "None",
@@ -316,6 +317,7 @@ def build_report(
         "zusammenfassung",
         "Zusammenfassung",
         [
+            *[Paragraph(part.strip()) for part in m.management_summary.split("\n\n") if part.strip()],
             *pictures(charts.overview(snapshot, baseline=baseline, **look)),
             Paragraph(
                 f"Erfasster Stand für {m.customer_name} am {m.created_at.strftime('%d.%m.%Y')}. "
@@ -1256,13 +1258,21 @@ def build_report(
             ),
         ]
     sections.append(protection)
+    from app.renderers import services as service_chapters
+
+    sections += service_chapters.build(snapshot, options)
+    health = service_chapters.health_blocks(snapshot, options)
+    if health and not snapshot.alerts:
+        sections.append(Section("alerts", "Alarme und Gesundheit", health))
     if snapshot.alerts:
         a = snapshot.alerts
         sections.append(
             Section(
                 "alerts",
-                "Alarmierung",
+                "Alarme und Gesundheit",
                 [
+                    *health,
+                    Heading(say("Benachrichtigung", "Notification", "Notificación")),
                     Table(
                         ["Einstellung", "Wert"],
                         [
@@ -1801,7 +1811,11 @@ def build_report(
     illustrate("lizenzen" if any(x.expiry_date for x in snapshot.licenses) else "versionsabweichungen",
                charts.timeline(snapshot, **look))
     if baseline is not None:
-        by_id["aenderungen"].blocks[1:1] = pictures(charts.changes(snapshot, baseline, **look))
+        by_id["aenderungen"].blocks[1:1] = pictures(charts.changes(snapshot, baseline, **look)) + pictures(
+            charts.history(snapshot, **look),
+            say("Jeder Balken ist eine automatische Erfassung. Verglichen wird mit dem Stand davor.",
+                "Every bar is one automatic collection, compared with the one before.",
+                "Cada barra es una captura automática, comparada con la anterior."))
     for entry in evidence_rows:
         target_section = by_id.get(entry.section)
         if target_section is None or entry.status in {"Erfasst", "Erfasst, keine Einträge"}:
@@ -1833,7 +1847,7 @@ def build_report(
         "auth": snapshot.authentication is not None,
         "notifications": snapshot.snmp is not None or snapshot.smtp is not None,
         "datensicherung": any(c.data_protection is not None for c in snapshot.clusters),
-        "alerts": snapshot.alerts is not None,
+        "alerts": snapshot.alerts is not None or bool(health),
         "flow": bool(snapshot.security_policies or snapshot.nutaflow),
         "versionsabweichungen": bool(checks or snapshot.software_inventory),
         "kapazitaet-resilienz": bool(snapshot.clusters),
@@ -1854,6 +1868,8 @@ def build_report(
             "umgebung",
             "cluster-steckbriefe",
             "kapazitaet-resilienz",
+            "sicherheit",
+            "entscheidungen",
             "massnahmen",
             "betriebspruefungen",
             "versionsabweichungen",
@@ -1875,6 +1891,7 @@ def build_report(
             "netzwerk",
             "storage",
             "files",
+            *SERVICE_SECTIONS,
             "datensicherung",
             "auth",
             "notifications",
@@ -1919,6 +1936,7 @@ def build_report(
         "aenderungen",
         "dokumentsteuerung",
         "umgebung",
+        "entscheidungen",
         "cluster-steckbriefe",
         "kapazitaet-resilienz",
         "cluster",
@@ -1927,7 +1945,12 @@ def build_report(
         "netzwerk",
         "storage",
         "files",
+        "volumes",
+        "objects",
+        "kubernetes",
+        "datenbanken",
         "datensicherung",
+        "sicherheit",
         "auth",
         "notifications",
         "alerts",

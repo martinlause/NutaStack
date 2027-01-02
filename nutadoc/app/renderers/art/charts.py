@@ -383,12 +383,17 @@ def timeline(snapshot, *, language="de", accent=""):
         x = x_of(today)
         c.poly([(x, axis - 9), (x - 8, axis - 22), (x + 8, axis - 22)], "ink")
         c.text(max(x, 24), axis + 28, tr("heute", "today", "hoy"), 14, "ink", "bold", "middle" if x > 44 else "start")
-        for entry, x, start, w, lane in placed:
+        def urgency(entry):
             left = (entry.day - today).days
-            tone = "bad" if left <= 30 else "warn" if left <= 90 else "ok"
+            return left, "bad" if left <= 30 else "warn" if left <= 90 else "ok"
+
+        # All lines first, so that none of them crosses a label.
+        for entry, x, start, w, lane in placed:
+            c.line((x, 36 + lane * 74), (x, axis), stroke=urgency(entry)[1], sw=2)
+            c.circle(x, axis, 7, urgency(entry)[1], "paper", 2)
+        for entry, x, start, w, lane in placed:
+            left, tone = urgency(entry)
             y = 6 + lane * 74
-            c.line((x, y + 30), (x, axis), stroke=tone, sw=2)
-            c.circle(x, axis, 7, tone, "paper", 2)
             with c.group("section:lizenzen", f"{entry.label} {entry.detail} · {entry.day}"):
                 c.rect(start, y, w, 56, "panel", tone, 1.6, r=9)
                 c.icon("license" if entry.kind == "license" else "key", start + 9, y + 10, 18, tone)
@@ -489,3 +494,69 @@ def changes(snapshot, baseline, *, language="de", accent="", diff=None):
                         yy += 21
                 at = max(yy + 12, y + 142 if source == "vms" else 0)
         yield c
+
+
+KINDS = {
+    "cluster": ("Cluster", "Cluster", "Clúster"), "host": ("Host", "Host", "Host"), "vm": ("VM", "VM", "VM"), "disk": ("Disk", "Disk", "Disco"),
+    "cvm": ("CVM", "CVM", "CVM"), "subnet": ("Netzwerk", "Network", "Red"), "virtual_switch": ("Virtueller Switch", "Virtual switch", "Switch virtual"),
+    "storage_container": ("Container", "Container", "Contenedor"), "storage_pool": ("Speicherpool", "Storage pool", "Pool"), "license": ("Lizenz", "License", "Licencia"),
+    "software": ("Software", "Software", "Software"), "security_policy": ("Flow-Regelwerk", "Flow policy", "Política Flow"), "security_rule": ("Flow-Regel", "Flow rule", "Regla Flow"),
+    "certificate": ("Zertifikat", "Certificate", "Certificado"), "volume_group": ("Volume Group", "Volume group", "Volume group"), "bucket": ("Bucket", "Bucket", "Bucket"),
+    "database": ("Datenbank", "Database", "Base de datos"), "kubernetes_node": ("Kubernetes-Knoten", "Kubernetes node", "Nodo Kubernetes"),
+    "cluster_security": ("Sicherheit", "Security", "Seguridad"), "disabled_check": ("Abgeschaltete Prüfung", "Disabled check", "Comprobación desactivada"),
+}
+
+
+def history(snapshot, *, language="de", accent=""):
+    """Scheduled collections as bars, and the latest changes by name."""
+    tr = _tr(language)
+    entries = sorted(snapshot.history, key=lambda e: e.at)
+    if len(entries) < 2:
+        return
+    shown = entries[-60:]
+    listed = [e for e in reversed(entries) if e.items][:7]
+    top, base = 46, 176
+    c = Canvas(tr("Verlauf der Änderungen", "History of changes", "Historial de cambios"), 1000, base + 52 + len(listed) * 58, language=language, accent=accent)
+    c.text(0, 22, tr("{0} automatische Erfassungen", "{0} automatic collections", "{0} capturas automáticas").format(len(entries)), 18, "ink", "condensed")
+    c.legend(330, 16, [("box", "ok", tr("neu", "new", "nuevo")), ("box", "flow", tr("geändert", "changed", "modificado")), ("box", "bad", tr("entfallen", "removed", "eliminado")), ("box", "muted+55", tr("nicht erfasst", "not collected", "sin captura"))])
+    c.rect(0, top - 8, 1000, base - top + 42, "panel", r=14)
+    step = 952 / max(len(shown), 14)
+    width = min(30, step * 0.66)
+    most = max((e.added + e.changed + e.removed for e in shown), default=0) or 1
+    c.line((24, base), (976, base), stroke="line", sw=1.5)
+    for i, entry in enumerate(shown):
+        x, y = 24 + step * (i + 0.5), base
+        if entry.status == "failed":
+            c.line((x - 5, base - 14), (x + 5, base - 4), stroke="muted", sw=2)
+            c.line((x + 5, base - 14), (x - 5, base - 4), stroke="muted", sw=2)
+            continue
+        total = entry.added + entry.changed + entry.removed
+        if not total:
+            c.circle(x, base, 3.5, "ok")
+            continue
+        # The square root keeps one big night from hiding all the small ones.
+        height = max(8, (base - top - 26) * math.sqrt(total / most))
+        for tone, value in (("ok", entry.added), ("flow", entry.changed), ("bad", entry.removed)):
+            if value:
+                h = height * value / total
+                y -= h
+                c.rect(x - width / 2, y, width, max(1, h - 1), tone, r=min(3, h / 3))
+        if len(shown) <= 32 or total == most:
+            c.text(x, y - 6, str(total), 13, "ink", "semibold", "middle")
+    every = max(1, math.ceil(len(shown) / 9))
+    for i in range(0, len(shown), every):
+        c.text(24 + step * (i + 0.5), base + 22, f"{shown[i].at:%d.%m.}" if language in {"de", "hes"} else f"{shown[i].at:%m-%d}", 13, "muted", anchor="middle")
+    y = base + 52
+    for entry in listed:
+        c.rect(0, y, 1000, 50, "panel", r=9)
+        c.text(18, y + 30, _day(entry.at.date(), language), 15, "ink", "semibold")
+        x = 128
+        for tone, sign, value in (("ok", "+", entry.added), ("flow", "~", entry.changed), ("bad", "−", entry.removed)):
+            if value:
+                x += c.chip(x, y + 13, f"{sign}{value}", tone, 14) + 6
+        names = defaultdict(list)
+        for item in entry.items:
+            names[tr(*KINDS.get(item.kind, (item.kind.replace("_", " "),) * 3))].append(item.name)
+        c.text(330, y + 30, " · ".join(f"{kind}: {', '.join(dict.fromkeys(found))}" for kind, found in names.items()), 15, "ink", width=650)
+        y += 58
+    yield c
