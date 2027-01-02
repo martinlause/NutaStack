@@ -875,7 +875,7 @@ export function createCity(scene){
   }
   /* The city in blocks. What the camera does not see, and small parts far away, cost nothing. */
 
-  const BLOCK = 130, blocks = new Map()
+  const BLOCK = 200, blocks = new Map()
   {
     const blockOf = (x,z) => { const key = Math.floor(x/BLOCK)*100+Math.floor(z/BLOCK); if(!blocks.has(key)) blocks.set(key,{lists:[[],[],[],[]],meshes:[],x:0,z:0,far:0}); return blocks.get(key) }
     // Posts, pinnacles and ledges only count from close by.

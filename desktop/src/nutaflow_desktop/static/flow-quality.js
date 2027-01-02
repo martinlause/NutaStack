@@ -6,7 +6,7 @@ const SHARES = [1,.88,.76,.65,.55]   // share of the pixels per side, the first 
 const SLOW = 21, FAST = 18.2          // milliseconds between pictures: below 48 a second is too slow, above 55 is fine
 const SOON = 9.5                     // a picture after less than this can wait, see `early`
 const MOST = 16e6, EXTRA = 1.3          // most pixels of a picture, and what the additions of the ultra quality cost
-const ROOM = 11.5, IDLE = 5           // milliseconds of drawing that leave room for the rest, and so few that drawing is not to blame
+const ROOM = 13.5, IDLE = 5           // milliseconds of drawing that leave room for the rest, and so few that drawing is not to blame
 
 export const quality = {
   get mode(){ try { const mode = localStorage.getItem(KEY); return MODES.includes(mode)?mode:'auto' } catch { return 'auto' } },
@@ -43,7 +43,7 @@ export function smoothing(composer,level,ratio){ composer.renderTarget2.samples 
 export function createPace(renderer,fine,draw){
   const count = fine.length, chip = guess(renderer), first = chip===2?count-2:chip, gl = renderer.getContext(), pixel = new Uint8Array(4)
   let mode = quality.mode, step = 0, start = 0, late = 0, calm = 0, wait = 8, rest = 1, due = false, limit = SLOW
-  let heavy = 0, area = 1, sum = 0, seen = 0, span = 0, drawn = 0, rate = 0, last = 0
+  let fixed = 0, heavy = 0, area = 1, sum = 0, seen = 0, span = 0, drawn = 0, rate = 0, last = 0
   // Steps go through the shares of a level before the next level begins at a higher share again.
   const screen = () => Math.min(2,globalThis.devicePixelRatio||1)
   const steps = SHARES.slice(0,3).filter((share,i)=>!i||2*share>screen()+.2).map(share=>[0,share,true]), best = steps.length
@@ -64,22 +64,30 @@ export function createPace(renderer,fine,draw){
     for(let i=0;i<times;i++){ const from = performance.now(); draw(); finish(); best = Math.min(best,performance.now()-from) }
     return last = best
   }
-  /** What another step would take. About a third of the work does not depend on the number of pixels. */
-  const would = (i,ms) => ms*(.3+.7*(ratio(i)/ratio(step))**2)*(steps[i][2]?EXTRA:1)/(steps[step][2]?EXTRA:1)
-  /** The best step that leaves room, going by the time of the present one. */
-  const fitting = ms => { let i = top(); while(i<floor()&&would(i,ms)>ROOM) i++; return i }
+  /** What another step would take. Some of the work does not depend on the number of pixels, a third as long as nobody knows better. */
+  const still = ms => Math.min(fixed||ms*.3,ms*.9)
+  const would = (i,ms) => (still(ms)+(ms-still(ms))*(ratio(i)/ratio(step))**2)*(steps[i][2]?EXTRA:1)/(steps[step][2]?EXTRA:1)
+  /** The best step that leaves room, going by the time of the present one. Where fewer pixels hardly help, sharpness is worth more. */
+  const fitting = ms => { const room = Math.max(ROOM,still(ms)*1.3); let i = top(); while(i<floor()&&would(i,ms)>room) i++; return i }
   const settle = () => { late = calm = sum = seen = 0; rest = .5 }
   function plan(){
     due = false
     if(chip===2) return
     if(mode==='high'||mode==='ultra'){ cost(); rest = .5; return }
-    // The estimate gets better with every look, and it ends where it does not change any more.
-    for(let i=0;i<4;i++){
-      const ms = cost(), next = fitting(ms)
-      if(next===step) break
-      // Never back up to something that was already too slow.
-      if(next<step&&i>1) break
-      step = next
+    fixed = 0
+    let ms = cost()
+    const from = step, next = steps[step+1]
+    if(ms>ROOM&&next&&next[0]===steps[step][0]&&ratio(step+1)<ratio(step)){
+      // Two sizes of the same picture show what the pixels cost and what they do not.
+      const large = ratio(step)**2, small = ratio(++step)**2, less = cost()
+      fixed = Math.max(ms*.05,(less*large-ms*small)/(large-small))
+      step = from
+    }
+    // The estimate gets better with every look, but it never returns to something that was already too slow.
+    for(let i=0;i<3;i++){
+      const to = fitting(ms)
+      if(to===step||to<step&&i) break
+      step = to; ms = cost()
     }
     limit = SLOW; settle()
   }
@@ -94,7 +102,7 @@ export function createPace(renderer,fine,draw){
     set mode(value){ mode = quality.mode = value; begin() },
     /** Screens with 120 pictures a second show every second one: steady steps look calmer than 8 and 16
      * milliseconds in turn. A strong graphics card draws them all. */
-    early(ms){ return ms<(steps[step][2]&&last&&last<4?SOON/2:SOON) },
+    early(ms){ return ms<(steps[step][2]&&last&&last<6?SOON/2:SOON) },
     /** Pictures per second, pixels per point, and the milliseconds of the last timed picture. */
     get report(){ return {rate,ratio:ratio(step),level:steps[step][0],ultra:Boolean(steps[step][2]),ms:last} },
     /** Another part of the page may have changed the choice. */
@@ -116,8 +124,8 @@ export function createPace(renderer,fine,draw){
       if(due){ plan(); return }
       if(mode==='high'||mode==='ultra') return
       sum += ms; seen++
-      if(ms>limit){ late += ms/1000*(ms>34?1.6:1); calm = 0 }
-      else{ late = Math.max(0,late-ms/1000*1.5); if(ms<FAST) calm += ms/1000 }
+      if(ms>limit){ late += ms/1000*(ms>34?1.6:1); calm = 0 }   // More than about one late picture in six is a stutter that everybody sees.
+      else{ late = Math.max(0,late-ms/1000*.35); if(ms<FAST) calm += ms/1000 }
       if(late>.55){
         const mean = sum/seen, end = floor(), now = chip===2||step>=end?mean:cost(1)
         // A browser that saves power shows 30 pictures a second, however little there is to draw. Fewer pixels would not help.
@@ -127,7 +135,7 @@ export function createPace(renderer,fine,draw){
         settle()
       }else if(calm>wait&&step>top()){
         // Up only if the time of a picture says that it will fit. Trying it out would make the game stumble again and again.
-        if(chip===2||would(step-1,cost(1))<ROOM) step--
+        if(chip===2||would(step-1,cost(1))<ROOM-1) step--
         else wait = Math.min(120,wait*1.5)
         settle()
       }
