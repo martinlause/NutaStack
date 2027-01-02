@@ -83,7 +83,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
         else if(u-p.u<-.25)k.add('a')
         const ramp=tour.stops[Math.floor(p.s/44)]?.ramp
         const jump=ramp?.kind==='gap'?p.s>ramp.at-3.4&&p.s<ramp.at:
-          ['beams','bugs'].includes(ramp?.kind)&&ramp.spots.some(s=>Math.abs(p.s-s+2.3)<.45)
+          ['beams','bugs','spin'].includes(ramp?.kind)&&ramp.spots.some(s=>Math.abs(p.s-s+2.3)<.45)
         if(jump&&p.grounded)tour.jump()
         tour.advance(1/120)
       }
@@ -100,7 +100,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
       for(let i=0;i<120*seconds&&tour.mission.phase!=='over';i++){
         const stop=tour.stops.find(s=>!s.solved)
         if(i%6===0&&stop){
-          const left=stop.at-p.s,speed=Math.max(p.vs,20),port=stop.doors.find(d=>d.right)
+          const left=stop.at-p.s,speed=Math.max(p.vs,15),port=stop.doors.find(d=>d.right)
           const want=left<130||stop.kind==='core'&&left<255?[port.u,port.h]:[0,11]
           const [thing]=stop.things.filter(t=>t.s>p.s-3&&t.s<p.s+speed*1.9).sort((a,b)=>a.s-b.s)
           let best=Infinity
@@ -136,7 +136,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     scene.evaluate("()=>{go(1);tour.jump();go(.2)}")
     assert not scene.evaluate("()=>tour.player.grounded")
     # The calm tour has no second jump in the air.
-    assert scene.evaluate("()=>{tour.jump();go(.1);return tour.player.vy}")<3
+    assert scene.evaluate("()=>{tour.jump();tour.dash();tour.slam();go(.1);return tour.player.vy}")<3
     scene.evaluate("()=>go(1)")
     assert scene.evaluate("()=>tour.player.grounded")
     # Height still follows the port, and choosing another port moves the ground under the player.
@@ -208,6 +208,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     assert result['reason']=='delivered' and result['first']==result['gates']==10 and result['shields']==3, result
     expect(frame.locator('#gamePanel h2')).to_have_text('Paket zugestellt')
     expect(frame.locator('#gamePanel li')).to_have_count(10)
+    expect(frame.locator('.game-rank')).to_have_text('S')
     # A result leads back to its rule.
     port=frame.locator('#gamePanel li b').nth(3).text_content()
     frame.locator('#gamePanel li button').nth(3).click()
@@ -294,6 +295,39 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
       return Boolean(bug.flat)
     }""")
     assert stomp
+    # A spring throws the packet over the ramp, onto the ground again and along a chain of coins.
+    moves=scene.evaluate("""()=>{
+      const p=tour.player,step=n=>{for(let i=0;i<n;i++)tour.advance(1/120)}
+      const stand=s=>{tour.keys.clear();Object.assign(p,{s,u:0,y:99,vs:0,vu:0,vy:0,hurt:0,grounded:false});while(!p.grounded||p.y>90)step(1)}
+      const spring=tour.stops.find(s=>s.ramp.kind==='spring')
+      stand(spring.ramp.at-4)
+      tour.keys.add('w')
+      let top=0
+      const from=p.y
+      for(let i=0;i<300;i++){step(1);top=Math.max(top,p.y-from)}
+      const landed=p.grounded&&p.s>spring.ramp.at+9&&spring.bits.filter(b=>b.taken).length>4
+      // The turning bar throws back whoever walks into it, and a jump clears it.
+      const spin=tour.stops.find(s=>s.ramp.kind==='spin'),pass=jump=>{
+        stand(spring.ramp.at-6);stand(spin.ramp.at-9)
+        tour.keys.add('w')
+        let hurt=0
+        for(let i=0;i<200;i++){if(jump&&p.grounded&&Math.abs(p.s-spin.ramp.spots[0]+2.3)<.45)tour.jump();step(1);hurt=Math.max(hurt,p.hurt)}
+        return hurt>0
+      }
+      const bar=[pass(false),pass(true)]
+      // A dash runs through a bug, a dive shakes the ground around it.
+      const bugs=tour.stops.filter(s=>s.bugs?.some(b=>!b.flat)).slice(0,2),out=[]
+      for(const [k,stop] of bugs.entries()){
+        const bug=stop.bugs.find(b=>!b.flat)
+        stand(bug.s-3)
+        if(k){tour.jump();step(30);tour.slam();step(60)}
+        else for(let i=0;i<40&&!bug.flat;i++){p.rest=0;stand(bug.s-2.4);p.heading=0;tour.dash();step(30)}
+        out.push(Boolean(bug.flat))
+      }
+      tour.keys.clear()
+      return [top>3,landed,...bar,...out]
+    }""")
+    assert moves==[True,True,True,False,True,True], moves
     # R takes off and lands. The glider passes over the walls, and the gates below open.
     scene.press('r')
     flown=scene.evaluate("""()=>{
@@ -308,6 +342,9 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
 
     # The trench run: a story first, any key skips it. Three firewalls on foot, six in flight, the core at the end.
     frame.locator('#missionStart').click()
+    expect(frame.locator('#game .level')).to_have_count(5)
+    expect(frame.locator('#game .level-next')).to_have_count(1)
+    frame.locator('#game .level[data-level=route]').click()
     expect(frame.locator('#gameStory')).to_contain_text('Eine neue Route')
     assert scene.evaluate("()=>{const ttl=tour.mission.ttl;go(2);return tour.mission.ttl===ttl}")
     scene.press('x')
@@ -323,7 +360,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     assert not re.search(r'\d{3,}',frame.locator('#guideText').text_content())
     scene.press('i')
     result=scene.evaluate(whole_mission)
-    assert result['first']==3 and result['ttl']==255 and scene.evaluate("()=>tour.player.fly"), result
+    assert result['first']==3 and result['ttl']==320 and scene.evaluate("()=>tour.player.fly"), result
     expect(frame.locator('#gameComputer')).to_be_visible()
     # A wrong port throws the glider back far enough to choose again.
     wrong=scene.evaluate("""()=>{
@@ -339,10 +376,31 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     # In flight the hint comes over the radio.
     scene.press('i')
     expect(frame.locator('#gameRadio')).to_contain_text('Gesucht ist')
-    result=scene.evaluate("(_,seconds)=>("+flight+")(seconds)",260)
+    result=scene.evaluate("(_,seconds)=>("+flight+")(seconds)",340)
     print('trench',result)
     assert result['reason']=='delivered' and result['first']==9 and result['shields']==2, result
     expect(frame.locator('#gamePanel')).to_contain_text('ein Cluster geworden')
+    # The result keeps its stars and leads to the next episode. Every episode can be flown to its end.
+    assert scene.evaluate("()=>JSON.parse(localStorage.getItem('nutaflow_walk_levels')).route.stars")>=2
+    frame.locator('#gamePanel').get_by_role('button',name='Weiter: iSCSI schlägt zurück').click()
+    expect(frame.locator('#gameStory')).to_contain_text('Episode 3260')
+    scene.press('x')
+    for name,special,world in (('iscsi','walkers','ice'),('ssh','race','desert'),('dns','clones','city'),('prism','worm','works')):
+        scene.evaluate("(_,name)=>tour.episode.key===name||tour.startMission(name)",name)
+        legs=scene.evaluate("()=>tour.stops.map(s=>s.leg).filter(Boolean)")
+        assert special in legs and len(legs)==7 and legs[-1]=='core', legs
+        result=scene.evaluate(whole_mission)
+        assert result['first']==3, result
+        result=scene.evaluate("(_,seconds)=>("+flight+")(seconds)",360)
+        print(name,result,round(scene.evaluate('()=>tour.mission.elapsed')))
+        assert result['reason']=='delivered' and result['first']>=9 and result['shields']>=2, result
+    expect(frame.locator('#gamePanel')).to_contain_text('leuchtet ein Prisma')
+    frame.locator('#gamePanel').get_by_role('button',name='Episoden').click()
+    expect(frame.locator('.levels-sum')).to_contain_text('/ 15')
+    assert scene.evaluate("()=>!tour.mission&&tour.choosing")
+    page.keyboard.press('Escape')
+    assert scene.evaluate("()=>!tour.choosing")
+    scene.evaluate("()=>{tour.startMission('route');tour.leave()}")
     # At the core a wrong port costs a shield, and whoever does not fire flies around once more.
     core=scene.evaluate("""()=>{
       tour.startMission();go(2.6)
@@ -362,7 +420,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     # Without thrust there is time to read the ports in front of a firewall. T brings the pro speed.
     approach="""()=>[[],['shift']].map(keys=>{
       const stop=tour.stops[3],p=tour.player
-      Object.assign(p,{s:stop.at-125,u:0,h:11,vs:20,vu:0,hurt:0,boost:0})
+      Object.assign(p,{s:stop.at-125,u:0,h:11,vs:15,vu:0,hurt:0,boost:0})
       keys.forEach(k=>tour.keys.add(k))
       let steps=0
       while(stop.at-p.s>12&&steps<3000){tour.advance(1/120);steps++}
@@ -376,7 +434,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     expect(frame.locator('#proSpeed')).to_have_attribute('aria-pressed','true')
     pro,full=scene.evaluate(approach)
     print('time to read',[round(x,1) for x in (calm,thrust,pro,full)])
-    assert calm>10 and thrust<6 and pro<6 and full<pro, (calm,thrust,pro,full)
+    assert calm>11 and thrust<7 and pro<7 and full<pro, (calm,thrust,pro,full)
     scene.press('t')
     scene.evaluate("()=>tour.leave()")
     assert scene.evaluate("()=>!tour.player.fly&&!tour.mission")

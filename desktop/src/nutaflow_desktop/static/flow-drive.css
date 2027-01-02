@@ -9,23 +9,40 @@ body.walk.drive :is(.toolbar,.portline,footer,#panel,#products,#heightKey,#stops
 body.walk.game .tools #driveMode{color:#7fe3ff;border-color:#2a6c80}
 body.walk.game.drive .tools #driveMode{color:#101314;background:#ffb03a;border-color:#ffb03a}
 body.mission #driveMode{display:none!important}
-#driveCard{position:absolute;left:14px;top:12px;display:grid;gap:3px;max-width:min(380px,46%);padding:10px 14px 11px;background:var(--glass);border-left:3px solid #ffb03a;border-radius:2px 6px 6px 2px}
-.drive-count{color:#ffb03a;font:600 12px "Red Hat Mono",ui-monospace,monospace}
-#driveCard strong{font-size:18px;line-height:1.2;overflow-wrap:anywhere}
+#driveCard{position:absolute;left:22px;top:16px;display:grid;gap:3px;max-width:min(380px,46%);padding:8px 40px 11px 14px;background:linear-gradient(90deg,#080a12d0,#080a1299 62%,#080a1200);border-left:4px solid #ffc22e}
+.drive-count{color:#ffc22e;font:italic 800 14px "Sofia Sans Condensed","Sofia Sans",sans-serif;letter-spacing:.07em;text-transform:uppercase}
+#driveCard strong{font:italic 800 23px/1.08 "Sofia Sans Condensed","Sofia Sans",sans-serif;overflow-wrap:anywhere}
 .drive-ask{color:#b4bdc4;font-size:13px}
 #driveCard .game-buttons{margin-top:6px}
 #driveCard .game-buttons button[hidden]{display:none}
 #drive #driveStart{color:#101314;background:#ffb03a;border-color:#ffb03a}
-#driveScore{position:absolute;right:16px;top:54px;display:grid;justify-items:end;gap:2px;font:700 24px/1 "Red Hat Mono",ui-monospace,monospace;text-shadow:0 1px 6px #000}
+#driveScore{position:absolute;right:16px;top:54px;display:grid;justify-items:end;gap:2px;font:italic 900 31px/1 "Sofia Sans Condensed","Sofia Sans",sans-serif;text-shadow:0 1px 6px #000}
 #driveScore i{font-style:normal;color:#ffb03a;font-size:18px}
+#driveFlow{justify-self:end;min-width:112px;margin-top:5px;padding:3px 9px 5px;background:var(--glass);border-right:3px solid #39d8ff;border-radius:4px 2px 2px 4px;font-size:16px;line-height:1.35;text-align:right;text-shadow:none}
+#driveFlow[hidden]{display:none}
+#driveFlow b{color:#7fe3ff}
+#driveFlow span{display:block;height:3px;background:#39d8ff;transform-origin:100% 0}
+#driveFlow.on{animation:drive-pop .28s ease-out}
+@keyframes drive-pop{from{transform:scale(1.22)}to{transform:none}}
+.drive-rank{float:right;margin:-2px 0 0 16px;font:800 76px/1 "Red Hat Mono",ui-monospace,monospace;color:#ffb03a}
+.drive-rank[data-rank=S]{color:#ffd76a;text-shadow:0 0 24px #ffb03a}
+.drive-rank[data-rank=A]{color:#4ee08a}
+.drive-rank[data-rank=D]{color:#a4acb0}
 #driveStars{display:flex;gap:4px;height:26px}
 #driveStars i{width:24px;height:24px;background:#ffffff2e;clip-path:polygon(50% 0,62% 35%,99% 36%,69% 58%,80% 94%,50% 73%,20% 94%,31% 58%,1% 36%,38% 35%)}
 #driveStars .on{background:#fff}
 #driveStars.hot .on{animation:drive-star .5s steps(2) infinite}
 @keyframes drive-star{from{background:#ff4d3d}to{background:#5b8dff}}
-#driveMap{position:absolute;left:14px;bottom:14px;width:236px;background:var(--glass);border-radius:6px;overflow:hidden;border:1px solid var(--line)}
-#driveMap canvas{position:static;display:block;width:100%;height:auto;cursor:default}
-#driveTtl{display:flex;align-items:center;gap:6px;padding:6px 10px 4px;font-variant-numeric:tabular-nums}
+#driveMap{position:absolute;left:22px;bottom:14px;width:168px;text-shadow:0 1px 5px #000}
+.drive-round{position:relative;width:100%;aspect-ratio:1}
+#driveMap canvas{position:static;display:block;width:100%;height:100%;cursor:default;border-radius:50%;opacity:.9}
+.drive-round svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.drive-round svg>circle{fill:none;stroke:#c9d6ea;stroke-width:1.3;opacity:.75}
+.drive-round .north{transform-origin:50px 50px}
+.drive-round .north circle{fill:#0b0d12;stroke:#c9d6ea;stroke-width:.8}
+.drive-round .north path{fill:none;stroke:#fff;stroke-width:1}
+#drivePlace{margin-top:5px;text-align:center;font:italic 800 14px/1.2 "Sofia Sans Condensed","Sofia Sans",sans-serif;letter-spacing:.09em;text-transform:uppercase}
+#driveTtl{display:flex;align-items:center;gap:6px;padding:3px 2px 4px;font-variant-numeric:tabular-nums}
 #driveTtl i{font-style:normal;color:#a4acb0;font-size:12px;margin-left:auto}
 #driveTtl b{font:700 22px/1 "Red Hat Mono",ui-monospace,monospace;min-width:2.1em;text-align:right}
 #driveShields{display:flex;gap:4px}
@@ -33,7 +50,7 @@ body.mission #driveMode{display:none!important}
 #driveShields:is([data-left="3"],[data-left="2"]) i{background:#ffb03a}
 #driveShields[data-left="1"] i{background:#ff4d3d}
 #driveShields i.off{background:#3a4246!important}
-#driveClock{height:5px;background:#242b31}
+#driveClock{height:4px;background:#0b0d1290}
 #driveClock span{display:block;height:100%;background:#4ee08a;transform-origin:0 0}
 #driveMap.low b{color:#ff6a5c}
 #driveMap.low #driveClock span{background:#ff4d3d}
@@ -71,25 +88,25 @@ body.mission #driveMode{display:none!important}
  #driveWagons.large{transform:translateX(-50%) scale(1.24)}
  #drive.large #driveFar{top:125px}
 }
-#driveSpeed{position:absolute;right:12px;bottom:4px;width:206px;height:181px;text-align:center;text-shadow:0 1px 6px #000}
+#driveSpeed{position:absolute;right:18px;bottom:6px;width:218px;height:192px;text-align:center;text-shadow:0 1px 8px #000a;font-family:"Sofia Sans Condensed","Sofia Sans",sans-serif;font-style:italic}
 #driveSpeed svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-#driveSpeed svg path{fill:none;stroke-width:5}
-#driveSpeed .rim{stroke:#0b0d12a0;stroke-width:9!important}
-#driveSpeed .fast{stroke:#ffb03a;stroke-width:9!important}
-#driveSpeed .tank{stroke:#0b0d12a0}
-#driveSpeed .nitro{stroke:#39d8ff;filter:drop-shadow(0 0 4px #39d8ff)}
-#driveSpeed .tick{stroke:#e6ecef;stroke-width:2!important}
-#driveSpeed .tick.hot{stroke:#ff4d3d}
-#driveSpeed text{fill:#c6ced1;font:600 11px "Red Hat Mono",ui-monospace,monospace;text-anchor:middle;dominant-baseline:central}
-#driveSpeed .needle{fill:#ff4d3d!important;transform-origin:100px 100px}
-#driveSpeed circle{fill:#14181d;stroke:#ff4d3d;stroke-width:2}
-#driveSpeed b{position:absolute;left:0;right:0;bottom:24px;font:800 40px/1 "Red Hat Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
-#driveSpeed i{position:absolute;left:0;right:0;bottom:7px;font-style:normal;font-size:13px;color:#c6ced1}
-#driveSpeed em{position:absolute;right:42px;bottom:4px;font:800 24px/1 "Red Hat Mono",ui-monospace,monospace;color:#ffb03a}
-#driveSpeed.boost b{color:#7fe3ff}
+#driveSpeed svg path{fill:none;stroke-width:12}
+#driveSpeed mask path{stroke:#fff;stroke-width:2.5}
+#driveSpeed .rim{stroke:#dfe8f059}
+#driveSpeed .redline{stroke:#ff4d3da0;stroke-dasharray:0 86 14 100}
+#driveSpeed .fast{stroke:#ffc22e}
+#driveSpeed .tank{stroke:#0b0d12a0;stroke-width:4!important}
+#driveSpeed .nitro{stroke:#39d8ff;stroke-width:4!important;filter:drop-shadow(0 0 4px #39d8ff)}
+#driveSpeed text{fill:#dbe3ea;font:italic 700 10.5px "Sofia Sans Condensed","Sofia Sans",sans-serif;text-anchor:middle;dominant-baseline:central}
+#driveSpeed .needle{fill:#fff!important;transform-origin:100px 100px}
+#driveSpeed p{position:absolute;left:0;right:6px;top:66px;margin:0;font-size:68px;line-height:1;font-weight:900;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+#driveSpeed s{text-decoration:none;opacity:.24}
+#driveSpeed i{position:absolute;right:50%;margin-right:4px;top:132px;font-size:15px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+#driveSpeed em{position:absolute;left:50%;margin-left:6px;top:129px;min-width:25px;padding:0 6px;font-size:19px;line-height:24px;font-weight:900;color:#14161a;background:#ffc22e;transform:skewX(-9deg);text-shadow:none}
+#driveSpeed.boost b{color:#a8efff}
 #driveSpeed.boost .fast{stroke:#7fe3ff}
 #driveSpeed.locked .nitro{stroke:#ff2e62;filter:none;opacity:.55}
-#driveArms{position:absolute;right:16px;bottom:196px;display:flex;gap:7px}
+#driveArms{position:absolute;right:26px;bottom:204px;display:flex;gap:7px}
 #driveArms[hidden]{display:none}
 #driveArms button{display:grid;grid-template-columns:auto auto;align-items:center;gap:0 7px;padding:6px 11px 5px 9px;color:#ffb03a;background:var(--glass);border:1px solid var(--line);border-bottom:3px solid #ffb03a;border-radius:6px}
 #driveArms button:hover{border-color:#ffb03a}
@@ -110,16 +127,17 @@ body.mission #driveMode{display:none!important}
 #driveWagons.forged div{border-color:#b48cff;animation:drive-forged .37s steps(3) infinite}
 #driveWagons.forged b{color:#b48cff}
 @keyframes drive-forged{0%{transform:none}40%{transform:translate(3px,-1px) skewX(-7deg)}75%{transform:translate(-3px,1px)}100%{transform:skewX(5deg)}}
-#driveRadio{position:absolute;left:14px;bottom:252px;display:flex;align-items:center;gap:11px;max-width:min(390px,58%);padding:7px 14px 7px 9px;background:var(--glass);border-left:3px solid #c25a41;border-radius:2px 6px 6px 2px;opacity:0;transform:translateX(-12px);transition:opacity .2s,transform .2s}
+#driveRadio{position:absolute;left:22px;bottom:262px;display:flex;align-items:center;gap:11px;max-width:min(390px,58%);padding:7px 14px 7px 9px;background:var(--glass);border-left:3px solid #c25a41;border-radius:2px 6px 6px 2px;opacity:0;transform:translateX(-12px);transition:opacity .2s,transform .2s}
 #driveRadio.on{opacity:1;transform:none}
 #driveRadio svg{width:36px;height:36px;flex:none}
 #driveRadio p{margin:0;line-height:1.38}
 #driveToast{position:absolute;left:50%;top:max(27%,172px);display:grid;justify-items:center;gap:2px;max-width:70%;text-align:center;transform:translate(-50%,10px);opacity:0;transition:opacity .22s,transform .22s;text-shadow:0 2px 12px #000,0 0 3px #000}
 #driveToast.on{opacity:1;transform:translate(-50%,0)}
-#driveToast b{color:var(--tone);font:800 38px/1.05 "Red Hat Mono",ui-monospace,monospace}
-#driveToast.long b{font-size:23px}
+#driveToast b{color:var(--tone);font:italic 900 46px/1 "Sofia Sans Condensed","Sofia Sans",sans-serif;letter-spacing:.01em;text-transform:uppercase}
+#driveToast.long b{font-size:29px}
 #driveToast span{font-size:16px;font-weight:600}
 #driveBanner{position:absolute;inset:0;display:grid;place-content:center;font:800 min(26vh,190px)/1 "Red Hat Mono",ui-monospace,monospace;opacity:0;text-shadow:0 6px 40px #000}
+#driveBanner.long{font-size:min(15vh,11vw,104px)}
 #driveBanner.on{animation:drive-banner 1.5s ease-out}
 @keyframes drive-banner{0%{opacity:0;transform:scale(1.7)}9%{opacity:1;transform:scale(1)}80%{opacity:1;transform:scale(.96)}100%{opacity:0;transform:scale(.95)}}
 #driveFlash{position:absolute;inset:0;opacity:0}
@@ -154,17 +172,17 @@ body.drive #walkKeys{display:none}
 @media(pointer:coarse){body.drive #walkKeys{display:flex}body.drive #tour{align-items:center;justify-content:end}}
 body.drive #walkJump{display:block}
 @media(max-width:1000px){
- #driveMap{width:172px}#driveRadio{bottom:206px}
+ #driveMap{width:128px}#driveRadio{bottom:216px}
  #driveWagons button{width:94px;padding:5px}#driveWagons b{font-size:13px}#driveWagons small{display:none}
- #driveSpeed{width:140px;height:123px}#driveSpeed b{font-size:28px;bottom:14px}#driveSpeed i{font-size:11px;bottom:2px}#driveSpeed em{font-size:17px;right:16px}#driveSpeed text{display:none}#driveArms{bottom:150px}#driveFar{bottom:92px;font-size:13px}#drive.large #driveFar{font-size:16px}#driveState{bottom:124px}#driveNear span{margin-top:-90px}#driveArms svg{width:19px;height:19px}
+ #driveSpeed{width:146px;height:128px}#driveSpeed p{font-size:44px;top:45px}#driveSpeed i{font-size:11px;top:88px}#driveSpeed em{font-size:14px;line-height:17px;min-width:18px;top:87px}#driveSpeed text{display:none}#driveArms{bottom:150px}#driveFar{bottom:92px;font-size:13px}#drive.large #driveFar{font-size:16px}#driveState{bottom:124px}#driveNear span{margin-top:-90px}#driveArms svg{width:19px;height:19px}
 }
 @media(max-width:640px){
  #driveCard{left:8px;top:48px;max-width:64%;padding:8px 10px}#driveCard strong{font-size:15px}
  #driveScore{right:8px;font-size:18px;top:50px}#driveStars i{width:18px;height:18px}
- #driveMap{left:8px;bottom:78px;width:136px}#driveRadio{left:8px;bottom:228px;max-width:84%}
- #driveWagons{bottom:8px;width:calc(100% - 16px);gap:4px}#driveWagons button{flex:1;width:auto}#driveWagons svg{width:52px;height:20px}
- #driveSpeed{right:6px;bottom:78px;width:112px;height:98px}#driveArms{right:8px;bottom:186px}#driveFar,#drive.large #driveFar{bottom:76px;font-size:13px}#driveState{bottom:256px}#driveNear span{margin-top:-190px}#driveState b{font-size:13px}#driveNear span{font-size:11px}
+ #driveMap{left:10px;bottom:78px;width:112px}#driveRadio{left:8px;bottom:254px;max-width:84%}
+ #driveWagons{bottom:8px;width:calc(100% - 16px);gap:4px}#driveWagons button{flex:1;width:auto}#driveWagons svg{width:52px;height:20px}#driveWagons div{flex:1 1 0;min-width:0;padding:6px 3px 7px}#driveWagons div b{font-size:16px}#driveWagons.large{transform:translateX(-50%)}
+ #driveSpeed{right:6px;bottom:78px;width:116px;height:102px}#driveSpeed p{font-size:35px;top:36px}#driveSpeed i{top:70px}#driveSpeed em{top:69px}#driveArms{right:8px;bottom:186px}#driveFar,#drive.large #driveFar{bottom:76px;font-size:13px}#driveState{bottom:256px}#driveNear span{margin-top:-190px}#driveState b{font-size:13px}#driveNear span{font-size:11px}
  #driveToast b{font-size:26px}
 }
-@media(max-height:430px){#driveWagons svg{display:none}#driveMap{width:140px}#driveRadio{bottom:178px}#driveToast b{font-size:24px}}
-@media(prefers-reduced-motion:reduce){#driveBanner.on{animation-name:drive-flash;animation-duration:2.5s}#driveFlash.on,#driveStars.hot .on,#driveNear .shot,#driveWagons.forged div{animation:none}#driveRadio,#driveToast,#driveTitle *{transition:none}}
+@media(max-height:430px){#driveWagons svg{display:none}#driveMap{width:104px}#driveRadio{bottom:186px}#driveToast b{font-size:24px}}
+@media(prefers-reduced-motion:reduce){#driveBanner.on{animation-name:drive-flash;animation-duration:2.5s}#driveFlash.on,#driveFlow.on,#driveStars.hot .on,#driveNear .shot,#driveWagons.forged div{animation:none}#driveRadio,#driveToast,#driveTitle *{transition:none}}

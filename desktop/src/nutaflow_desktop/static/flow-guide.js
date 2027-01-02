@@ -111,18 +111,15 @@ const RADIO = {
   locked:['Port erfasst. Leertaste, wenn du sicher bist!','Port locked. Press Space when you are sure!'],
   late:['Vorbei! Wir fliegen noch einmal an.','Missed it! We go around once more.'],
   click:['Klick. Der Link ist oben!','Click. The link is up!'],
+  walkers:['Läufer voraus! Flieg zwischen den Beinen durch, die haben keine Versicherung.','Walkers ahead! Fly between the legs, they have no insurance.'],
+  race:['Los geht’s! Die Ringe geben Schub, und die anderen fahren ohne Drosselung.','Here we go! The rings give you a boost, and the others run without a rate limit.'],
+  won:['Alle überholt! Das nenne ich Quality of Service.','You passed them all! That is what I call quality of service.'],
+  clones:['Klone! Alle mit demselben Hostnamen. Da hat wieder einer kein Sysprep gemacht.','Clones! All with the same host name. Somebody skipped Sysprep again.'],
+  worm:['Ein Wurm! Schieß auf die leuchtenden Glieder, bevor er sich verbreitet!','A worm! Shoot the glowing segments before it spreads!'],
+  wormed:['Der Wurm ist weg. Sag Bescheid, dass alle patchen sollen.','The worm is gone. Tell everybody to patch.'],
+  escape:['Raus hier, raus hier! Das ganze Ding geht hoch!','Get out, get out! The whole thing is going up!'],
   reset:['RST! Das war der falsche Port.','RST! That was the wrong port.']
 }
-const STORY = [
-  ['h2','Episode 443','Episode 443'],
-  ['h3','Eine neue Route','A new route'],
-  ['p','Unruhe im Rechenzentrum. Ein uralter Monolith aus drei Schichten hält alle Daten fest. Seine Firewalls lassen niemanden durch, und sein letztes Update liegt sehr, sehr weit zurück.',
-    'Unrest in the data centre. An ancient monolith with three tiers holds all the data. Its firewalls let nobody through, and its last update was a very, very long time ago.'],
-  ['p','Nur ein kleines Datenpaket gibt nicht auf. Es kennt die Matrix und weiß, welche Ports freigegeben sind.',
-    'Only one small data packet refuses to give up. It knows the matrix and which ports are allowed.'],
-  ['p','Sein Auftrag: durch den Kanal zum Core fliegen und den Stecker in den richtigen Port bringen, bevor die TTL abläuft …',
-    'Its mission: fly through the trench to the core and get the plug into the right port before the TTL runs out …']
-]
 
 export function createGuide(t){
   const pick = entry => entry && t(...entry)
@@ -132,7 +129,6 @@ export function createGuide(t){
   return {
     service:name=>pick(SERVICES[name])||'',
     radio:key=>t(...RADIO[key]),
-    story:()=>STORY.map(([tag,...text])=>[tag,t(...text)]),
     // Who talks to whom, in one or two sentences.
     route(link,rows){
       const row = rows[link.indices[0]]

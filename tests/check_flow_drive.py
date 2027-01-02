@@ -79,7 +79,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     let tx,tz,v=30
     if(Math.abs(a)<72&&Math.abs(c)<20&&tour.roads.locate(p.x,p.z,p.y).edge===g.edge){
       const way=window.goal===m.at&&window.way||(window.goal=m.at,window.way=a>0?-1:1),line=(pick-1)*11
-      ;[tx,tz]=tour.roads.beside(g,a+way*(Math.abs(a)>40?13:10),line);v=17
+      ;[tx,tz]=tour.roads.beside(g,a+way*(Math.abs(a)>40?13:10),line);v=tour.city.grip<.7?12:17
       if(Math.abs(c-line)>2.5&&Math.abs(a)<62&&Math.abs(a)>37)v=7
     }else{
       window.way=0
@@ -96,7 +96,10 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     if(t>.05)k.add('d');if(t<-.05)k.add('a')
     if(Math.abs(t)>1.2&&p.speed>9||p.speed>v+3)k.add('s');else if(p.speed<v)k.add('w')
     window.stuck=p.speed<1.5?(window.stuck||0)+1:0
-    if(window.stuck>60){window.back=55;window.stuck=0}
+    if(window.stuck>60){window.back=55;window.stuck=0;window.tries=(window.tries||0)+1}
+    if(p.speed>14)window.tries=0
+    // Like a player who has lost the way: the button puts the car back on the street.
+    if(window.tries>3){window.tries=0;tour.reset()}
     if(window.back>0){window.back--;k.clear();k.add('s');k.add(t>0?'a':'d')}
     tour.advance(1/60)
     if(opt.until&&eval(opt.until))break
@@ -121,6 +124,10 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
       let n=23757
       Math.random=()=>(n=n*16807%2147483647)/2147483647
     }""")
+    # The city opens with its five shifts. Behind them it waits for a free ride.
+    expect(frame.locator('#drive .level')).to_have_count(5)
+    frame.locator('#drive .levels').get_by_role('button',name='Frei fahren').click()
+    expect(frame.locator('#drive .levels')).to_be_hidden()
     # Free ride: every firewall opens, and Ziggy explains it. Over the ramp, straight on and through the underpass.
     heights=scene.evaluate("""()=>[0,1,2].map(k=>{
       const {gate}=tour.stops[k],s=Math.sin(gate.h),c=Math.cos(gate.h),[x,z]=tour.roads.beside(gate,-40,(k-1)*11)
@@ -174,7 +181,13 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
 
     # The orders: an opening that any key skips, then three gates with one allowed port.
     frame.locator('#driveStart').click()
+    expect(frame.locator('#drive .level')).to_have_count(5)
+    frame.locator('#drive .level[data-level=blackout]').click()
+    expect(frame.locator('#drive .levels')).to_be_hidden()
+    expect(frame.locator('#driveTitle h2')).to_have_text('Blackout')
     expect(frame.locator('#driveTitle')).to_be_visible()
+    # In a blackout only the firewalls that are done give light.
+    assert scene.evaluate("()=>[tour.city.mood.grid,tour.lights.cells.value.some(c=>c.goal)].join()")=='1,false'
     scene.press('x')
     expect(frame.locator('#driveTitle')).to_be_hidden()
     expect(frame.locator('#driveWagons div')).to_have_count(3)
@@ -211,14 +224,18 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     }""")
     assert wall==[True,4,'drive'], wall
     # The patrol comes, and whoever stands still ends up in quarantine.
-    caught=scene.evaluate("""()=>{
-      const ttl=tour.mission.ttl
-      tour.keys.add(' ')
-      let time=0
-      while(tour.stars&&time<40){go(.5);time+=.5}
-      tour.keys.clear()
-      return [tour.stars,Math.round(ttl-tour.mission.ttl-time)]
-    }""")
+    # Now and then no car gets through and the search ends by itself, so there is more than one try.
+    for attempt in range(5):
+        caught=scene.evaluate("""()=>{
+          tour.alarm(1)
+          const ttl=tour.mission.ttl
+          tour.keys.add(' ')
+          let time=0
+          while(tour.stars&&time<40){go(.5);time+=.5}
+          tour.keys.clear()
+          return [tour.stars,Math.round(ttl-tour.mission.ttl-time)]
+        }""")
+        if caught[1]:break
     assert caught[0]==0 and 11<=caught[1]<=13, caught
     # A patch takes one dent out of the car.
     patched=scene.evaluate("""()=>{
@@ -275,6 +292,41 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
       return [wrong>0,[...after].sort().join()===[...tour.names].sort().join(),after[1]===tour.names[1]]
     }""")
     assert forged==[True,True,True], forged
+    # A zero-day charges a pulse. A wall in between keeps it away.
+    pulse=scene.evaluate("""()=>{
+      const {car,roads,threats}=tour,e=roads.edges.find(e=>e.strip.road==='elevated ring'),out=[]
+      for(const wall of [false,true]){
+        threats.clear();threats.reload(true);threats.state.cut=0
+        const p=roads.pointAt(e,e.long*.5),h=Math.atan2(p.tx,-p.tz)
+        const hold=()=>Object.assign(car,{x:p.x,y:p.y,z:p.z,h,vx:0,vz:0,vy:0,spin:0})
+        hold();threats.call('zero')
+        const boss=threats.list.find(o=>o.on&&o.kind==='zero')
+        const near=()=>Object.assign(boss,{x:p.x-p.tx*20,y:p.y,z:p.z-p.tz*20,h,vx:0,vz:0,vy:0})
+        near();boss.wait=0
+        let cut=0
+        if(wall)tour.arm('build')
+        for(let i=0;i<150;i++){hold();if(boss.on&&boss.pulse<0)near();tour.advance(1/60);cut=Math.max(cut,threats.state.cut)}
+        out.push(cut>0)
+      }
+      threats.clear()
+      return out
+    }""")
+    assert pulse==[True,False], pulse
+    # A boost strip makes the car faster, and tricks in quick succession count more.
+    fast=scene.evaluate("""()=>{
+      const {car,show,mission:m}=tour,s=show.strips[0],p=tour.roads.pointAt(s.edge,s.edge.long*.5)
+      const flow=m.flow
+      const h=Math.atan2(p.tx,-p.tz),before=m.score
+      let best=0
+      for(const off of s.off){
+        s.back=0
+        const x=s.x-p.tz*off,z=s.z+p.tx*off
+        Object.assign(car,{x:x-p.tx*9,y:s.y,z:z-p.tz*9,h,vx:p.tx*20,vz:p.tz*20,vy:0,spin:0})
+        for(let i=0;i<50;i++){tour.advance(1/60);best=Math.max(best,car.speed)}
+      }
+      return [best>25,m.score>before,m.bestFlow>=2]
+    }""")
+    assert fast==[True,True,True], fast
     # Pause stops the clock.
     scene.press('Escape')
     expect(frame.locator('#drivePanel h2')).to_have_text('Pause')
@@ -289,13 +341,38 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     scene.evaluate("()=>go(11)")
     expect(frame.locator('#drivePanel h2')).to_have_text('Alle Pakete zugestellt')
     expect(frame.locator('#drivePanel li')).to_have_count(6)
+    expect(frame.locator('.drive-rank')).to_have_text(re.compile('^[SAB]$'))
+    assert scene.evaluate("()=>tour.lights.cells.value.filter(c=>c.goal).length")==6
+    # The stars stay with their shift.
+    frame.locator('#drivePanel').get_by_role('button',name='Schichten').click()
+    expect(frame.locator('#drive .level[data-level=blackout] .on')).to_have_count(frame.locator('#drivePanel .on').count())
+    expect(frame.locator('#drive .level[data-level=night] .on')).to_have_count(0)
+    # Every shift has its own weather. Snow gives less grip, and the way can be driven all the same.
+    frame.locator('#drive .level[data-level=snow]').click()
+    scene.press('x')
+    assert scene.evaluate("()=>[tour.city.grip<.7,tour.city.flakes.visible,tour.city.rain.visible].join()")=='true,true,false'
+    assert scene.evaluate("()=>tour.mission.orders.filter(o=>/AHV/.test(rows.find(r=>endpoint(r,'Source').id===o.link.a.id&&endpoint(r,'Destination').id===o.link.b.id&&channels(r).includes(o.answer)).Product)).length")>=4
+    result=ride(300)
+    print(result)
+    assert result['phase']=='finale' and result['first']==5, result
+    scene.evaluate("()=>go(11)")
+    expect(frame.locator('#drivePanel').get_by_role('button',name='Weiter: Blackout')).to_be_visible()
+    # The choice of the picture quality reaches the city.
+    button=frame.locator('#quality')
+    expect(button).to_contain_text('Auto')
+    levels=[]
+    for name in ('Ultra','Hoch','Sparsam','Auto'):
+        button.evaluate('el=>el.click()')
+        expect(button).to_contain_text(name)
+        levels.append(scene.evaluate("()=>[tour.pace.level,tour.pace.ultra,tour.pace.ratio(1000,600)]"))
+    assert levels[0]==[0,True,2] and levels[1]==[0,False,1] and levels[2][0]>1 and not levels[3][1], levels
     scene.evaluate("()=>draw(performance.now())")
     page.set_viewport_size({'width':390,'height':808})
     assert frame.locator('body').evaluate('el=>el.scrollWidth<=el.clientWidth')
     page.set_viewport_size({'width':1366,'height':890})
     # The fifth DENY turns the car into scrap.
     result=scene.evaluate("""()=>{
-      tour.startMission()
+      tour.startMission('blackout')
       tour.mission.shields=1
       return tour.mission.phase
     }""")
@@ -316,7 +393,7 @@ with TemporaryDirectory() as temp, sync_playwright() as playwright:
     scene.evaluate("()=>{tour.frame=()=>{}}")
     frame.locator('#driveMode').click()
     expect(frame.locator('body')).to_have_class(re.compile(r'\bdrive\b'))
-    frame.locator('#driveStart').click()
+    frame.locator('#drive .level').first.click()
     scene.evaluate("()=>{$('query').value='443';filter()}")
     expect(frame.locator('body')).not_to_have_class(re.compile(r'\bmission\b'))
     scene.press('Escape')

@@ -169,6 +169,8 @@ body.walk footer,body.walk #detail{display:block}
 <link rel="stylesheet" href="/stack-shell.css">
 <link rel="stylesheet" href="flow-game.css">
 <link rel="stylesheet" href="flow-drive.css">
+<link rel="stylesheet" href="flow-crypt.css">
+<link rel="stylesheet" href="flow-levels.css">
 </head>
 <body>
 <div id="products" role="group"></div>
@@ -184,6 +186,8 @@ body.walk footer,body.walk #detail{display:block}
   <canvas id="scene" tabindex="0"></canvas>
   <canvas id="world" aria-hidden="true"></canvas>
   <canvas id="city" aria-hidden="true"></canvas>
+  <canvas id="crypt" aria-hidden="true"></canvas>
+  <canvas id="cryptMarks" aria-hidden="true"></canvas>
   <div class="controls">
     <span id="simulation"></span>
     <div class="tools">
@@ -193,8 +197,10 @@ body.walk footer,body.walk #detail{display:block}
       <button id="motion"></button>
       <button id="realMode" class="play"></button>
       <button id="driveMode" class="play"></button>
+      <button id="cryptMode" class="play"></button>
       <button id="firstPerson" class="play"></button>
       <button id="sound" class="play"></button>
+      <button id="quality" class="play"></button>
       <button id="full" class="play"></button>
     </div>
   </div>
@@ -210,6 +216,7 @@ body.walk footer,body.walk #detail{display:block}
   </div>
   <div id="game"></div>
   <div id="drive"></div>
+  <div id="cryptHud"></div>
   <div id="tour" hidden>
     <div id="heightKey"><span></span><strong></strong><canvas id="profile" width="344" height="84" aria-hidden="true"></canvas></div>
     <div id="stops"><button id="backStop">‹</button><button id="aisleMap" aria-haspopup="dialog"><span id="mapCaption"></span> <span id="position"></span></button><button id="nextStop">›</button></div>
@@ -1831,58 +1838,98 @@ const world={
   colorOf:r=>catalog.get(productId(r)).color,
   openRule:()=>$('open').click(),direction:classic.direction,go:classic.go,openMap:classic.openMap,close:()=>switchView('overview'),
   lost(){tour=classic;showGame('failed');if(mode==='walk')filter(rows.indexOf(selected))},
-  leaveCity:order=>leaveCity(order),
-  cityLost(){leaveCity();city=null;$('driveMode').hidden=true}
+  leaveCity:order=>leaveSide(order),leaveCrypt:order=>leaveSide(order),
+  cityLost:()=>loseSide('drive'),cryptLost:()=>loseSide('crypt')
 }
-// Firewall City takes the place of the walkthrough until the player leaves it. Its files load on the first visit.
-let walkGame=null,city=null
-$('driveMode').textContent='Firewall City'
-$('driveMode').onclick=()=>tour===city&&city?leaveCity():enterCity()
-function cityButton(){
-  const inside=Boolean(city)&&tour===city
-  $('driveMode').setAttribute('aria-pressed',String(inside))
-  $('driveMode').title=inside?t('Zurück zum Rundgang','Back to the walkthrough'):t('Autofahrt durch die nächtliche Stadt: Jede Firewall hat drei Tore, nur der erlaubte Port öffnet eins','A drive through the city at night: every firewall has three gates, and only the allowed port opens one')
+// Two more games take the place of the walkthrough until the player leaves them: Firewall City, a drive through the city at
+// night, and Dæmon, a dungeon below the data centre. Their files load on the first visit. The key is also the class of the page.
+let walkGame=null
+const sides={
+  drive:{button:'driveMode',name:'Firewall City',game:null,
+    load:async()=>(await import('./flow-drive.js')).createDrive,
+    wait:t('Die Stadt wird gebaut …','Building the city …'),
+    title:t('Autofahrt durch die nächtliche Stadt: Jede Firewall hat drei Tore, nur der erlaubte Port öffnet eins','A drive through the city at night: every firewall has three gates, and only the allowed port opens one')},
+  crypt:{button:'cryptMode',name:'Dæmon',game:null,
+    load:async()=>(await import('./flow-crypt.js')).createCrypt,
+    wait:t('Das Verlies wird gegraben …','Digging the dungeon …'),
+    title:t('Ein Verlies unter dem Rechenzentrum: Deine Feuerwand verbrennt nur, was keine Regel erlaubt','A dungeon below the data centre: your wall of fire burns only what no rule allows')}
 }
-cityButton()
-async function enterCity(){
+/** The game that stands in for the walkthrough right now. */
+const aside=()=>Object.values(sides).find(side=>side.game&&side.game===tour)
+// Picture quality: follows the computer unless somebody chooses.
+let pace=null
+function qualityButton(){
+  const mode=pace?.quality.mode||'auto',{rate,ratio:fine,ultra}=(aside()?.game||walkGame)?.pace.report||{}
+  $('quality').textContent=t('Grafik: ','Graphics: ')+{auto:t('Auto','auto')+(ultra?' (Ultra)':''),ultra:'Ultra',high:t('Hoch','high'),low:t('Sparsam','light')}[mode]+(rate?` · ${rate} fps`:'')
+  $('quality').title={auto:t('Passt sich an, damit das Spiel flüssig bleibt','Adapts so the game stays smooth'),ultra:t('Alles, was geht: doppelt feines Bild, schärfere Spiegelungen, weite Sicht. Für starke Grafikkarten','Everything there is: a picture twice as fine, sharper mirrors, a wide view. For strong graphics cards'),high:t('Immer volle Bildqualität, braucht eine Grafikkarte','Always full quality, needs a graphics card'),low:t('Schont Lüfter und Akku','Easy on fan and battery')}[mode]+(rate?t(` · Schärfe ${Math.round(fine/Math.min(2,devicePixelRatio||1)*100)} %`,` · sharpness ${Math.round(fine/Math.min(2,devicePixelRatio||1)*100)} %`):'')
+}
+qualityButton()
+setInterval(()=>{if(!document.hidden&&walkGame)qualityButton()},1000)
+$('quality').onclick=()=>{
+  if(!pace)return
+  const {quality,MODES}=pace
+  quality.mode=MODES[(MODES.indexOf(quality.mode)+1)%MODES.length]
+  walkGame?.pace.refresh()
+  for(const side of Object.values(sides))side.game?.pace.refresh()
+  qualityButton()
+  canvas.focus({preventScroll:true})
+  invalidate()
+}
+for(const [key,side] of Object.entries(sides)){
+  $(side.button).textContent=side.name
+  $(side.button).onclick=()=>aside()===side?leaveSide():enterSide(key)
+}
+function sideButtons(){
+  for(const side of Object.values(sides)){
+    const inside=aside()===side
+    $(side.button).setAttribute('aria-pressed',String(inside))
+    $(side.button).title=inside?t('Zurück zum Rundgang','Back to the walkthrough'):side.title
+  }
+}
+sideButtons()
+async function enterSide(key){
   if(gameState!=='ready'||tour.mission||!activeBundle)return
+  if(aside())leaveSide()
+  const side=sides[key]
   tour.stop()
   walkGame.quiet()
-  $('gameLoading').textContent=t('Die Stadt wird gebaut …','Building the city …')
+  $('gameLoading').textContent=side.wait
   document.body.classList.add('loading')
   try{
-    if(!city){
-      const {createDrive}=await import('./flow-drive.js')
+    if(!side.game){
+      const create=await side.load()
       // Let the browser show the message before the work begins.
       await new Promise(done=>setTimeout(done,30))
-      city=createDrive(world)
+      side.game=create(world)
     }
     if(mode!=='walk'||tour!==walkGame)return
-    tour=city
-    document.body.classList.add('drive')
-    if(city.soundOn!==walkGame.soundOn)city.toggleSound()
-    city.prepareRoute()
-    city.enter()
+    tour=side.game
+    document.body.classList.add(key)
+    if(tour.soundOn!==walkGame.soundOn)tour.toggleSound()
+    tour.prepareRoute()
+    tour.enter()
     invalidate()
   }catch(error){
-    console.warn('NutaFlow 3D: Firewall City is not available.',error)
-    $('driveMode').hidden=true
+    console.warn(`NutaFlow 3D: ${side.name} is not available.`,error)
+    $(side.button).hidden=true
   }finally{
     document.body.classList.remove('loading')
-    cityButton()
+    sideButtons()
     drawSoundButton()
-    canvas.focus({preventScroll:true})
+    if(!side.game?.chooser.open)canvas.focus({preventScroll:true})
   }
 }
 /** Back to the walkthrough. An order from the result opens its rule there. */
-function leaveCity(order){
-  if(!city||tour!==city)return
-  if(city.mission)city.leave()
-  city.stop()
+function leaveSide(order){
+  const game=aside()?.game
+  if(!game)return
+  game.chooser.hide()
+  if(game.mission)game.leave(true)
+  game.stop()
   tour=walkGame
-  if(city.soundOn!==walkGame.soundOn)walkGame.toggleSound()
-  document.body.classList.remove('drive')
-  cityButton()
+  if(game.soundOn!==walkGame.soundOn)walkGame.toggleSound()
+  document.body.classList.remove(...Object.keys(sides))
+  sideButtons()
   drawSoundButton()
   tour.prepareRoute()
   tour.current=null
@@ -1891,20 +1938,29 @@ function leaveCity(order){
   canvas.focus({preventScroll:true})
   invalidate()
 }
+/** The graphics chip has dropped a game: back to the walkthrough, and its button goes. */
+function loseSide(key){
+  if(aside()===sides[key])leaveSide()
+  sides[key].game=null
+  $(sides[key].button).hidden=true
+}
 function drawSoundButton(){
-  if(!city||tour!==city){walkGame?.drawSound();return}
-  $('sound').textContent=city.soundOn?t('Ton an','Sound on'):t('Ton aus','Sound off')
-  $('sound').setAttribute('aria-pressed',String(city.soundOn))
+  const game=aside()?.game
+  if(!game){walkGame?.drawSound();return}
+  $('sound').textContent=game.soundOn?t('Ton an','Sound on'):t('Ton aus','Sound off')
+  $('sound').setAttribute('aria-pressed',String(game.soundOn))
 }
 async function loadGame(){
   if(gameState!=='idle')return
   showGame('loading')
   try{
     const {createGame}=await import('./flow-game.js')
+    pace=await import('./flow-quality.js')
+    qualityButton()
     tour=walkGame=createGame(world)
     const walkSound=$('sound').onclick,walkView=$('firstPerson').onclick
-    $('sound').onclick=()=>{if(tour!==city||!city){walkSound();return}city.toggleSound();drawSoundButton()}
-    $('firstPerson').onclick=()=>{if(tour!==city||!city){walkView();return}city.view.near=!city.view.near;canvas.focus({preventScroll:true})}
+    $('sound').onclick=()=>{if(!aside()){walkSound();return}tour.toggleSound();drawSoundButton()}
+    $('firstPerson').onclick=()=>{if(!aside()){walkView();return}tour.nextView();canvas.focus({preventScroll:true})}
     showGame('ready')
   }catch(error){
     console.warn('NutaFlow 3D: canvas walkthrough in use.',error)

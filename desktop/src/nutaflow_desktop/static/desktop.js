@@ -36,7 +36,7 @@
     stack.tools.length=0;
     local.forEach(item=>stack.tools.push(item));
   })();
-  const api=async(path,options)=>{const response=await fetch(path,Object.assign({headers:{'Content-Type':'application/json'}},options||{}));let body=null;try{body=await response.json()}catch(e){}if(!response.ok)throw new Error(body&&body.detail||('HTTP '+response.status));return body};
+  const api=async(path,options)=>{const response=await fetch(path,Object.assign({headers:{'Content-Type':'application/json'}},options||{}));let body=null;try{body=await response.json()}catch(e){}if(!response.ok)throw Object.assign(new Error(body&&body.detail||('HTTP '+response.status)),{status:response.status});return body};
   const escapeHtml=value=>String(value==null?'':value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const dateText=value=>value?new Intl.DateTimeFormat('de-DE',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)):'—';
   const button=(text,kind)=>{const el=document.createElement('button');el.type='button';el.className='btn '+(kind||'secondary small');el.textContent=text;return el};
@@ -46,11 +46,15 @@
 
   const t=window.suiteText,side=window.StackSide;
   let currentProjectId=null,autosaveTimer=null,savedState=null,loadedState=null;
+  // `revision` is the stored content this window builds on. The server refuses to save over a newer one.
+  let revision=null,conflict=false,leaving=false,saving=0,queue=Promise.resolve();
   // The project without its own time stamp. Everything the user can change ends up in here.
   const snapshot=()=>{const data=currentData();delete data.saved;return JSON.stringify(data)};
-  const dirty=()=>savedState!==null&&snapshot()!==savedState;
+  const dirty=()=>savedState!==null&&snapshot()!==(loadedState??savedState);
   // A project counts as open only after the workspace has stored it. Entries made until then are not saved yet.
-  window.addEventListener('stack-loaded',()=>{
+  window.addEventListener('stack-loaded',event=>{
+    revision=event.detail||null;
+    conflict=false;
     // Opening the Foundation page fills in these defaults. That alone is no change to the project.
     fmEnsureData();
     loadedState=snapshot();
@@ -60,9 +64,10 @@
     currentProjectId=e.detail||null;
     savedState=loadedState??snapshot();
     loadedState=null;
+    leaving=false;
     if(currentProjectId&&dirty())planSave();
     // The workspace writes the project's time stamp into the line first.
-    if(!currentProjectId)saveState('');
+    if(!currentProjectId||lastState==='open'||lastState==='conflict')saveState('');
   });
   window.addEventListener('stack-project-reset',()=>{
     clearTimeout(autosaveTimer);
@@ -77,46 +82,75 @@
     lastState=state;
     line.dataset.state=state;
     line.textContent={busy:t('Speichert …','Saving …'),saved:t('Gespeichert um {0}','Saved at {0}').replace('{0}',value),
-      open:t('Noch nicht gespeichert','Not saved yet'),failed:t('Speichern fehlgeschlagen','Save failed')}[state]||'';
+      open:t('Noch nicht gespeichert','Not saved yet'),conflict:t('In einem anderen Fenster geändert','Changed in another window'),failed:t('Speichern fehlgeschlagen','Save failed')}[state]||'';
     const holder=document.querySelector('.side-project');
-    let keep=holder.querySelector('.side-save');
-    if(state==='open'&&!keep){
-      keep=side.text(document.createElement('button'),['Als Projekt speichern','Save as project']);
-      keep.type='button';keep.className='side-save';
-      keep.onclick=()=>side.askName({title:t('Eingaben als Projekt speichern','Save entries as a project'),confirm:t('Speichern','Save'),value:document.getElementById('customerName').value,action:saveLocal});
-      holder.append(keep);
-    }else if(state!=='open')keep?.remove();
+    if(holder.dataset.offer===state)return;
+    holder.dataset.offer=state;
+    holder.querySelectorAll('.side-save').forEach(node=>node.remove());
+    const offer=(label,action)=>{
+      const node=side.text(document.createElement('button'),label);
+      node.type='button';node.className='side-save';node.onclick=action;
+      holder.append(node);
+    };
+    if(state==='open')offer(['Als Projekt speichern','Save as project'],()=>side.askName({title:t('Eingaben als Projekt speichern','Save entries as a project'),confirm:t('Speichern','Save'),value:document.getElementById('customerName').value,action:saveLocal}));
+    if(state==='conflict'){
+      // Neither version is lost: this window's entries become a project of their own, or the user drops them.
+      offer(['Meinen Stand als Kopie speichern','Save my version as a copy'],async()=>{
+        const name=document.querySelector('.suite-project').selectedOptions[0]?.text||document.getElementById('customerName').value;
+        try{await createLocal((name||'NutaFlow').slice(0,195)+' (2)')}catch(e){saveState('conflict');window.StackMotion.toast(t('Speichern fehlgeschlagen','Save failed'),{kind:'error'})}
+      });
+      offer(['Neuen Stand laden','Load the newer version'],()=>{
+        if(!confirm(t('Ungespeicherte Eingaben verwerfen?','Discard unsaved edits?')))return;
+        leaving=true;location.reload();
+      });
+    }
   }
-  async function setLocalProject(id,state=snapshot()){
+  async function setLocalProject(id,state=snapshot(),stored=null){
     clearTimeout(autosaveTimer);
     currentProjectId=id;
+    revision=stored;
+    conflict=false;
     loadedState=state;
     await window.StackWorkspace.save(id||'');
     window.dispatchEvent(new CustomEvent('stack-project',{detail:id}));
   }
+  async function storeProject(id,name,keepalive=false){
+    const data=currentData();
+    saving++;
+    saveState('busy');
+    try{
+      const saved=await api('/api/desktop/projects/'+id,{method:'PUT',keepalive,body:JSON.stringify({name:name||undefined,data,base:revision||undefined})});
+      if(id===currentProjectId){
+        revision=saved.revision;
+        delete data.saved;savedState=JSON.stringify(data);
+        saveState('saved',saveTime());
+        window.dispatchEvent(new CustomEvent('stack-saved',{detail:id}));
+      }
+      return saved;
+    }catch(error){
+      if(id===currentProjectId){conflict=error.status===409;saveState(conflict?'conflict':'failed')}
+      throw error;
+    }finally{saving--}
+  }
+  async function createLocal(name){
+    const data=currentData();
+    const saved=await api('/api/desktop/projects',{method:'POST',body:JSON.stringify({name,data})});
+    delete data.saved;
+    await setLocalProject(saved.id,JSON.stringify(data),saved.revision);
+    return saved;
+  }
   async function saveLocal(name){
     const customer=document.getElementById('customerName');
     if(name&&!customer.value.trim())customer.value=name;
-    const data=currentData();
     if(currentProjectId){
-      const saving=currentProjectId;
-      saveState('busy');
-      try{
-        const saved=await api('/api/desktop/projects/'+saving,{method:'PUT',body:JSON.stringify({name:name||undefined,data})});
-        if(saving===currentProjectId){
-          delete data.saved;savedState=JSON.stringify(data);
-          saveState('saved',saveTime());
-          window.dispatchEvent(new CustomEvent('stack-saved',{detail:saving}));
-        }
-        return saved;
-      }catch(error){saveState('failed');throw error}
+      // One after the other, because each save builds on the revision of the one before.
+      const id=currentProjectId,save=queue.then(()=>storeProject(id,name));
+      queue=save.catch(()=>{});
+      return save;
     }
     const chosen=(name||customer.value||'').trim()||prompt('Name des lokalen Projekts:','Neues NutaFlow-Projekt');
     if(!chosen)throw new Error('Speichern abgebrochen.');
-    const saved=await api('/api/desktop/projects',{method:'POST',body:JSON.stringify({name:chosen,data})});
-    delete data.saved;
-    await setLocalProject(saved.id,JSON.stringify(data));
-    return saved;
+    return createLocal(chosen);
   }
   // Product switches, imports and rack moves are clicks, so compare the project itself instead of watching the fields.
   function scheduleAutosave(event){
@@ -124,9 +158,10 @@
   }
   function planSave(){
     clearTimeout(autosaveTimer);
+    leaving=false;
     autosaveTimer=setTimeout(async()=>{
       try{
-        if(!dirty())return;
+        if(conflict||!dirty())return;
         if(currentProjectId)await saveLocal();else saveState('open');
       }catch(e){console.warn('NutaFlow Autosave:',e.message)}
     },1500);
@@ -136,10 +171,25 @@
   window.stackBeforeSwitch=async()=>{
     clearTimeout(autosaveTimer);
     if(!dirty())return true;
-    if(!currentProjectId)return confirm(t('Ungespeicherte Eingaben verwerfen?','Discard unsaved edits?'));
+    if(!currentProjectId||conflict)return leaving=confirm(t('Ungespeicherte Eingaben verwerfen?','Discard unsaved edits?'));
     try{await saveLocal();return true}
-    catch(e){return confirm(t('Speichern fehlgeschlagen. Trotzdem wechseln?','Save failed. Switch anyway?'))}
+    catch(e){return leaving=confirm(t('Speichern fehlgeschlagen. Trotzdem wechseln?','Save failed. Switch anyway?'))}
   };
+  // Links in the page itself, such as the one to the AI settings. The sidebar and the search ask on their own.
+  document.addEventListener('click',async event=>{
+    const link=event.target.closest?.('a[href]');
+    if(!link||event.defaultPrevented||event.button||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||link.download||link.target&&link.target!=='_self'
+      ||link.origin!==location.origin||link.pathname===location.pathname)return;
+    event.preventDefault();
+    if(await window.stackBeforeSwitch())location.assign(link.href);
+  });
+  // Reload or close within the pause before the next save. A keepalive request outlives the page but holds 64 KB at most.
+  window.addEventListener('beforeunload',event=>{
+    if(leaving||!dirty())return;
+    clearTimeout(autosaveTimer);
+    if(currentProjectId&&!conflict&&!saving&&new Blob([projectJson()]).size<60000)storeProject(currentProjectId,undefined,true).catch(()=>{});
+    else event.preventDefault();
+  });
 
   function downloadProject(data,name){
     const suffix=sanit((name||'').trim());
@@ -161,7 +211,7 @@
     };
     body.querySelector('[data-import]').onchange=async event=>{const file=event.target.files&&event.target.files[0];if(!file)return;try{const raw=JSON.parse(await file.text());loadProject(raw);currentProjectId=null;const saved=await saveLocal((raw.customerName||file.name.replace(/\.json$/i,'')).trim());status(info,'Importiert und lokal gespeichert: '+saved.name,true);await fill()}catch(e){status(info,'Import fehlgeschlagen: '+e.message,false)}finally{event.target.value=''}};
     async function fill(){const projects=await api('/api/desktop/projects');list.innerHTML='';if(!projects.length){list.innerHTML='<p class="nf-desktop-note">Noch keine lokalen Projekte.</p>';return}projects.forEach(project=>{const row=document.createElement('div');row.className='nf-project-row';row.innerHTML='<div><strong>'+escapeHtml(project.name)+'</strong><small>Erstellt: '+escapeHtml(dateText(project.created_at))+' · Geändert: '+escapeHtml(dateText(project.updated_at))+' · Zuletzt geöffnet: '+escapeHtml(dateText(project.last_opened_at))+'</small></div><div class="nf-desktop-actions"></div>';const actions=row.querySelector('.nf-desktop-actions');const open=button('Öffnen'),rename=button('Umbenennen'),copy=button('Duplizieren'),exportJson=button('JSON exportieren'),del=button('Löschen');open.onclick=async()=>{try{const full=await api('/api/desktop/projects/'+project.id);if(window.stackBeforeSwitch && !await window.stackBeforeSwitch())return;
-      loadProject(full.data);await setLocalProject(project.id);dlg.close();if(typeof setStatus==='function')setStatus('Lokales Projekt geladen: '+full.name,true)}catch(e){status(info,e.message,false)}};rename.onclick=async()=>{const name=prompt('Neuer Projektname:',project.name);if(!name)return;await api('/api/desktop/projects/'+project.id,{method:'PUT',body:JSON.stringify({name})});await fill()};copy.onclick=async()=>{await api('/api/desktop/projects/'+project.id+'/duplicate',{method:'POST',body:'{}'});await fill()};del.onclick=async()=>{if(!confirm('Projekt "'+project.name+'" wirklich löschen?'))return;await fetch('/api/desktop/projects/'+project.id,{method:'DELETE'});if(currentProjectId===project.id){await setLocalProject(null);location.reload();return;}await fill()};exportJson.onclick=async()=>{
+      loadProject(full.data);await setLocalProject(project.id,undefined,full.revision);dlg.close();if(typeof setStatus==='function')setStatus('Lokales Projekt geladen: '+full.name,true)}catch(e){status(info,e.message,false)}};rename.onclick=async()=>{const name=prompt('Neuer Projektname:',project.name);if(!name)return;await api('/api/desktop/projects/'+project.id,{method:'PUT',body:JSON.stringify({name})});await fill()};copy.onclick=async()=>{await api('/api/desktop/projects/'+project.id+'/duplicate',{method:'POST',body:'{}'});await fill()};del.onclick=async()=>{if(!confirm('Projekt "'+project.name+'" wirklich löschen?'))return;await fetch('/api/desktop/projects/'+project.id,{method:'DELETE'});if(currentProjectId===project.id){await setLocalProject(null);location.reload();return;}await fill()};exportJson.onclick=async()=>{
       try{
         const data=await api('/api/desktop/projects/'+project.id+'/export');
         downloadProject(data,project.name);
@@ -287,12 +337,6 @@
     window.addEventListener('stack-project',()=>{if(location.hash!=='#workflow-lab')history.replaceState(null,'','#'+shown)});
     const follow=()=>{const id=location.hash.slice(1);if(id!==shown&&side.find(id))openFeature(id)};
     window.addEventListener('hashchange',follow);
-    head.link.addEventListener('click',async event=>{
-      const url=event.currentTarget.href;
-      if(event.currentTarget.pathname===location.pathname)return;
-      event.preventDefault();
-      if(await window.stackBeforeSwitch())location.assign(url);
-    });
     // The workflow lab still jumps to sections of the former overview.
     document.getElementById('flowStrip').addEventListener('click',event=>{
       const target=event.target.closest('[data-go]')?.dataset.go.replace('sec-','');
@@ -307,6 +351,7 @@
     const setup=document.createElement('a');setup.href='/#ai-settings';
     missing.append(side.text(document.createElement('span'),['Dafür braucht NutaFlow eine KI-Anbindung.','NutaFlow needs an AI connection for this.']),' ',side.text(setup,['Jetzt einrichten','Set up now']));
     document.getElementById('sec-ai').before(missing);
+    fmEnsureData();
     savedState=snapshot();
   }
   document.addEventListener('DOMContentLoaded',()=>{installPages();installPrismProfiles()});

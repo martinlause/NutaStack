@@ -246,9 +246,8 @@ html[data-shell=side][data-suite=NutAPI] main :is(#simulate,#run) {position:stic
 
 @media (min-width:901px) and (max-width:1120px) {html[data-shell=side][data-suite=NutAPI] main .layout {grid-template-columns:minmax(0,1fr)}}
 
-/* The sidebar stays in place between the tools, its plug moves on and the page follows. */
+/* The sidebar stays in place between the tools, its plug moves on and the page follows. add_navigation in app.py turns the transition on. */
 @media (min-width:901px) and (prefers-reduced-motion:no-preference) {
-  @view-transition {navigation:auto}
   html[data-shell=side]:not(.theme-wipe) .stack-navigation {view-transition-name:stack-side}
   html[data-shell=side]:not(.theme-wipe) .is-plugged>.side-plug {view-transition-name:stack-plug}
   html:not(.theme-wipe)::view-transition-old(root) {animation:.12s ease-out both page-out}
