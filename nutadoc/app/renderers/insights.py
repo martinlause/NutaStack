@@ -200,8 +200,9 @@ def resource_rows(snapshot: Snapshot) -> list[list[str]]:
 def findings(snapshot: Snapshot) -> list[list[str]]:
     rows = []
     today = snapshot.metadata.created_at.date()
+    clusters = {c.uuid: c.name for c in snapshot.clusters}
     for lic in snapshot.licenses:
-        target = f"{lic.category} / {lic.cluster_uuid or 'PC-weit'}"
+        target = f"{lic.category} / {clusters.get(lic.cluster_uuid or '', lic.cluster_uuid) or 'PC-weit'}"
         if lic.is_compliant is False:
             rows.append(["Prüfen", target, "Lizenz als nicht konform gemeldet."])
         if lic.expiry_date:

@@ -303,7 +303,7 @@ def flow_insights(
                 ["Policy / Regel", "Dokumentiert", "Technischer Test", "Fachliche Freigabe"],
                 [
                     [
-                        f"{r.policy} / {r.key.rsplit(':', 1)[-1]}",
+                        f"{r.policy}: {r.source} → {r.target}, {r.service}",
                         "Prüfen"
                         if not r.interpreted
                         or "Unbekannt" in (r.source, r.target, r.service, r.action)
